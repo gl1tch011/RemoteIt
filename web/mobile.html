@@ -5,358 +5,666 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>RemoteIt — Mobile Remote</title>
-  <meta name="description" content="Touch-first mobile remote control for your PC. Pair with a 6-digit code over WAN or LAN." />
+  <meta name="theme-color" content="#090b10" />
+  <title>RemoteIt</title>
+  <meta name="description" content="Control your computer from anywhere with a 6-digit pairing code." />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="code-slots.css" />
   <style>
-    body.m-app {
-      min-height: 100dvh;
-      display: flex;
-      flex-direction: column;
-      background: var(--bg);
-      padding-bottom: env(safe-area-inset-bottom);
+    :root {
+      --bg: #090b10;
+      --glass: rgba(20, 23, 32, 0.78);
+      --glass-strong: rgba(24, 28, 39, 0.92);
+      --tile: rgba(255, 255, 255, 0.045);
+      --tile-hover: rgba(255, 255, 255, 0.085);
+      --line: rgba(255, 255, 255, 0.085);
+      --line-strong: rgba(255, 255, 255, 0.14);
+      --ink: #f5f7fa;
+      --muted: #8b93a7;
+      --mint: #76dcb4;
+      --mint-ink: #071b14;
+      --mint-soft: rgba(118, 220, 180, 0.14);
+      --warn: #fbbf24;
+      --danger: #ff8585;
+      --danger-soft: rgba(255, 133, 133, 0.14);
+      --font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     }
-    .m-shell {
+
+    *, *::before, *::after { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body { margin: 0; padding: 0; height: 100%; background: var(--bg); color: var(--ink); font-family: var(--font); -webkit-font-smoothing: antialiased; }
+    a { color: inherit; text-decoration: none; }
+    button, input { font-family: inherit; }
+    .tabular { font-variant-numeric: tabular-nums; }
+    .mono { font-family: var(--mono); }
+    .muted { color: var(--muted); }
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    /* Subtle atmospheric ambient background */
+    .ambient {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+      overflow: hidden;
+      background:
+        radial-gradient(ellipse 80% 50% at 50% -10%, rgba(118, 220, 180, 0.14), transparent 65%),
+        radial-gradient(ellipse 65% 45% at 85% 95%, rgba(82, 39, 255, 0.12), transparent 60%),
+        var(--bg);
+    }
+    .ambient-dots { position: fixed; inset: 0; z-index: 0; pointer-events: none; opacity: 0.7; }
+
+    .shell {
       position: relative;
       z-index: 1;
       width: 100%;
-      max-width: 520px;
+      max-width: 480px;
+      min-height: 100dvh;
       margin: 0 auto;
-      flex: 1;
       display: flex;
       flex-direction: column;
-      min-height: 100dvh;
-      background: transparent;
     }
-    .m-header {
+
+    /* Header */
+    .topbar {
       position: sticky;
       top: 0;
       z-index: 20;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 10px;
-      padding: calc(12px + env(safe-area-inset-top)) 16px 12px;
-      background: var(--surface);
-      border-bottom: 1px solid var(--border);
+      gap: 12px;
+      padding: calc(14px + env(safe-area-inset-top)) 18px 14px;
+      background: rgba(9, 11, 16, 0.72);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border-bottom: 1px solid var(--line);
     }
-    .m-title { font-size: 17px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; }
-    .m-sub { font-size: 12px; color: var(--muted); }
-    .m-head-right { display: flex; align-items: center; gap: 8px; }
+    .brand-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .brand-badge {
+      width: 32px; height: 32px; border-radius: 10px;
+      background: linear-gradient(145deg, #1e2433, #111520);
+      border: 1px solid var(--line-strong);
+      display: grid; place-items: center; color: var(--mint); shrink: 0;
+    }
+    .brand-title { font-size: 16px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; }
+    .brand-sub { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--warn); flex-shrink: 0; }
+    .live-dot.is-on { background: var(--mint); box-shadow: 0 0 8px rgba(118, 220, 180, 0.7); }
 
-    .m-toast {
+    .top-actions { display: flex; align-items: center; gap: 8px; }
+    .icon-pill {
+      display: inline-flex; align-items: center; gap: 5px;
+      height: 32px; padding: 0 11px; border-radius: 999px;
+      background: var(--tile); border: 1px solid var(--line);
+      color: var(--muted); font-size: 12px; font-weight: 600; cursor: pointer;
+      transition: background 0.15s, color 0.15s, transform 0.1s;
+    }
+    .icon-pill:active { transform: scale(0.95); }
+    .icon-pill:hover { background: var(--tile-hover); color: var(--ink); }
+    .icon-pill.is-danger { color: var(--danger); border-color: rgba(255, 133, 133, 0.25); background: var(--danger-soft); }
+
+    /* Toast */
+    .toast {
       position: fixed;
-      top: calc(68px + env(safe-area-inset-top));
+      top: calc(74px + env(safe-area-inset-top));
       left: 50%;
-      transform: translateX(-50%);
-      z-index: 50;
-      background: var(--accent);
-      color: var(--accent-ink);
+      transform: translateX(-50%) translateY(0);
+      z-index: 60;
       padding: 9px 16px;
       border-radius: 999px;
+      background: rgba(22, 26, 36, 0.94);
+      border: 1px solid var(--line-strong);
+      color: var(--ink);
       font-size: 13px;
       font-weight: 600;
-      box-shadow: var(--shadow-md);
-      max-width: 90vw;
+      backdrop-filter: blur(16px);
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
       white-space: nowrap;
+      pointer-events: none;
     }
-    .m-toast[hidden] { display: none; }
+    .toast[hidden] { display: none; }
 
-    .m-gate {
+    /* Pairing Gate */
+    .gate {
       flex: 1;
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      padding: 28px 20px;
+      padding: 32px 22px 48px;
       text-align: center;
-      gap: 16px;
+      gap: 20px;
     }
-    .m-gate[hidden] { display: none; }
-    .m-gate h1 { margin: 0; font-size: 24px; letter-spacing: -0.03em; }
-    .m-gate p { margin: 0; font-size: 14px; color: var(--muted); max-width: 34ch; }
-    .m-gate-form { width: 100%; max-width: 360px; display: flex; flex-direction: column; gap: 14px; }
-    .m-otp input { width: 46px; height: 54px; font-size: 22px; }
+    .gate[hidden] { display: none; }
 
-    .m-main {
+    .pulse-ring {
+      position: relative;
+      width: 78px; height: 78px;
+      display: grid; place-items: center;
+    }
+    .pulse-ring::before, .pulse-ring::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: 26px;
+      border: 1px solid rgba(118, 220, 180, 0.22);
+      animation: ring-pulse 3.2s ease-out infinite;
+    }
+    .pulse-ring::after { animation-delay: 1.6s; }
+    @keyframes ring-pulse {
+      0% { transform: scale(0.95); opacity: 0.7; }
+      100% { transform: scale(1.48); opacity: 0; }
+    }
+    .pulse-core {
+      position: relative;
+      width: 68px; height: 68px; border-radius: 22px;
+      background: linear-gradient(155deg, rgba(118, 220, 180, 0.16), rgba(20, 24, 34, 0.9));
+      border: 1px solid rgba(118, 220, 180, 0.3);
+      display: grid; place-items: center;
+      color: var(--mint);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
+    }
+
+    .gate h1 { margin: 0; font-size: 27px; font-weight: 700; letter-spacing: -0.03em; line-height: 1.1; }
+    .gate .lead { margin: -8px 0 0; font-size: 14px; color: var(--muted); max-width: 30ch; line-height: 1.5; }
+    .gate-err { min-height: 18px; margin: -6px 0 0; font-size: 13px; font-weight: 600; color: var(--danger); }
+
+    .lan-box { width: 100%; max-width: 310px; text-align: left; }
+    .lan-box[hidden] { display: none; }
+    .lan-box label { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 6px; }
+
+    .seg {
+      display: inline-grid;
+      grid-template-columns: repeat(3, 1fr);
+      width: 100%; max-width: 280px;
+      padding: 4px; border-radius: 999px;
+      background: var(--tile); border: 1px solid var(--line);
+    }
+    .seg button {
+      border: 0; background: transparent; color: var(--muted);
+      font-size: 12px; font-weight: 600; padding: 8px 0; border-radius: 999px;
+      cursor: pointer; transition: background 0.18s, color 0.18s;
+    }
+    .seg button.active { background: var(--glass-strong); color: var(--ink); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35); }
+
+    .demo-btn {
+      border: 1px solid var(--line-strong);
+      background: var(--tile);
+      color: var(--ink);
+      font-size: 13px; font-weight: 600;
+      padding: 11px 20px; border-radius: 999px;
+      cursor: pointer; transition: background 0.15s, transform 0.1s;
+    }
+    .demo-btn:active { transform: scale(0.96); }
+    .demo-btn span { color: var(--mint); font-family: var(--mono); margin-left: 4px; }
+    .gate-foot { font-size: 12px; color: var(--muted); }
+    .gate-foot strong { color: var(--ink); }
+
+    /* Main Content */
+    .main {
       flex: 1;
-      padding: 16px;
-      padding-bottom: 84px;
+      padding: 16px 16px calc(98px + env(safe-area-inset-bottom));
       display: flex;
       flex-direction: column;
       gap: 14px;
     }
-    .m-main[hidden] { display: none; }
-    .m-panel { display: flex; flex-direction: column; gap: 14px; }
-    .m-panel[hidden] { display: none; }
+    .main[hidden] { display: none; }
+    .panel { display: flex; flex-direction: column; gap: 14px; animation: fade-up 0.2s ease; }
+    .panel[hidden] { display: none; }
+    @keyframes fade-up {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
 
-    .m-card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 16px;
+    .card {
+      background: var(--glass);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      border: 1px solid var(--line);
+      border-radius: 22px;
+      padding: 18px;
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 14px;
     }
-    .m-btn {
-      min-height: 48px;
-      font-size: 14px;
-      border-radius: 12px;
+    .card-kicker { font-size: 12px; font-weight: 600; color: var(--muted); letter-spacing: 0.02em; }
+
+    /* Volume Card */
+    .vol-num { font-size: 38px; font-weight: 700; letter-spacing: -0.04em; line-height: 1; }
+    .vol-num.is-muted { color: var(--danger); font-size: 26px; }
+    .eq-bars {
+      display: grid;
+      grid-template-columns: repeat(16, 1fr);
+      gap: 4px;
+      height: 28px;
+      align-items: end;
     }
-    .m-vol-big { font-size: 22px; font-weight: 800; color: var(--accent); letter-spacing: -0.02em; }
-    .m-app-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-    .m-app-tile {
-      min-height: 74px;
-      padding: 14px;
-      border-radius: 14px;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      text-align: left;
-      color: var(--ink);
-      font: inherit;
+    .eq-bar {
+      height: 100%;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.07);
+      transition: background 0.14s ease, transform 0.14s ease;
+    }
+    .eq-bar.on { background: var(--mint); }
+    .eq-bar.on.muted { background: var(--danger); opacity: 0.45; }
+
+    input[type="range"].pill-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 36px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.07);
+      border: 1px solid var(--line);
+      padding: 0 4px;
+      outline: none;
       cursor: pointer;
     }
-    .m-app-tile strong { display: block; font-size: 15px; }
-    .m-app-tile span { font-size: 12px; color: var(--muted); }
-
-    .m-screen-box {
-      min-height: 240px;
-      border-radius: 12px;
-      border: 1px solid var(--border);
-      background: var(--bg);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      overflow: hidden;
-      padding: 12px;
-      text-align: center;
-      color: var(--muted);
-      font-size: 13px;
+    input[type="range"].pill-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 28px; height: 28px; border-radius: 50%;
+      background: var(--ink);
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
     }
-    .m-screen-box img { width: 100%; height: auto; border-radius: 8px; display: block; }
+    input[type="range"].pill-slider::-moz-range-thumb {
+      width: 28px; height: 28px; border-radius: 50%; border: 0;
+      background: var(--ink);
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
+    }
 
-    .m-tabs {
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+
+    .tbtn {
+      display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px;
+      min-height: 56px; border-radius: 16px;
+      background: var(--tile); border: 1px solid var(--line);
+      color: var(--ink); font-size: 12px; font-weight: 600;
+      cursor: pointer; transition: transform 0.1s, background 0.15s, border-color 0.15s;
+    }
+    .tbtn:active { transform: scale(0.94); }
+    .tbtn.is-row { flex-direction: row; min-height: 50px; gap: 8px; font-size: 14px; }
+    .tbtn.is-mint { background: var(--mint); color: var(--mint-ink); border-color: transparent; font-weight: 700; }
+    .tbtn.is-danger { background: var(--danger-soft); color: var(--danger); border-color: rgba(255, 133, 133, 0.28); }
+    .tbtn.is-warn { color: var(--warn); }
+
+    /* Search & Quick Web */
+    .search-bar {
+      display: flex; align-items: center; gap: 8px;
+      height: 48px; padding: 0 6px 0 14px;
+      border-radius: 14px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--line);
+    }
+    .search-bar:focus-within { border-color: rgba(118, 220, 180, 0.45); }
+    .search-bar input {
+      flex: 1; min-width: 0; border: 0; background: transparent;
+      color: var(--ink); font-size: 14px; outline: none;
+    }
+    .search-bar input::placeholder { color: var(--muted); }
+    .search-go {
+      width: 36px; height: 36px; border-radius: 10px; border: 0;
+      background: var(--mint); color: var(--mint-ink);
+      display: grid; place-items: center; cursor: pointer;
+    }
+    .search-go:active { transform: scale(0.92); }
+    .chip-row { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
+    .chip-row::-webkit-scrollbar { display: none; }
+    .qchip {
+      flex-shrink: 0;
+      padding: 8px 14px; border-radius: 999px;
+      background: var(--tile); border: 1px solid var(--line);
+      color: var(--ink); font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .qchip:active { transform: scale(0.95); }
+
+    /* Media Deck */
+    .media-deck { display: flex; align-items: center; justify-content: center; gap: 18px; padding: 4px 0; }
+    .media-btn {
+      width: 54px; height: 54px; border-radius: 18px;
+      background: var(--tile); border: 1px solid var(--line);
+      color: var(--ink); display: grid; place-items: center; cursor: pointer;
+      transition: transform 0.1s;
+    }
+    .media-btn:active { transform: scale(0.92); }
+    .media-play {
+      width: 68px; height: 68px; border-radius: 24px;
+      background: var(--mint); color: var(--mint-ink); border: 0;
+      box-shadow: 0 10px 26px rgba(118, 220, 180, 0.28);
+    }
+
+    /* Apps Grid */
+    .app-tile {
+      display: flex; align-items: center; gap: 12px;
+      padding: 14px; border-radius: 18px;
+      background: var(--glass); border: 1px solid var(--line);
+      backdrop-filter: blur(18px);
+      text-align: left; color: var(--ink); cursor: pointer;
+      transition: transform 0.1s, border-color 0.15s;
+    }
+    .app-tile:active { transform: scale(0.96); }
+    .app-ico {
+      width: 40px; height: 40px; border-radius: 12px; flex-shrink: 0;
+      display: grid; place-items: center; font-weight: 800; font-size: 15px;
+      background: var(--tile); border: 1px solid var(--line);
+    }
+    .app-tile strong { display: block; font-size: 14px; font-weight: 600; }
+    .app-tile span { font-size: 12px; color: var(--muted); }
+
+    /* Circular Timer Ring */
+    .ring-wrap {
+      position: relative;
+      width: 210px; height: 210px;
+      margin: 6px auto;
+      display: grid; place-items: center;
+    }
+    .ring-wrap svg { transform: rotate(-90deg); width: 100%; height: 100%; }
+    .ring-track { fill: none; stroke: rgba(255, 255, 255, 0.08); stroke-width: 10; }
+    .ring-arc { fill: none; stroke: var(--mint); stroke-width: 10; stroke-linecap: round; transition: stroke-dashoffset 0.35s linear, stroke 0.2s; }
+    .ring-arc.is-active { stroke: var(--warn); }
+    .ring-center { position: absolute; text-align: center; }
+    .ring-label { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+    .ring-label.is-active { color: var(--warn); }
+    .ring-time { font-size: 40px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.1; margin-top: 2px; }
+
+    /* Screen Viewer */
+    .screen-frame {
+      min-height: 230px; border-radius: 16px;
+      background: rgba(0, 0, 0, 0.45); border: 1px solid var(--line);
+      display: flex; align-items: center; justify-content: center;
+      overflow: hidden; padding: 14px; text-align: center; color: var(--muted); font-size: 13px;
+    }
+    .screen-frame img { width: 100%; height: auto; border-radius: 10px; display: block; }
+
+    /* Telemetry Bars */
+    .meter-track { height: 7px; border-radius: 999px; background: rgba(255, 255, 255, 0.08); overflow: hidden; margin-top: 6px; }
+    .meter-fill { height: 100%; border-radius: 999px; background: var(--mint); transition: width 0.35s ease; }
+
+    /* Floating Pill Bottom Dock */
+    .dock {
       position: fixed;
-      bottom: 0;
+      bottom: calc(14px + env(safe-area-inset-bottom));
       left: 50%;
       transform: translateX(-50%);
-      width: 100%;
-      max-width: 520px;
+      z-index: 30;
+      width: calc(100% - 28px);
+      max-width: 448px;
       display: grid;
       grid-template-columns: repeat(5, 1fr);
-      background: var(--surface);
-      border-top: 1px solid var(--border);
-      padding: 8px 4px calc(8px + env(safe-area-inset-bottom));
-      z-index: 30;
+      padding: 6px;
+      border-radius: 26px;
+      background: rgba(18, 21, 30, 0.88);
+      backdrop-filter: blur(26px);
+      -webkit-backdrop-filter: blur(26px);
+      border: 1px solid var(--line-strong);
+      box-shadow: 0 18px 42px rgba(0, 0, 0, 0.55);
     }
-    .m-tabs[hidden] { display: none; }
-    .m-tab {
-      background: none;
-      border: none;
-      color: var(--muted);
-      font: inherit;
-      font-size: 12px;
-      font-weight: 600;
-      padding: 8px 2px;
-      cursor: pointer;
+    .dock[hidden] { display: none; }
+    .dock-btn {
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+      padding: 8px 2px; border-radius: 20px; border: 0; background: transparent;
+      color: var(--muted); font-size: 11px; font-weight: 600; cursor: pointer;
+      transition: background 0.18s, color 0.18s;
     }
-    .m-tab.active { color: var(--accent); }
+    .dock-btn.active { background: var(--mint-soft); color: var(--mint); }
   </style>
 </head>
-<body class="m-app">
-  <div id="mBgDots" class="bg-layer" aria-hidden="true"></div>
-  <div class="m-shell">
-    <header class="m-header">
-      <div class="min-w-0">
-        <a href="index.html?choose=1" class="m-title">RemoteIt</a>
-        <div id="mSub" class="m-sub truncate">WAN · Enter 6-digit code</div>
-      </div>
-      <div class="m-head-right">
-        <select id="mBgSelect" class="bg-select" aria-label="Background effect">
-          <option value="glow">Dots</option>
-          <option value="hex">Hex</option>
-          <option value="off">Off</option>
-        </select>
-        <a href="desktop.html" onclick="try{localStorage.setItem('remoteit_pref','desktop')}catch(e){}" class="btn btn-ghost btn-xs">Desktop</a>
-        <button type="button" id="mPill" class="pill pill-warn">WAN</button>
+<body>
+  <div class="ambient" aria-hidden="true"></div>
+  <div id="mAmbientDots" class="ambient-dots" aria-hidden="true"></div>
+
+  <div class="shell">
+    <header class="topbar">
+      <a href="index.html?choose=1" class="brand-row">
+        <div class="brand-badge" aria-hidden="true">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/>
+          </svg>
+        </div>
+        <div class="truncate">
+          <div class="brand-title">RemoteIt</div>
+          <div class="brand-sub"><span id="mDot" class="live-dot"></span><span id="mSub" class="truncate">WAN · Not paired</span></div>
+        </div>
+      </a>
+      <div class="top-actions">
+        <a href="desktop.html" onclick="try{localStorage.setItem('remoteit_pref','desktop')}catch(e){}" class="icon-pill">Desktop</a>
+        <button type="button" id="mUnpairTop" class="icon-pill is-danger" hidden>Unpair</button>
       </div>
     </header>
 
-    <div id="mToast" class="m-toast" hidden></div>
+    <div id="mToast" class="toast" hidden></div>
 
-    <!-- Pairing Gate -->
-    <section id="mGate" class="m-gate">
-      <div class="pair-icon" aria-hidden="true">
-        <svg width="28" height="28" viewBox="0 0 24 24" fill="none">
-          <rect x="3" y="5" width="18" height="12" rx="2" stroke="currentColor" stroke-width="1.8"/>
-          <path d="M8 20H16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
-          <path d="M9 11L11 13L15 9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-        </svg>
-      </div>
-      <h1>Pair with Computer</h1>
-      <p>Open <strong>RemoteIt.exe</strong> on your PC and enter the 6-digit pairing code shown on screen.</p>
-
-      <form id="mPairForm" class="m-gate-form">
-        <div id="mLanUrlWrap" hidden style="text-align:left">
-          <label class="field-label" for="mLanUrlInput" style="margin-bottom:4px">LAN PC URL</label>
-          <input id="mLanUrlInput" type="url" value="http://192.168.1.10:8765" class="full-input mono" style="min-height:44px" />
+    <!-- Pairing Gate with React Bits <CodeSlots /> -->
+    <section id="mGate" class="gate">
+      <div class="pulse-ring" aria-hidden="true">
+        <div class="pulse-core">
+          <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/>
+          </svg>
         </div>
-        <div class="otp-row m-otp" id="mOtpRow" aria-label="6-digit pairing code">
-          <input type="text" inputmode="numeric" maxlength="1" autocomplete="one-time-code" aria-label="Digit 1" />
-          <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 2" />
-          <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 3" />
-          <span class="otp-sep" aria-hidden="true">·</span>
-          <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 4" />
-          <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 5" />
-          <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 6" />
-        </div>
-        <p id="mPairErr" class="pair-err" hidden></p>
-        <button type="submit" class="btn btn-primary m-btn full">Pair &amp; Connect</button>
-      </form>
-
-      <div class="segmented cols-3" style="max-width:340px">
-        <button type="button" class="seg-btn active" data-mmode="wan">WAN</button>
-        <button type="button" class="seg-btn" data-mmode="simulated">Demo</button>
-        <button type="button" class="seg-btn" data-mmode="lan">LAN</button>
       </div>
 
-      <button type="button" id="mTryDemoBtn" class="link-btn">No PC open? Try Simulated Demo (482 910)</button>
-      <a href="desktop.html" class="tiny-note">Need <strong>RemoteIt.exe</strong> for Windows? Open Desktop →</a>
+      <h1>Pair your PC</h1>
+      <p class="lead">Enter the 6-digit code displayed on <strong>RemoteIt</strong> on your computer.</p>
+
+      <div id="mLanUrlWrap" class="lan-box" hidden>
+        <label for="mLanUrlInput">LAN PC URL</label>
+        <div class="search-bar" style="padding:0 12px">
+          <input id="mLanUrlInput" type="url" value="http://192.168.1.10:8765" class="mono" style="font-size:13px" />
+        </div>
+      </div>
+
+      <div id="mCodeSlotsMount"></div>
+      <p id="mPairErr" class="gate-err"></p>
+
+      <div class="seg" role="group" aria-label="Connection mode">
+        <button type="button" class="active" data-mmode="wan">WAN</button>
+        <button type="button" data-mmode="simulated">Demo</button>
+        <button type="button" data-mmode="lan">LAN</button>
+      </div>
+
+      <button type="button" id="mTryDemoBtn" class="demo-btn">Try Demo <span>482 910</span></button>
+      <a href="desktop.html" onclick="try{localStorage.setItem('remoteit_pref','desktop')}catch(e){}" class="gate-foot">Need <strong>RemoteIt.exe</strong> for Windows? Download →</a>
     </section>
 
-    <!-- Main Paired App -->
-    <main id="mMain" class="m-main" hidden>
-      <!-- Remote -->
-      <section id="mp-remote" class="m-panel">
-        <div class="m-card">
-          <div class="row-between">
-            <span class="strong">Volume</span>
-            <span id="mVolVal" class="m-vol-big tabular">60%</span>
+    <!-- Main Paired Interface -->
+    <main id="mMain" class="main" hidden>
+      <!-- REMOTE -->
+      <section id="mp-remote" class="panel">
+        <div class="card">
+          <div class="row">
+            <span class="card-kicker">Volume</span>
+            <span id="mVolVal" class="vol-num tabular">60%</span>
           </div>
-          <input id="mVolSlider" type="range" min="0" max="100" value="60" aria-label="Volume" />
-          <div class="btn-row-3">
-            <button type="button" class="btn btn-soft m-btn" data-vol="down">Vol −</button>
-            <button type="button" class="btn btn-soft m-btn" id="mMuteBtn" data-vol="mute">Mute</button>
-            <button type="button" class="btn btn-primary m-btn" data-vol="up">Vol +</button>
-          </div>
-          <div class="preset-row-6">
-            <button type="button" class="chip" data-vol-set="0">0</button>
-            <button type="button" class="chip" data-vol-set="20">20</button>
-            <button type="button" class="chip" data-vol-set="40">40</button>
-            <button type="button" class="chip" data-vol-set="60">60</button>
-            <button type="button" class="chip" data-vol-set="80">80</button>
-            <button type="button" class="chip" data-vol-set="100">100</button>
+          <div id="mEqBars" class="eq-bars" aria-hidden="true"></div>
+          <input id="mVolSlider" class="pill-slider" type="range" min="0" max="100" value="60" aria-label="Volume slider" />
+          <div class="grid-3">
+            <button type="button" class="tbtn" data-vol="down" aria-label="Volume down">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 12h14"/></svg>
+              <span>Down</span>
+            </button>
+            <button type="button" class="tbtn" id="mMuteBtn" data-vol="mute" aria-label="Mute">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
+              <span id="mMuteText">Mute</span>
+            </button>
+            <button type="button" class="tbtn is-mint" data-vol="up" aria-label="Volume up">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+              <span>Up</span>
+            </button>
           </div>
         </div>
 
-        <div class="m-card">
-          <span class="strong">Open Google &amp; Web</span>
-          <button type="button" id="mGoogleBtn" class="btn btn-primary m-btn full">Open Google</button>
-          <form id="mSearchForm" class="input-row">
-            <input id="mSearchInput" type="text" placeholder="Search Google or URL..." autocomplete="off" style="min-height:46px;font-size:14px" />
-            <button type="submit" class="btn btn-soft m-btn" style="padding:0 18px">Go</button>
+        <div class="card">
+          <span class="card-kicker">Google &amp; Web</span>
+          <form id="mSearchForm" class="search-bar">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--muted)" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <input id="mSearchInput" type="text" placeholder="Search Google or open URL…" autocomplete="off" />
+            <button type="submit" class="search-go" aria-label="Go">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 5l7 7-7 7"/></svg>
+            </button>
           </form>
-        </div>
-
-        <div class="m-card">
-          <span class="strong">Media Playback</span>
-          <div class="btn-row-3">
-            <button type="button" class="btn btn-soft m-btn" data-media="prev">Prev</button>
-            <button type="button" class="btn btn-primary m-btn" data-media="play_pause">Play / Pause</button>
-            <button type="button" class="btn btn-soft m-btn" data-media="next">Next</button>
+          <div class="chip-row">
+            <button type="button" class="qchip" data-url="https://www.google.com">Google</button>
+            <button type="button" class="qchip" data-url="https://www.youtube.com">YouTube</button>
+            <button type="button" class="qchip" data-url="https://github.com">GitHub</button>
+            <button type="button" class="qchip" data-url="https://mail.google.com">Gmail</button>
+            <button type="button" class="qchip" data-url="https://web.whatsapp.com">WhatsApp</button>
           </div>
         </div>
 
-        <div class="m-card">
-          <span class="strong">Power</span>
-          <div class="btn-row-2">
-            <button type="button" class="btn btn-soft m-btn" data-power="lock">Lock</button>
-            <button type="button" class="btn btn-soft m-btn" data-power="sleep">Sleep</button>
-            <button type="button" class="btn btn-soft m-btn text-warn" data-power="restart">Restart</button>
-            <button type="button" class="btn btn-danger m-btn" data-power="shutdown">Shutdown</button>
+        <div class="card">
+          <span class="card-kicker">Media Playback</span>
+          <div class="media-deck">
+            <button type="button" class="media-btn" data-media="prev" aria-label="Previous">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/></svg>
+            </button>
+            <button type="button" class="media-btn media-play" data-media="play_pause" aria-label="Play or Pause">
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+            </button>
+            <button type="button" class="media-btn" data-media="next" aria-label="Next">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>
+            </button>
           </div>
+        </div>
+
+        <div class="grid-4">
+          <button type="button" class="tbtn" data-power="lock">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            <span>Lock</span>
+          </button>
+          <button type="button" class="tbtn" data-power="sleep">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+            <span>Sleep</span>
+          </button>
+          <button type="button" class="tbtn is-warn" data-power="restart">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+            <span>Restart</span>
+          </button>
+          <button type="button" class="tbtn is-danger" data-power="shutdown">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
+            <span>Off</span>
+          </button>
         </div>
       </section>
 
-      <!-- Apps -->
-      <section id="mp-apps" class="m-panel" hidden>
-        <input id="mAppFilter" type="search" placeholder="Search apps..." class="full-input" style="min-height:46px;font-size:14px" />
-        <div id="mAppGrid" class="m-app-grid"></div>
+      <!-- APPS -->
+      <section id="mp-apps" class="panel" hidden>
+        <div class="search-bar">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--muted)" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <input id="mAppFilter" type="search" placeholder="Search apps…" />
+        </div>
+        <div id="mAppGrid" class="grid-2"></div>
       </section>
 
-      <!-- Timer -->
-      <section id="mp-timer" class="m-panel" hidden>
-        <div class="m-card">
-          <span class="strong">Shutdown Timer</span>
-          <div id="mTimerActive" class="timer-active" hidden>
-            <div id="mTimerLabel" class="timer-kicker">SHUTDOWN IN</div>
-            <div id="mTimerClock" class="timer-clock tabular" style="font-size:48px">00:00</div>
-            <div class="progress-track"><div id="mTimerBar" class="progress-fill"></div></div>
-            <button type="button" id="mCancelTimerBtn" class="btn btn-danger m-btn full">Cancel Timer</button>
+      <!-- TIMER -->
+      <section id="mp-timer" class="panel" hidden>
+        <div class="card">
+          <span class="card-kicker">Shutdown Timer</span>
+          <div class="ring-wrap">
+            <svg viewBox="0 0 200 200">
+              <circle class="ring-track" cx="100" cy="100" r="86" />
+              <circle id="mRingArc" class="ring-arc" cx="100" cy="100" r="86" stroke-dasharray="540.35" stroke-dashoffset="0" />
+            </svg>
+            <div class="ring-center">
+              <div id="mTimerLabel" class="ring-label">Ready</div>
+              <div id="mTimerClock" class="ring-time tabular">00:00</div>
+            </div>
           </div>
-          <div id="mTimerSetup" class="stack-sm">
-            <div class="btn-row-3">
-              <button type="button" class="btn btn-primary m-btn" data-tact="shutdown">Shutdown</button>
-              <button type="button" class="btn btn-soft m-btn" data-tact="restart">Restart</button>
-              <button type="button" class="btn btn-soft m-btn" data-tact="sleep">Sleep</button>
+
+          <button type="button" id="mCancelTimerBtn" class="tbtn is-row is-danger" hidden>Cancel Timer</button>
+
+          <div id="mTimerSetup" style="display:flex;flex-direction:column;gap:12px">
+            <div class="seg" style="max-width:none;width:100%">
+              <button type="button" class="active" data-tact="shutdown">Shutdown</button>
+              <button type="button" data-tact="restart">Restart</button>
+              <button type="button" data-tact="sleep">Sleep</button>
             </div>
-            <div class="preset-grid-3">
-              <button type="button" class="chip" style="padding:12px" data-timer="10">10s demo</button>
-              <button type="button" class="chip" style="padding:12px" data-timer="300">5 min</button>
-              <button type="button" class="chip" style="padding:12px" data-timer="900">15 min</button>
-              <button type="button" class="chip" style="padding:12px" data-timer="1800">30 min</button>
-              <button type="button" class="chip" style="padding:12px" data-timer="3600">1 hour</button>
-              <button type="button" class="chip" style="padding:12px" data-timer="7200">2 hours</button>
+            <div class="grid-3">
+              <button type="button" class="tbtn" style="min-height:46px" data-timer="10">10s demo</button>
+              <button type="button" class="tbtn" style="min-height:46px" data-timer="300">5 min</button>
+              <button type="button" class="tbtn" style="min-height:46px" data-timer="900">15 min</button>
+              <button type="button" class="tbtn" style="min-height:46px" data-timer="1800">30 min</button>
+              <button type="button" class="tbtn" style="min-height:46px" data-timer="3600">1 hour</button>
+              <button type="button" class="tbtn" style="min-height:46px" data-timer="7200">2 hours</button>
             </div>
-            <form id="mCustomTimerForm" class="input-row">
-              <input id="mCustomMins" type="number" min="1" max="1440" value="15" style="min-height:46px;font-size:14px" />
-              <button type="submit" class="btn btn-primary m-btn">Start min</button>
+            <form id="mCustomTimerForm" class="search-bar">
+              <input id="mCustomMins" type="number" min="1" max="1440" value="15" placeholder="Minutes" />
+              <button type="submit" class="search-go" style="width:auto;padding:0 14px;font-size:13px;font-weight:700">Start</button>
             </form>
           </div>
         </div>
       </section>
 
-      <!-- Screen -->
-      <section id="mp-screen" class="m-panel" hidden>
-        <div class="m-card">
-          <div class="row-between">
-            <span class="strong">Live PC Screen</span>
-            <button type="button" id="mRefreshScreenBtn" class="btn btn-primary btn-xs">Refresh</button>
+      <!-- SCREEN -->
+      <section id="mp-screen" class="panel" hidden>
+        <div class="card">
+          <div class="row">
+            <span class="card-kicker">Live PC Screen</span>
+            <div style="display:flex;gap:8px">
+              <button type="button" id="mAutoScreenBtn" class="icon-pill">Auto: Off</button>
+              <button type="button" id="mRefreshScreenBtn" class="icon-pill" style="background:var(--mint);color:var(--mint-ink);border:0">Refresh</button>
+            </div>
           </div>
-          <div id="mScreenBox" class="m-screen-box">Tap Refresh to capture your PC screen.</div>
+          <div id="mScreenBox" class="screen-frame">Tap Refresh to capture your PC screen.</div>
         </div>
       </section>
 
-      <!-- Settings / Dev -->
-      <section id="mp-dev" class="m-panel" hidden>
-        <div class="m-card">
-          <span class="strong">Connection</span>
-          <div class="row-between"><span class="muted">Mode</span><strong id="mDevMode">WAN</strong></div>
-          <div class="row-between"><span class="muted">PC</span><strong id="mDevHost">-</strong></div>
-          <div class="row-between"><span class="muted">CPU / RAM</span><strong id="mDevStats" class="tabular">-</strong></div>
-          <button type="button" id="mUnpairBtn" class="btn btn-outline m-btn full">Unpair Device</button>
+      <!-- MORE -->
+      <section id="mp-dev" class="panel" hidden>
+        <div class="card">
+          <span class="card-kicker">System Telemetry</span>
+          <div class="row"><span class="muted">Device</span><strong id="mDevHost">-</strong></div>
+          <div class="row"><span class="muted">Mode</span><strong id="mDevMode">WAN</strong></div>
+          <div>
+            <div class="row" style="font-size:13px"><span class="muted">CPU</span><strong id="mCpuTxt" class="tabular">0%</strong></div>
+            <div class="meter-track"><div id="mCpuBar" class="meter-fill" style="width:0%"></div></div>
+          </div>
+          <div>
+            <div class="row" style="font-size:13px"><span class="muted">Memory</span><strong id="mRamTxt" class="tabular">0%</strong></div>
+            <div class="meter-track"><div id="mRamBar" class="meter-fill" style="width:0%"></div></div>
+          </div>
         </div>
-        <div class="m-card">
-          <span class="strong">Install on PC</span>
-          <p class="tiny-note">On Windows, download and double-click RemoteIt.exe. No Python needed.</p>
-          <a href="https://github.com/gl1tch011/RemoteIt/releases/latest/download/RemoteIt.exe" class="btn btn-primary m-btn full">Download RemoteIt.exe</a>
+
+        <div class="card">
+          <span class="card-kicker">Windows App</span>
+          <p class="muted" style="margin:0;font-size:13px">Run RemoteIt.exe on any Windows PC—no Python or terminal required.</p>
+          <a href="https://github.com/gl1tch011/RemoteIt/releases/latest/download/RemoteIt.exe" class="tbtn is-row is-mint">Download RemoteIt.exe</a>
         </div>
+
+        <button type="button" id="mUnpairBtn" class="tbtn is-row is-danger">Unpair Device</button>
       </section>
     </main>
 
-    <nav id="mTabs" class="m-tabs" hidden aria-label="Mobile tabs">
-      <button type="button" class="m-tab active" data-mtab="remote">Remote</button>
-      <button type="button" class="m-tab" data-mtab="apps">Apps</button>
-      <button type="button" class="m-tab" data-mtab="timer">Timer</button>
-      <button type="button" class="m-tab" data-mtab="screen">Screen</button>
-      <button type="button" class="m-tab" data-mtab="dev">More</button>
+    <!-- Floating Pill Dock -->
+    <nav id="mTabs" class="dock" hidden aria-label="Navigation">
+      <button type="button" class="dock-btn active" data-mtab="remote">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+        <span>Remote</span>
+      </button>
+      <button type="button" class="dock-btn" data-mtab="apps">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+        <span>Apps</span>
+      </button>
+      <button type="button" class="dock-btn" data-mtab="timer">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5"/><path d="M9 2h6"/></svg>
+        <span>Timer</span>
+      </button>
+      <button type="button" class="dock-btn" data-mtab="screen">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+        <span>Screen</span>
+      </button>
+      <button type="button" class="dock-btn" data-mtab="dev">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>
+        <span>More</span>
+      </button>
     </nav>
   </div>
 
-  <script src="mobile-dots.js"></script>
-  <script>window.initMobileDotBg('mBgDots', 'mBgSelect');</script>
+  <script src="code-slots.js"></script>
   <script src="mobile.js"></script>
 </body>
 </html>

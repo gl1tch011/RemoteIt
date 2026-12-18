@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>RemoteIt Desktop — Control Your Computer from Anywhere</title>
   <meta name="description" content="Download RemoteIt.exe for Windows or control your computer remotely from anywhere with a 6-digit pairing code." />
+  <link rel="stylesheet" href="code-slots.css" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -32,12 +33,6 @@
       </nav>
 
       <div class="header-actions">
-        <select id="bgSelect" class="bg-select" aria-label="Background effect">
-          <option value="dotfield">BG: DotField</option>
-          <option value="hex">BG: Hex Wave</option>
-          <option value="sparkle">BG: Sparkle</option>
-          <option value="off">BG: Off</option>
-        </select>
         <a href="mobile.html" onclick="try{localStorage.setItem('remoteit_pref','mobile')}catch(e){}" class="btn btn-ghost">Mobile</a>
         <button id="openConnectBtn" type="button" class="btn btn-outline">Connect PC</button>
         <a href="https://github.com/gl1tch011/RemoteIt/releases/latest/download/RemoteIt.exe" class="btn btn-primary" id="headerDownloadBtn">Download .exe</a>
@@ -85,14 +80,8 @@
           <!-- Unpaired: 6-digit OTP entry -->
           <form id="heroPairForm" class="stack-sm">
             <p class="quick-note" id="heroPairHint">Run <code>python server/main.py</code> on your PC and enter its 6-digit code.</p>
-            <div class="otp-row" data-otp-group="hero" aria-label="6-digit pairing code">
-              <input type="text" inputmode="numeric" maxlength="1" autocomplete="one-time-code" aria-label="Digit 1" />
-              <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 2" />
-              <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 3" />
-              <span class="otp-sep" aria-hidden="true">·</span>
-              <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 4" />
-              <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 5" />
-              <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 6" />
+            <div style="display:flex;justify-content:center">
+              <div id="heroCodeSlots"></div>
             </div>
             <p id="heroPairErr" class="pair-err" hidden></p>
             <button type="submit" class="btn btn-primary full">Pair Device</button>
@@ -185,14 +174,8 @@
                   <h3>Pair with Computer</h3>
                   <p class="muted">Type the 6-digit pairing code shown on your PC screen.</p>
                   <form id="phonePairForm" class="stack-sm full">
-                    <div class="otp-row otp-sm" data-otp-group="phone" aria-label="Phone pairing code">
-                      <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 1" />
-                      <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 2" />
-                      <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 3" />
-                      <span class="otp-sep" aria-hidden="true">·</span>
-                      <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 4" />
-                      <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 5" />
-                      <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 6" />
+                    <div style="display:flex;justify-content:center">
+                      <div id="phoneCodeSlots"></div>
                     </div>
                     <p id="phonePairErr" class="pair-err" hidden></p>
                     <button type="submit" class="btn btn-primary full">Pair &amp; Unlock</button>
@@ -602,8 +585,9 @@ npx expo start</pre>
     </div>
   </div>
 
+  <script src="code-slots.js"></script>
   <script src="dot-field.js"></script>
-  <script>window.initDesktopDotField('bgDotField', 'bgSelect');</script>
+  <script>window.initDesktopDotField('bgDotField');</script>
   <script src="app.js"></script>
 </body>
 </html>

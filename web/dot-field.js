@@ -641,36 +641,19 @@ void main() {
     },
   };
 
-  window.initDesktopDotField = function initDesktopDotField(containerId, selectId, storageKey = 'remoteit_bg_desktop') {
+  window.initDesktopDotField = function initDesktopDotField(containerId) {
     const el = document.getElementById(containerId);
     if (!el) return;
     const mq = window.matchMedia('(prefers-color-scheme: light)');
     let instance = null;
-    let current = localStorage.getItem(storageKey) || 'dotfield';
-    if (current !== 'off' && !PRESETS[current]) current = 'dotfield';
 
-    function apply(mode) {
-      current = mode;
-      localStorage.setItem(storageKey, mode);
-      if (mode === 'off') {
-        if (instance) { instance.destroy(); instance = null; }
-        el.hidden = true;
-        return;
-      }
-      el.hidden = false;
-      const opts = { ...PRESETS[mode], lightMode: mq.matches, opacity: mq.matches ? 0.55 : 0.72 };
+    function apply() {
+      const opts = { ...PRESETS.dotfield, lightMode: mq.matches, opacity: mq.matches ? 0.5 : 0.68 };
       if (!instance) instance = mountDotField(el, opts);
       else instance.update(opts);
     }
 
-    mq.addEventListener('change', () => { if (current !== 'off') apply(current); });
-
-    const sel = document.getElementById(selectId);
-    if (sel) {
-      sel.value = current;
-      sel.addEventListener('change', () => apply(sel.value));
-    }
-
-    apply(current);
+    mq.addEventListener('change', apply);
+    apply();
   };
 })();

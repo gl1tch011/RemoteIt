@@ -253,17 +253,23 @@
     return true;
   }
 
+  const otpInstances = {};
+
   function getOtpInputs(group) {
-    return Array.from(document.querySelectorAll(`[data-otp-group="${group}"] input`));
+    const inst = otpInstances[group];
+    return inst ? [inst] : [];
   }
 
   function getOtpValue(group) {
-    return getOtpInputs(group).map((i) => i.value.replace(/\D/g, '')).join('');
+    return otpInstances[group] ? otpInstances[group].getValue() : '';
   }
 
   function setOtpValue(group, code) {
-    const digits = String(code || '').replace(/\D/g, '').slice(0, 6);
-    getOtpInputs(group).forEach((inp, idx) => { inp.value = digits[idx] || ''; });
+    if (otpInstances[group]) otpInstances[group].setValue(code || '', false);
+  }
+
+  function setAllOtpStatus(s) {
+    Object.values(otpInstances).forEach((inst) => inst.setStatus(s));
   }
 
   function showPairError(msg) {
@@ -276,30 +282,26 @@
   }
 
   function initOtpGroups() {
-    document.querySelectorAll('[data-otp-group]').forEach((wrap) => {
-      const inputs = Array.from(wrap.querySelectorAll('input'));
-      inputs.forEach((inp, idx) => {
-        inp.addEventListener('input', () => {
-          inp.value = inp.value.replace(/\D/g, '').slice(-1);
-          showPairError('');
-          if (inp.value && idx < inputs.length - 1) inputs[idx + 1].focus();
-        });
-        inp.addEventListener('keydown', (e) => {
-          if (e.key === 'Backspace' && !inp.value && idx > 0) {
-            inputs[idx - 1].focus();
-          }
-        });
-        inp.addEventListener('paste', (e) => {
-          const pasted = (e.clipboardData || window.clipboardData).getData('text').replace(/\D/g, '').slice(0, 6);
-          if (!pasted) return;
-          e.preventDefault();
-          pasted.split('').forEach((ch, i) => { if (inputs[i]) inputs[i].value = ch; });
-          const next = inputs[Math.min(pasted.length, inputs.length - 1)];
-          if (next) next.focus();
-          showPairError('');
-        });
-      });
-    });
+    if (typeof window.mountCodeSlots !== 'function') return;
+    const isLight = window.matchMedia('(prefers-color-scheme: light)').matches;
+    const common = {
+      length: 6,
+      gap: 5,
+      radius: 11,
+      accentColor: '#76dcb4',
+      inkColor: isLight ? '#111827' : '#f5f5f5',
+      slotColor: isLight ? '#f1f5f9' : '#171719',
+      digitColor: isLight ? '#0f172a' : '#fafafa',
+      dangerColor: '#ff8585',
+      onChange: () => showPairError(''),
+      onComplete: (code) => attemptPair(code),
+    };
+    if ($('heroCodeSlots')) {
+      otpInstances.hero = window.mountCodeSlots($('heroCodeSlots'), { ...common, slotSize: 42 });
+    }
+    if ($('phoneCodeSlots')) {
+      otpInstances.phone = window.mountCodeSlots($('phoneCodeSlots'), { ...common, slotSize: 38 });
+    }
   }
 
   async function attemptPair(rawCode) {
@@ -327,13 +329,13 @@
             remaining: status.power_timer.remaining_seconds,
           };
         }
-        state.paired = true;
         state.power = 'online';
-        showToast(`Paired (WAN) with ${state.hostname}`);
-        renderAll();
+        setAllOtpStatus('success');
+        setTimeout(() => { state.paired = true; showToast(`Paired (WAN) with ${state.hostname}`); renderAll(); }, 580);
         return true;
       } catch (err) {
         state.paired = false;
+        setAllOtpStatus('error');
         showPairError(err.message || 'No online PC with that code');
         renderAll();
         return false;
@@ -349,12 +351,12 @@
         state.muted = Boolean(status.muted);
         state.cpu = status.cpu_percent ?? 0;
         state.ram = status.memory_percent ?? 0;
-        state.paired = true;
-        showToast(`Paired (LAN) with ${state.hostname}`);
-        renderAll();
+        setAllOtpStatus('success');
+        setTimeout(() => { state.paired = true; showToast(`Paired (LAN) with ${state.hostname}`); renderAll(); }, 580);
         return true;
       } catch (err) {
         state.paired = false;
+        setAllOtpStatus('error');
         showPairError(err.message || 'Incorrect pairing code');
         renderAll();
         return false;
@@ -362,14 +364,14 @@
     }
     if (code !== state.demoCode) {
       recordLog('POST', '/api/pair', { detail: 'Incorrect pairing code' }, 401);
+      setAllOtpStatus('error');
       showPairError(`Incorrect code. Try ${formatCode(state.demoCode)}.`);
       return false;
     }
     state.pin = code;
-    state.paired = true;
-    recordLog('POST', '/api/pair', { paired: true, hostname: state.hostname, os: 'Windows', version: '0.2.0' }, 200);
-    showToast(`Paired with ${state.hostname}`);
-    renderAll();
+    recordLog('POST', '/api/pair', { paired: true, hostname: state.hostname, os: 'Windows', version: '0.3.0' }, 200);
+    setAllOtpStatus('success');
+    setTimeout(() => { state.paired = true; showToast(`Paired with ${state.hostname}`); renderAll(); }, 580);
     return true;
   }
 
@@ -379,6 +381,7 @@
     }
     state.paired = false;
     state.lastScreenDataUrl = null;
+    setAllOtpStatus('idle');
     setOtpValue('hero', '');
     setOtpValue('phone', '');
     showPairError('');
