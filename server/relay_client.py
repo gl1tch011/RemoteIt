@@ -77,7 +77,7 @@ def dispatch_command(
         if m == "DELETE" and path == "/api/power/timer":
             return 200, controller.cancel_power_timer()
         if m == "GET" and path == "/api/screen":
-            frame = controller.capture_screen_jpeg(max_width=1280, quality=60)
+            frame = controller.capture_screen_jpeg(max_width=960, quality=50)
             if frame is None:
                 return 503, {"detail": "Screen capture unavailable on this machine"}
             return 200, {
@@ -107,6 +107,8 @@ async def _relay_loop(
     on_log: Callable[[str, str, int, float], None] | None = None,
     get_logs: Callable[[], list[dict[str, Any]]] | None = None,
     clear_logs: Callable[[], None] | None = None,
+    on_status: Callable[[str, str | None], None] | None = None,
+    regen_event: threading.Event | None = None,
 ) -> None:
     import websockets  # type: ignore
 
@@ -115,7 +117,21 @@ async def _relay_loop(
 
     while True:
         try:
-            async with websockets.connect(ws_url, ping_interval=20, ping_timeout=15) as ws:
+            if on_status:
+                on_status("connecting", None)
+            async with websockets.connect(
+                ws_url,
+                ping_interval=20,
+                ping_timeout=15,
+                compression=None,
+            ) as ws:
+                try:
+                    sock = ws.transport.get_extra_info("socket") if ws.transport else None
+                    if sock is not None:
+                        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                except Exception:
+                    pass
+
                 backoff = 2
                 await ws.send(
                     json.dumps(
@@ -129,39 +145,55 @@ async def _relay_loop(
                     )
                 )
 
-                async for raw in ws:
-                    msg = json.loads(raw)
-                    mtype = msg.get("type")
-                    if mtype == "registered":
-                        code = str(msg.get("code", ""))
-                        if len(code) == 6:
-                            set_pin(code)
-                        formatted = msg.get("formatted") or f"{code[:3]} {code[3:]}"
-                        print(f"[WAN Relay] Connected! Pairing Code: {formatted}  ({relay_url})", flush=True)
-                    elif mtype == "cmd":
-                        req_id = msg.get("reqId")
-                        method = str(msg.get("method", "GET"))
-                        path = str(msg.get("path", "/api/status"))
-                        body = msg.get("body")
-                        start = time.perf_counter()
-
-                        if method.upper() == "POST" and path == "/api/pair/regenerate":
+                async def _watch_regen() -> None:
+                    while True:
+                        await asyncio.sleep(0.25)
+                        if regen_event is not None and regen_event.is_set():
+                            regen_event.clear()
                             await ws.send(json.dumps({"type": "regenerate"}))
-                            await ws.send(
-                                json.dumps({"type": "res", "reqId": req_id, "status": 200, "data": {"rotating": True}})
-                            )
-                            continue
 
-                        status, data = await asyncio.to_thread(
-                            dispatch_command, controller, method, path, body, get_logs, clear_logs
-                        )
-                        elapsed_ms = round((time.perf_counter() - start) * 1000, 1)
-                        if on_log is not None:
-                            on_log(method, path, status, elapsed_ms)
-                        await ws.send(
-                            json.dumps({"type": "res", "reqId": req_id, "status": status, "data": data})
-                        )
+                watcher = asyncio.create_task(_watch_regen()) if regen_event is not None else None
+                try:
+                    async for raw in ws:
+                        msg = json.loads(raw)
+                        mtype = msg.get("type")
+                        if mtype == "registered":
+                            code = str(msg.get("code", ""))
+                            if len(code) == 6:
+                                set_pin(code)
+                            formatted = msg.get("formatted") or f"{code[:3]} {code[3:]}"
+                            if on_status:
+                                on_status("online", code)
+                            print(f"[WAN Relay] Connected! Pairing Code: {formatted}  ({relay_url})", flush=True)
+                        elif mtype == "cmd":
+                            req_id = msg.get("reqId")
+                            method = str(msg.get("method", "GET"))
+                            path = str(msg.get("path", "/api/status"))
+                            body = msg.get("body")
+                            start = time.perf_counter()
+
+                            if method.upper() == "POST" and path == "/api/pair/regenerate":
+                                await ws.send(json.dumps({"type": "regenerate"}))
+                                await ws.send(
+                                    json.dumps({"type": "res", "reqId": req_id, "status": 200, "data": {"rotating": True}})
+                                )
+                                continue
+
+                            status, data = await asyncio.to_thread(
+                                dispatch_command, controller, method, path, body, get_logs, clear_logs
+                            )
+                            elapsed_ms = round((time.perf_counter() - start) * 1000, 1)
+                            if on_log is not None:
+                                on_log(method, path, status, elapsed_ms)
+                            await ws.send(
+                                json.dumps({"type": "res", "reqId": req_id, "status": status, "data": data})
+                            )
+                finally:
+                    if watcher is not None:
+                        watcher.cancel()
         except Exception as exc:
+            if on_status:
+                on_status("offline", None)
             print(f"[WAN Relay] Disconnected ({exc}). Reconnecting in {backoff}s...", flush=True)
             await asyncio.sleep(backoff)
             backoff = min(20, backoff * 2)
@@ -176,17 +208,26 @@ def start_relay_thread(
     on_log: Callable[[str, str, int, float], None] | None = None,
     get_logs: Callable[[], list[dict[str, Any]]] | None = None,
     clear_logs: Callable[[], None] | None = None,
+    on_status: Callable[[str, str | None], None] | None = None,
+    regen_event: threading.Event | None = None,
 ) -> threading.Thread | None:
     if not relay_url.strip():
         return None
     try:
         import websockets  # noqa: F401
     except ImportError:
+        if on_status:
+            on_status("offline", None)
         print("[WAN Relay] 'websockets' not installed. Run: pip install websockets", flush=True)
         return None
 
     def _runner() -> None:
-        asyncio.run(_relay_loop(relay_url, controller, get_pin, set_pin, version, on_log, get_logs, clear_logs))
+        asyncio.run(
+            _relay_loop(
+                relay_url, controller, get_pin, set_pin, version,
+                on_log, get_logs, clear_logs, on_status, regen_event,
+            )
+        )
 
     t = threading.Thread(target=_runner, name="remoteit-wan-relay", daemon=True)
     t.start()

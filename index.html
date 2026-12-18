@@ -2,11 +2,18 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="refresh" content="0; url=./web/" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>RemoteIt</title>
-  <script>window.location.replace('./web/');</script>
+  <script>
+    (function () {
+      var pref = null;
+      try { pref = localStorage.getItem('remoteit_pref'); } catch (e) {}
+      var isMob = pref ? pref === 'mobile' : (/Android|iPhone|iPad|iPod|Mobile|Opera Mini|IEMobile/i.test(navigator.userAgent) || window.innerWidth < 768);
+      location.replace((isMob ? './web/mobile.html' : './web/desktop.html') + location.search + location.hash);
+    })();
+  </script>
 </head>
 <body>
-  <p>Redirecting to <a href="./web/">RemoteIt</a>…</p>
+  <p>Redirecting to <a href="./web/index.html?choose=1">RemoteIt</a>…</p>
 </body>
 </html>

@@ -31,9 +31,10 @@ jobs:
 
       - name: Build standalone RemoteIt.exe
         run: |
-          pyinstaller --noconfirm --onefile --console --name RemoteIt `
+          pyinstaller --noconfirm --onefile --windowed --name RemoteIt `
             --paths server `
             --add-data "web;web" `
+            --collect-all customtkinter `
             --hidden-import uvicorn.logging `
             --hidden-import uvicorn.loops.auto `
             --hidden-import uvicorn.protocols.http.auto `
@@ -41,7 +42,7 @@ jobs:
             --hidden-import uvicorn.lifespan.on `
             --hidden-import websockets `
             --hidden-import mss.windows `
-            server/main.py
+            server/desktop_app.py
 
       - name: Publish latest GitHub Release with RemoteIt.exe
         env:

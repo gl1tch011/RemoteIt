@@ -130,7 +130,11 @@ function createRelayServer() {
     });
   });
 
-  const wss = new WebSocketServer({ noServer: true, maxPayload: 8 * 1024 * 1024 });
+  const wss = new WebSocketServer({
+    noServer: true,
+    maxPayload: 8 * 1024 * 1024,
+    perMessageDeflate: false,
+  });
 
   server.on('upgrade', (req, socket, head) => {
     const urlPath = (req.url || '').split('?')[0];
@@ -138,6 +142,7 @@ function createRelayServer() {
       socket.destroy();
       return;
     }
+    if (typeof socket.setNoDelay === 'function') socket.setNoDelay(true);
     wss.handleUpgrade(req, socket, head, (ws) => {
       ws._role = urlPath === '/ws/agent' ? 'agent' : 'client';
       ws._ip = (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || 'unknown';

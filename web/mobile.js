@@ -201,19 +201,16 @@
   }
 
   async function vol(action, value) {
-    if (st.mode === 'simulated') {
-      if (action === 'up') { st.volume = Math.min(100, st.volume + 10); st.muted = false; }
-      else if (action === 'down') st.volume = Math.max(0, st.volume - 10);
-      else if (action === 'mute') st.muted = !st.muted;
-      else { st.volume = Math.max(0, Math.min(100, Number(value))); if (st.volume > 0) st.muted = false; }
-      toast(st.muted ? 'Muted' : `Volume ${st.volume}%`);
-      render();
-      return;
-    }
+    if (action === 'up') { st.volume = Math.min(100, st.volume + 10); st.muted = false; }
+    else if (action === 'down') st.volume = Math.max(0, st.volume - 10);
+    else if (action === 'mute') st.muted = !st.muted;
+    else { st.volume = Math.max(0, Math.min(100, Number(value))); if (st.volume > 0) st.muted = false; }
+    toast(st.muted ? 'Muted' : `Volume ${st.volume}%`);
+    render();
+    if (st.mode === 'simulated') return;
     try {
       const d = await sendCmd('POST', '/api/volume', action === 'set' ? { action, value } : { action });
       st.volume = d.volume; st.muted = d.muted;
-      toast(st.muted ? 'Muted' : `Volume ${st.volume}%`);
       render();
     } catch (e) { toast(e.message); }
   }
@@ -377,6 +374,7 @@
 
   renderApps();
   render();
+  if (st.mode === 'wan') openWs().catch(() => {});
 
   const code = new URLSearchParams(location.search).get('code');
   if (code) { setOtp(code); pair(code); }

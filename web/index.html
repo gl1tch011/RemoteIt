@@ -3,6 +3,16 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <script>
+    (function () {
+      var p = new URLSearchParams(location.search);
+      if (p.get('choose') === '1') return;
+      var pref = null;
+      try { pref = localStorage.getItem('remoteit_pref'); } catch (e) {}
+      var isMob = pref ? pref === 'mobile' : (/Android|iPhone|iPad|iPod|Mobile|Opera Mini|IEMobile/i.test(navigator.userAgent) || window.innerWidth < 768);
+      location.replace((isMob ? 'mobile.html' : 'desktop.html') + location.search + location.hash);
+    })();
+  </script>
   <title>RemoteIt — Choose Mobile or Desktop</title>
   <meta name="description" content="Control your computer from anywhere with a 6-digit pairing code. Choose the Mobile Remote or Desktop Hub, or download RemoteIt.exe for Windows." />
   <link rel="manifest" href="manifest.json" />

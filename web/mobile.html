@@ -170,7 +170,7 @@
   <div class="m-shell">
     <header class="m-header">
       <div class="min-w-0">
-        <a href="index.html" class="m-title">RemoteIt</a>
+        <a href="index.html?choose=1" class="m-title">RemoteIt</a>
         <div id="mSub" class="m-sub truncate">WAN · Enter 6-digit code</div>
       </div>
       <div class="m-head-right">
@@ -179,7 +179,7 @@
           <option value="hex">Hex</option>
           <option value="off">Off</option>
         </select>
-        <a href="desktop.html" class="btn btn-ghost btn-xs">Desktop</a>
+        <a href="desktop.html" onclick="try{localStorage.setItem('remoteit_pref','desktop')}catch(e){}" class="btn btn-ghost btn-xs">Desktop</a>
         <button type="button" id="mPill" class="pill pill-warn">WAN</button>
       </div>
     </header>

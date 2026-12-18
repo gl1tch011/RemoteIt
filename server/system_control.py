@@ -226,7 +226,25 @@ class SystemController:
 
     # --- Volume ---
 
-    def _apply_os_volume(self, level: int, muted: bool) -> None:
+    def _win_tap_key(self, vk_code: int, times: int = 1) -> None:
+        """Send a virtual key press directly via Win32 user32.dll (~1ms vs ~600ms PowerShell)."""
+        try:
+            import ctypes  # type: ignore
+
+            user32 = ctypes.windll.user32
+            for _ in range(times):
+                user32.keybd_event(vk_code, 0, 0, 0)
+                user32.keybd_event(vk_code, 0, 2, 0)  # KEYEVENTF_KEYUP
+        except Exception:
+            pass
+
+    def _apply_os_volume(
+        self,
+        level: int,
+        muted: bool,
+        action: str = "set",
+        prev_level: int | None = None,
+    ) -> None:
         if self.dry_run:
             return
         if SYSTEM == "Darwin":
@@ -244,20 +262,27 @@ class SystemController:
                     ["amixer", "-q", "sset", "Master", "mute" if muted else "unmute"]
                 )
         elif SYSTEM == "Windows":
-            # Uses PowerShell COM/SendKeys fallback so no native build tools are needed.
-            if shutil.which("powershell"):
+            # VK_VOLUME_MUTE=0xAD (173), VK_VOLUME_DOWN=0xAE (174), VK_VOLUME_UP=0xAF (175)
+            # Each Windows key press changes volume by 2%.
+            if action == "mute":
+                self._win_tap_key(0xAD, 1)
+            elif action == "up":
+                delta = max(1, round(((level - (prev_level or 0)) or 10) / 2))
+                self._win_tap_key(0xAF, delta)
+            elif action == "down":
+                delta = max(1, round((((prev_level or 0) - level) or 10) / 2))
+                self._win_tap_key(0xAE, delta)
+            else:
+                self._win_tap_key(0xAE, 50)
                 steps = round(level / 2)
-                ps = (
-                    "$w = New-Object -ComObject WScript.Shell; "
-                    "1..50 | ForEach-Object { $w.SendKeys([char]174) }; "
-                    f"1..{steps} | ForEach-Object {{ $w.SendKeys([char]175) }}; "
-                )
+                if steps > 0:
+                    self._win_tap_key(0xAF, steps)
                 if muted:
-                    ps += "$w.SendKeys([char]173);"
-                self._run_quiet(["powershell", "-NoProfile", "-Command", ps])
+                    self._win_tap_key(0xAD, 1)
 
     def set_volume(self, action: str, value: int | None = None, step: int = 10) -> dict[str, Any]:
         with self._lock:
+            prev = self._volume
             if action == "up":
                 self._volume = min(100, self._volume + step)
                 self._muted = False
@@ -275,7 +300,7 @@ class SystemController:
                 raise ValueError(f"Unsupported volume action: {action}")
             vol, muted = self._volume, self._muted
 
-        self._apply_os_volume(vol, muted)
+        self._apply_os_volume(vol, muted, action=action, prev_level=prev)
         return {"volume": vol, "muted": muted}
 
     # --- Media ---
@@ -288,10 +313,10 @@ class SystemController:
             if SYSTEM == "Linux" and shutil.which("playerctl"):
                 mapping = {"play_pause": "play-pause", "next": "next", "prev": "previous"}
                 self._run_quiet(["playerctl", mapping[action]])
-            elif SYSTEM == "Windows" and shutil.which("powershell"):
-                codes = {"play_pause": 179, "next": 176, "prev": 177}
-                ps = f"(New-Object -ComObject WScript.Shell).SendKeys([char]{codes[action]})"
-                self._run_quiet(["powershell", "-NoProfile", "-Command", ps])
+            elif SYSTEM == "Windows":
+                # VK_MEDIA_NEXT_TRACK=0xB0, VK_MEDIA_PREV_TRACK=0xB1, VK_MEDIA_PLAY_PAUSE=0xB3
+                codes = {"play_pause": 0xB3, "next": 0xB0, "prev": 0xB1}
+                self._win_tap_key(codes[action], 1)
             elif SYSTEM == "Darwin":
                 if action == "play_pause":
                     self._run_quiet(["osascript", "-e", 'tell application "Music" to playpause'])

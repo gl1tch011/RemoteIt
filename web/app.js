@@ -408,25 +408,23 @@
 
   async function handleVolume(action, value) {
     if (!ensureOnline()) return;
+    if (action === 'up') { state.volume = Math.min(100, state.volume + 10); state.muted = false; }
+    else if (action === 'down') { state.volume = Math.max(0, state.volume - 10); }
+    else if (action === 'mute') { state.muted = !state.muted; }
+    else if (action === 'set') { state.volume = Math.max(0, Math.min(100, Number(value))); if (state.volume > 0) state.muted = false; }
+    showToast(state.muted ? 'Muted' : `Volume ${state.volume}%`);
+    showVolHud();
+    renderAll();
     if (isRemote()) {
       try {
         const data = await callAgent('POST', '/api/volume', action === 'set' ? { action, value } : { action });
         state.volume = data.volume;
         state.muted = data.muted;
-        showToast(state.muted ? 'Muted' : `Volume ${state.volume}%`);
-        showVolHud();
         renderAll();
       } catch (err) { showToast(err.message); }
       return;
     }
-    if (action === 'up') { state.volume = Math.min(100, state.volume + 10); state.muted = false; }
-    else if (action === 'down') { state.volume = Math.max(0, state.volume - 10); }
-    else if (action === 'mute') { state.muted = !state.muted; }
-    else if (action === 'set') { state.volume = Math.max(0, Math.min(100, Number(value))); if (state.volume > 0) state.muted = false; }
     recordLog('POST', '/api/volume', { volume: state.volume, muted: state.muted });
-    showToast(state.muted ? 'Muted' : `Volume ${state.volume}%`);
-    showVolHud();
-    renderAll();
   }
 
   async function handleOpenGoogle(query = '') {
@@ -998,6 +996,7 @@
   renderAppGrid();
   renderConsole();
   renderAll();
+  if (state.mode === 'wan') ensureWanWs().catch(() => {});
 
   const params = new URLSearchParams(window.location.search);
   const urlCode = params.get('code');
