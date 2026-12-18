@@ -103,8 +103,30 @@ def _apply_window_icon(window: tk.Misc, ico: Path) -> None:
         window.after(delay, _set)
 
 
-def _make_clickthrough(window: tk.Toplevel) -> None:
-    """Make an overrideredirect window topmost, click-through, and non-activating on Windows."""
+def _apply_toast_style(window: tk.Toplevel) -> None:
+    """Keep toast borderless, topmost, non-activating, and rounded on Windows 11 without black-box WS_EX_LAYERED glitches."""
+    if platform.system() != "Windows":
+        return
+    try:
+        window.update_idletasks()
+        hwnd = window.winfo_id()
+        GWL_EXSTYLE = -20
+        WS_EX_TOPMOST = 0x00000008
+        WS_EX_TOOLWINDOW = 0x00000080
+        WS_EX_NOACTIVATE = 0x08000000
+        style = ctypes.windll.user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
+        ctypes.windll.user32.SetWindowLongW(
+            hwnd, GWL_EXSTYLE, style | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE
+        )
+        # DWMWA_WINDOW_CORNER_PREFERENCE = 33, DWMWCP_ROUND = 2 (Windows 11 native rounded corners)
+        pref = ctypes.c_int(2)
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 33, ctypes.byref(pref), ctypes.sizeof(pref))
+    except Exception:
+        pass
+
+
+def _make_clickthrough(window: tk.Toplevel, colorkey_rgb: tuple[int, int, int] | None = None) -> None:
+    """Make an overrideredirect window click-through without wiping its layered colorkey/alpha."""
     if platform.system() != "Windows":
         return
     try:
@@ -119,6 +141,10 @@ def _make_clickthrough(window: tk.Toplevel) -> None:
         ctypes.windll.user32.SetWindowLongW(
             hwnd, GWL_EXSTYLE, style | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE
         )
+        if colorkey_rgb is not None:
+            r, g, b = colorkey_rgb
+            colorref = r | (g << 8) | (b << 16)
+            ctypes.windll.user32.SetLayeredWindowAttributes(hwnd, colorref, 255, 0x00000001)  # LWA_COLORKEY
     except Exception:
         pass
 
@@ -529,15 +555,15 @@ class RemoteItApp(ctk.CTk):
         w = tk.Toplevel(self)
         w.overrideredirect(True)
         w.attributes("-topmost", True)
-        w.configure(bg=MINT)
+        w.configure(bg=MINT, cursor="hand2")
 
-        inner = tk.Frame(w, bg="#0D1018", padx=22, pady=14)
+        inner = tk.Frame(w, bg="#0D1018", padx=24, pady=15)
         inner.pack(padx=1, pady=1)
 
         head = tk.Frame(inner, bg="#0D1018")
-        head.pack(fill="x", pady=(0, 4))
+        head.pack(fill="x", pady=(0, 5))
         tk.Label(head, text="●", fg=MINT, bg="#0D1018", font=("Segoe UI", 9, "bold")).pack(side="left", padx=(0, 6))
-        tk.Label(head, text="REMOTEIT", fg=MUTED, bg="#0D1018", font=("Segoe UI", 9, "bold")).pack(side="left")
+        tk.Label(head, text="REMOTEIT  ·  MESSAGE", fg=MUTED, bg="#0D1018", font=("Segoe UI", 9, "bold")).pack(side="left")
 
         tk.Label(
             inner,
@@ -551,22 +577,29 @@ class RemoteItApp(ctk.CTk):
 
         w.update_idletasks()
         sw = w.winfo_screenwidth()
-        ww = w.winfo_reqwidth()
+        ww = max(240, w.winfo_reqwidth())
         wh = w.winfo_reqheight()
         x = max(16, (sw - ww) // 2)
         w.geometry(f"{ww}x{wh}+{x}+34")
-        try:
-            w.attributes("-alpha", 0.96)
-        except Exception:
-            pass
-        _make_clickthrough(w)
+        _apply_toast_style(w)
+        w.update()
         self._toast_win = w
 
-        def _hide() -> None:
+        def _hide(_ev: object = None) -> None:
+            if self._toast_after is not None:
+                try:
+                    self.after_cancel(self._toast_after)
+                except Exception:
+                    pass
+                self._toast_after = None
             if self._toast_win is not None and self._toast_win.winfo_exists():
                 self._toast_win.destroy()
             self._toast_win = None
-            self._toast_after = None
+
+        for widget in (w, inner, head):
+            widget.bind("<Button-1>", _hide)
+        for child in inner.winfo_children():
+            child.bind("<Button-1>", _hide)
 
         self._toast_after = self.after(int(duration * 1000), _hide)
 
@@ -599,7 +632,8 @@ class RemoteItApp(ctk.CTk):
             self._laser_win = lw
             self._laser_canvas = cv
             self._laser_color = ""
-            _make_clickthrough(lw)
+            lw.update_idletasks()
+            _make_clickthrough(lw, colorkey_rgb=(1, 2, 3))
 
         if self._laser_canvas is not None and color != self._laser_color:
             self._laser_color = color

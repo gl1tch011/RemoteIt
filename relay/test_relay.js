@@ -68,18 +68,24 @@ test('agent registers, client pairs with 6-digit code, and forwards command', as
   const clientResP = waitMsg(client);
   client.send(JSON.stringify({ type: 'cmd', reqId: 'r1', method: 'POST', path: '/api/volume', body: { action: 'up' } }));
   const cmd = await agentCmdP;
-  assert.strictEqual(cmd.reqId, 'r1');
+  assert.ok(cmd.reqId && cmd.reqId !== 'r1');
   assert.strictEqual(cmd.path, '/api/volume');
-  agent.send(JSON.stringify({ type: 'res', reqId: 'r1', status: 200, data: { volume: 70, muted: false } }));
+  agent.send(JSON.stringify({ type: 'res', reqId: cmd.reqId, status: 200, data: { volume: 70, muted: false } }));
   const cres = await clientResP;
+  assert.strictEqual(cres.reqId, 'r1');
   assert.strictEqual(cres.status, 200);
   assert.strictEqual(cres.data.volume, 70);
 
-  // Agent disconnect notifies client
-  const offlineP = waitMsg(client);
-  agent.close();
-  const offline = await offlineP;
-  assert.strictEqual(offline.type, 'agent_offline');
+  // Rotating code revokes previously paired client
+  const kickedP = waitMsg(client);
+  const rotatedP = waitMsg(agent);
+  agent.send(JSON.stringify({ type: 'regenerate' }));
+  const kicked = await kickedP;
+  const rotated = await rotatedP;
+  assert.strictEqual(kicked.type, 'agent_offline');
+  assert.strictEqual(rotated.type, 'registered');
+  assert.notStrictEqual(rotated.code, '482910');
 
+  agent.close();
   client.close();
 });

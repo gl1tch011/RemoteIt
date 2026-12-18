@@ -18,12 +18,15 @@ from pydantic import BaseModel, Field
 from relay_client import start_relay_thread
 from system_control import SystemController, get_lan_ip
 
-APP_VERSION = "0.5.0"
+APP_VERSION = "0.6.0"
 DEFAULT_RELAY_URL = "https://remoteit-732466503105.us-east1.run.app"
 active_pin = os.getenv("REMOTEIT_PIN") or f"{secrets.randbelow(1_000_000):06d}"
 
 controller = SystemController()
 request_logs: deque[dict[str, Any]] = deque(maxlen=150)
+_lan_fails: dict[str, tuple[int, float]] = {}
+_LAN_MAX_FAILS = 10
+_LAN_WINDOW_SEC = 60.0
 
 app = FastAPI(
     title="RemoteIt Desktop Agent",
@@ -44,10 +47,38 @@ def _format_code(code: str) -> str:
     return f"{code[:3]} {code[3:]}" if len(code) == 6 else code
 
 
+def _client_ip(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
+
+
+def _check_lan_rate(ip: str) -> None:
+    entry = _lan_fails.get(ip)
+    if not entry:
+        return
+    count, reset_at = entry
+    if time.time() > reset_at:
+        _lan_fails.pop(ip, None)
+        return
+    if count >= _LAN_MAX_FAILS:
+        raise HTTPException(status_code=429, detail="Too many failed attempts. Wait a minute.")
+
+
+def _record_lan_fail(ip: str) -> None:
+    now = time.time()
+    entry = _lan_fails.get(ip)
+    if not entry or now > entry[1]:
+        _lan_fails[ip] = (1, now + _LAN_WINDOW_SEC)
+    else:
+        _lan_fails[ip] = (entry[0] + 1, entry[1])
+
+
 @app.middleware("http")
 async def log_requests(request: Request, call_next):
     start = time.perf_counter()
     response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
     elapsed_ms = round((time.perf_counter() - start) * 1000, 1)
     if not request.url.path.startswith("/api/logs"):
         request_logs.appendleft(
@@ -58,15 +89,22 @@ async def log_requests(request: Request, call_next):
                 "path": request.url.path,
                 "status": response.status_code,
                 "duration_ms": elapsed_ms,
-                "client": request.client.host if request.client else "unknown",
+                "client": _client_ip(request),
             }
         )
     return response
 
 
-def require_pin(x_remoteit_pin: str | None = Header(default=None)) -> None:
-    if active_pin and (x_remoteit_pin or "").replace(" ", "").strip() != active_pin:
+def require_pin(request: Request, x_remoteit_pin: str | None = Header(default=None)) -> None:
+    if not active_pin:
+        return
+    ip = _client_ip(request)
+    _check_lan_rate(ip)
+    submitted = (x_remoteit_pin or "").replace(" ", "").strip()
+    if not secrets.compare_digest(submitted, active_pin):
+        _record_lan_fail(ip)
         raise HTTPException(status_code=401, detail="Invalid or missing pairing code")
+    _lan_fails.pop(ip, None)
 
 
 # --- Schemas ---
@@ -112,10 +150,14 @@ def health() -> dict[str, Any]:
 
 
 @app.post("/api/pair")
-def pair_device(body: PairRequest) -> dict[str, Any]:
+def pair_device(request: Request, body: PairRequest) -> dict[str, Any]:
+    ip = _client_ip(request)
+    _check_lan_rate(ip)
     submitted = body.code.replace(" ", "").strip()
-    if submitted != active_pin:
+    if not secrets.compare_digest(submitted, active_pin):
+        _record_lan_fail(ip)
         raise HTTPException(status_code=401, detail="Incorrect pairing code")
+    _lan_fails.pop(ip, None)
     info = controller.get_status()
     return {
         "paired": True,
@@ -163,12 +205,18 @@ def media(body: MediaRequest) -> dict[str, Any]:
 
 @app.post("/api/open-url", dependencies=[Depends(require_pin)])
 def open_url(body: OpenUrlRequest) -> dict[str, Any]:
-    return controller.open_url(body.url)
+    try:
+        return controller.open_url(body.url)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.post("/api/open-google", dependencies=[Depends(require_pin)])
 def open_google(query: str | None = None) -> dict[str, Any]:
-    return controller.open_url(query if query else "https://www.google.com")
+    try:
+        return controller.open_url(query if query else "https://www.google.com")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.post("/api/open-app", dependencies=[Depends(require_pin)])

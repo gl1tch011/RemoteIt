@@ -335,7 +335,11 @@ class SystemController:
         cleaned = url.strip()
         if not cleaned:
             cleaned = "https://www.google.com"
-        elif not cleaned.startswith(("http://", "https://")):
+        elif re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", cleaned):
+            scheme = cleaned.split(":", 1)[0].lower()
+            if scheme not in {"http", "https"}:
+                raise ValueError(f"Unsupported URL scheme: {scheme}")
+        else:
             if " " in cleaned or "." not in cleaned:
                 cleaned = "https://www.google.com/search?q=" + urllib.parse.quote_plus(cleaned)
             else:
@@ -707,14 +711,24 @@ class SystemController:
 
     # --- Quick Drop (File Upload Phone -> PC) ---
 
+    _SAFE_OPEN_EXTS = {
+        ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp",
+        ".pdf", ".txt", ".md", ".csv", ".json",
+        ".mp3", ".wav", ".ogg", ".flac", ".m4a",
+        ".mp4", ".webm", ".mkv", ".mov",
+    }
+
     def save_uploaded_file(self, filename: str, data_base64: str, open_after: bool = False) -> dict[str, Any]:
+        if len(data_base64 or "") > 7_000_000:
+            raise ValueError("File exceeds 5 MB limit")
         raw = base64.b64decode(data_base64, validate=False)
         if len(raw) > 5 * 1024 * 1024:
             raise ValueError("File exceeds 5 MB limit")
         base = Path(filename or "file.bin").name
         safe = re.sub(r"[^A-Za-z0-9._ -]", "_", base).strip(" .") or "remoteit_file.bin"
+        can_open = bool(open_after) and Path(safe).suffix.lower() in self._SAFE_OPEN_EXTS
         if self.dry_run:
-            return {"ok": True, "filename": safe, "size": len(raw), "path": f"Downloads/{safe}"}
+            return {"ok": True, "filename": safe, "size": len(raw), "path": f"Downloads/{safe}", "opened": can_open}
         downloads = Path.home() / "Downloads"
         downloads.mkdir(parents=True, exist_ok=True)
         dest = downloads / safe
@@ -724,7 +738,8 @@ class SystemController:
             dest = downloads / f"{stem} ({idx}){suffix}"
             idx += 1
         dest.write_bytes(raw)
-        if open_after:
+        opened = False
+        if can_open:
             try:
                 if SYSTEM == "Windows":
                     os.startfile(str(dest))  # type: ignore[attr-defined]
@@ -732,9 +747,10 @@ class SystemController:
                     self._run_quiet(["open", str(dest)])
                 else:
                     self._run_quiet(["xdg-open", str(dest)])
+                opened = True
             except Exception:
                 pass
-        return {"ok": True, "filename": dest.name, "size": len(raw), "path": str(dest)}
+        return {"ok": True, "filename": dest.name, "size": len(raw), "path": str(dest), "opened": opened}
 
     # --- Screen Brightness ---
 

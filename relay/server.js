@@ -10,6 +10,7 @@ const PORT = Number(process.env.PORT || 8080);
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const FALLBACK_WEB_DIR = path.resolve(__dirname, '..', 'web');
 const STATIC_DIR = fs.existsSync(PUBLIC_DIR) ? PUBLIC_DIR : FALLBACK_WEB_DIR;
+const STATIC_PREFIX = STATIC_DIR.endsWith(path.sep) ? STATIC_DIR : STATIC_DIR + path.sep;
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -18,15 +19,28 @@ const MIME = {
   '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.webp': 'image/webp',
   '.ico': 'image/x-icon',
+  '.txt': 'text/plain; charset=utf-8',
+  '.xml': 'application/xml; charset=utf-8',
 };
+
+const MAX_AGENTS = 5000;
+const MAX_AGENTS_PER_IP = 10;
+const MAX_CLIENTS_PER_AGENT = 5;
+const MAX_PENDING_PER_AGENT = 64;
+const MAX_FAILS_PER_IP = 8;
+const MAX_FAILS_PER_SOCKET = 5;
+const FAIL_WINDOW_MS = 60_000;
+const MAX_FAIL_MAP_SIZE = 10_000;
+const MAX_MSGS_PER_SEC = 150;
 
 function formatCode(code) {
   return code.length === 6 ? `${code.slice(0, 3)} ${code.slice(3)}` : code;
 }
 
 function generateCode(existingMap) {
-  for (let i = 0; i < 50; i += 1) {
+  for (let i = 0; i < 60; i += 1) {
     const code = String(crypto.randomInt(100000, 1000000));
     if (!existingMap.has(code)) return code;
   }
@@ -39,13 +53,21 @@ function safeSend(ws, payload) {
   }
 }
 
+function applySecurityHeaders(res) {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Permissions-Policy', 'camera=(), geolocation=(), payment=(), microphone=(self)');
+  res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+}
+
 function createRelayServer() {
-  // code -> { ws, hostname, os, version, clients: Set<ws> }
+  // code -> { ws, ip, hostname, os, version, clients: Set<ws>, pending: Map<serverReqId, {client, clientReqId}> }
   const agentsByCode = new Map();
+  // ip -> count of active agent sockets
+  const agentCountByIp = new Map();
   // ip -> { count, resetAt } for failed pairing rate limiting
   const failByIp = new Map();
-  const MAX_FAILS = 15;
-  const WINDOW_MS = 60_000;
 
   function isRateLimited(ip) {
     const entry = failByIp.get(ip);
@@ -54,38 +76,77 @@ function createRelayServer() {
       failByIp.delete(ip);
       return false;
     }
-    return entry.count >= MAX_FAILS;
+    return entry.count >= MAX_FAILS_PER_IP;
   }
 
   function recordFail(ip) {
     const now = Date.now();
+    if (!failByIp.has(ip) && failByIp.size >= MAX_FAIL_MAP_SIZE) {
+      for (const [k, v] of failByIp) {
+        if (now > v.resetAt) failByIp.delete(k);
+        if (failByIp.size < MAX_FAIL_MAP_SIZE * 0.8) break;
+      }
+    }
     const entry = failByIp.get(ip);
     if (!entry || now > entry.resetAt) {
-      failByIp.set(ip, { count: 1, resetAt: now + WINDOW_MS });
+      failByIp.set(ip, { count: 1, resetAt: now + FAIL_WINDOW_MS });
     } else {
       entry.count += 1;
     }
   }
 
-  const server = http.createServer((req, res) => {
-    const urlPath = (req.url || '/').split('?')[0];
+  function checkMsgRate(ws) {
+    const now = Date.now();
+    if (!ws._rateWindow || now - ws._rateWindow >= 1000) {
+      ws._rateWindow = now;
+      ws._rateCount = 1;
+      return true;
+    }
+    ws._rateCount += 1;
+    return ws._rateCount <= MAX_MSGS_PER_SEC;
+  }
 
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  const server = http.createServer((req, res) => {
+    applySecurityHeaders(res);
+
     if (req.method === 'OPTIONS') {
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
       res.writeHead(204);
       res.end();
       return;
     }
 
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      res.writeHead(405);
+      res.end('Method Not Allowed');
+      return;
+    }
+
+    const rawUrlPath = (req.url || '/').split('?')[0];
+    let urlPath;
+    try {
+      urlPath = decodeURIComponent(rawUrlPath);
+    } catch {
+      res.writeHead(400);
+      res.end('Bad Request');
+      return;
+    }
+    if (urlPath.includes('\0')) {
+      res.writeHead(400);
+      res.end('Bad Request');
+      return;
+    }
+
     if (urlPath === '/health' || urlPath === '/api/health') {
-      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       res.end(
         JSON.stringify({
           ok: true,
           service: 'RemoteIt WAN Relay',
-          version: '1.0.0',
+          version: '1.1.0',
           online_agents: agentsByCode.size,
         })
       );
@@ -95,8 +156,8 @@ function createRelayServer() {
     // Serve static web UI (also handles /web/ prefix for consistency)
     let rel = urlPath.replace(/^\/web(?=\/|$)/, '') || '/';
     if (rel === '/') rel = '/index.html';
-    const filePath = path.normalize(path.join(STATIC_DIR, rel));
-    if (!filePath.startsWith(STATIC_DIR)) {
+    const filePath = path.resolve(STATIC_DIR, '.' + rel);
+    if (filePath !== STATIC_DIR && !filePath.startsWith(STATIC_PREFIX)) {
       res.writeHead(403);
       res.end('Forbidden');
       return;
@@ -111,8 +172,8 @@ function createRelayServer() {
               res.end('Not found');
               return;
             }
-            res.writeHead(200, { 'Content-Type': MIME['.html'] });
-            res.end(html);
+            res.writeHead(200, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-cache, must-revalidate' });
+            res.end(req.method === 'HEAD' ? undefined : html);
           });
           return;
         }
@@ -122,11 +183,13 @@ function createRelayServer() {
       }
       const ext = path.extname(filePath).toLowerCase();
       const headers = { 'Content-Type': MIME[ext] || 'application/octet-stream' };
-      if (ext === '.html' || ext === '.js' || ext === '.css') {
+      if (ext === '.html' || ext === '.js' || ext === '.css' || ext === '.json') {
         headers['Cache-Control'] = 'no-cache, must-revalidate';
+      } else {
+        headers['Cache-Control'] = 'public, max-age=86400';
       }
       res.writeHead(200, headers);
-      res.end(content);
+      res.end(req.method === 'HEAD' ? undefined : content);
     });
   });
 
@@ -142,10 +205,19 @@ function createRelayServer() {
       socket.destroy();
       return;
     }
+    const ip = (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || 'unknown';
+    if (urlPath === '/ws/agent') {
+      const ipCount = agentCountByIp.get(ip) || 0;
+      if (agentsByCode.size >= MAX_AGENTS || ipCount >= MAX_AGENTS_PER_IP) {
+        socket.write('HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+    }
     if (typeof socket.setNoDelay === 'function') socket.setNoDelay(true);
     wss.handleUpgrade(req, socket, head, (ws) => {
       ws._role = urlPath === '/ws/agent' ? 'agent' : 'client';
-      ws._ip = (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || 'unknown';
+      ws._ip = ip;
       ws._alive = true;
       wss.emit('connection', ws, req);
     });
@@ -157,6 +229,7 @@ function createRelayServer() {
     });
 
     if (ws._role === 'agent') {
+      agentCountByIp.set(ws._ip, (agentCountByIp.get(ws._ip) || 0) + 1);
       handleAgent(ws);
     } else {
       handleClient(ws);
@@ -165,10 +238,15 @@ function createRelayServer() {
 
   function handleAgent(ws) {
     let currentCode = null;
-    // reqId -> clientWs
+    // serverReqId -> { client, clientReqId }
     const pending = new Map();
 
     ws.on('message', (raw) => {
+      if (!checkMsgRate(ws)) {
+        safeSend(ws, { type: 'error', detail: 'Rate limit exceeded' });
+        ws.close(1008, 'Rate limit exceeded');
+        return;
+      }
       let msg;
       try {
         msg = JSON.parse(String(raw));
@@ -194,6 +272,7 @@ function createRelayServer() {
         currentCode = code;
         agentsByCode.set(code, {
           ws,
+          ip: ws._ip,
           hostname: String(msg.hostname || 'PC').slice(0, 64),
           os: String(msg.os || 'Unknown').slice(0, 32),
           version: String(msg.version || '0.1.0').slice(0, 16),
@@ -209,19 +288,22 @@ function createRelayServer() {
         }
         currentCode = newCode;
         if (record) {
-          agentsByCode.set(newCode, record);
+          // Revoke all previously paired clients on code rotation (never leak the new code!)
           for (const client of record.clients) {
-            safeSend(client, { type: 'code_rotated', code: newCode, formatted: formatCode(newCode) });
+            client._pairedAgent = null;
+            safeSend(client, { type: 'agent_offline', detail: 'Pairing code rotated by PC' });
           }
+          record.clients.clear();
+          agentsByCode.set(newCode, record);
         }
         safeSend(ws, { type: 'registered', code: newCode, formatted: formatCode(newCode) });
       } else if (msg.type === 'res' && msg.reqId) {
-        const client = pending.get(msg.reqId);
-        if (client) {
+        const entry = pending.get(msg.reqId);
+        if (entry) {
           pending.delete(msg.reqId);
-          safeSend(client, {
+          safeSend(entry.client, {
             type: 'res',
-            reqId: msg.reqId,
+            reqId: entry.clientReqId,
             status: Number(msg.status || 200),
             data: msg.data ?? {},
           });
@@ -232,6 +314,10 @@ function createRelayServer() {
     });
 
     ws.on('close', () => {
+      const nextCount = (agentCountByIp.get(ws._ip) || 1) - 1;
+      if (nextCount <= 0) agentCountByIp.delete(ws._ip);
+      else agentCountByIp.set(ws._ip, nextCount);
+
       if (currentCode && agentsByCode.get(currentCode)?.ws === ws) {
         const record = agentsByCode.get(currentCode);
         agentsByCode.delete(currentCode);
@@ -240,8 +326,8 @@ function createRelayServer() {
           safeSend(client, { type: 'agent_offline', detail: 'Computer disconnected' });
         }
       }
-      for (const [reqId, client] of pending.entries()) {
-        safeSend(client, { type: 'res', reqId, status: 503, data: { detail: 'Computer disconnected' } });
+      for (const entry of pending.values()) {
+        safeSend(entry.client, { type: 'res', reqId: entry.clientReqId, status: 503, data: { detail: 'Computer disconnected' } });
       }
       pending.clear();
     });
@@ -249,8 +335,14 @@ function createRelayServer() {
 
   function handleClient(ws) {
     ws._pairedAgent = null;
+    let socketFails = 0;
 
     ws.on('message', (raw) => {
+      if (!checkMsgRate(ws)) {
+        safeSend(ws, { type: 'error', detail: 'Rate limit exceeded' });
+        ws.close(1008, 'Rate limit exceeded');
+        return;
+      }
       let msg;
       try {
         msg = JSON.parse(String(raw));
@@ -265,10 +357,18 @@ function createRelayServer() {
           return;
         }
         const code = String(msg.code || '').replace(/\D/g, '').slice(0, 6);
-        const agent = agentsByCode.get(code);
+        const agent = code.length === 6 ? agentsByCode.get(code) : null;
         if (!agent || agent.ws.readyState !== WebSocket.OPEN) {
           recordFail(ws._ip);
+          socketFails += 1;
           safeSend(ws, { type: 'pair_error', status: 404, detail: 'No online PC found with that pairing code' });
+          if (socketFails >= MAX_FAILS_PER_SOCKET) {
+            ws.close(1008, 'Too many failed pairing attempts');
+          }
+          return;
+        }
+        if (ws._pairedAgent !== agent && agent.clients.size >= MAX_CLIENTS_PER_AGENT) {
+          safeSend(ws, { type: 'pair_error', status: 429, detail: 'Too many devices paired with this PC' });
           return;
         }
         if (ws._pairedAgent && ws._pairedAgent !== agent) {
@@ -277,6 +377,7 @@ function createRelayServer() {
         ws._pairedAgent = agent;
         agent.clients.add(ws);
         failByIp.delete(ws._ip);
+        socketFails = 0;
         safeSend(ws, {
           type: 'paired',
           hostname: agent.hostname,
@@ -290,24 +391,30 @@ function createRelayServer() {
         }
         safeSend(ws, { type: 'unpaired' });
       } else if (msg.type === 'cmd') {
-        const reqId = String(msg.reqId || crypto.randomUUID());
+        const clientReqId = String(msg.reqId || crypto.randomUUID()).slice(0, 128);
         const agent = ws._pairedAgent;
         if (!agent || agent.ws.readyState !== WebSocket.OPEN) {
-          safeSend(ws, { type: 'res', reqId, status: 503, data: { detail: 'Not paired or PC is offline' } });
+          safeSend(ws, { type: 'res', reqId: clientReqId, status: 503, data: { detail: 'Not paired or PC is offline' } });
           return;
         }
-        agent.pending.set(reqId, ws);
+        if (agent.pending.size >= MAX_PENDING_PER_AGENT) {
+          safeSend(ws, { type: 'res', reqId: clientReqId, status: 429, data: { detail: 'Too many in-flight commands' } });
+          return;
+        }
+        const serverReqId = crypto.randomUUID();
+        agent.pending.set(serverReqId, { client: ws, clientReqId });
         safeSend(agent.ws, {
           type: 'cmd',
-          reqId,
-          method: String(msg.method || 'GET').toUpperCase(),
-          path: String(msg.path || '/api/status'),
+          reqId: serverReqId,
+          method: String(msg.method || 'GET').toUpperCase().slice(0, 12),
+          path: String(msg.path || '/api/status').slice(0, 512),
           body: msg.body,
         });
         setTimeout(() => {
-          if (agent.pending.get(reqId) === ws) {
-            agent.pending.delete(reqId);
-            safeSend(ws, { type: 'res', reqId, status: 504, data: { detail: 'PC did not respond in time' } });
+          const entry = agent.pending.get(serverReqId);
+          if (entry && entry.client === ws) {
+            agent.pending.delete(serverReqId);
+            safeSend(ws, { type: 'res', reqId: clientReqId, status: 504, data: { detail: 'PC did not respond in time' } });
           }
         }, 15_000).unref();
       } else if (msg.type === 'ping') {
@@ -323,8 +430,12 @@ function createRelayServer() {
     });
   }
 
-  // Heartbeat keeps Cloud Run WebSockets alive and cleans dead peers
+  // Heartbeat keeps Cloud Run WebSockets alive and cleans dead peers + expired rate-limit entries
   const heartbeat = setInterval(() => {
+    const now = Date.now();
+    for (const [ip, entry] of failByIp) {
+      if (now > entry.resetAt) failByIp.delete(ip);
+    }
     for (const ws of wss.clients) {
       if (!ws._alive) {
         ws.terminate();
