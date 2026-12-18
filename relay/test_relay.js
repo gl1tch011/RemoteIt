@@ -89,3 +89,51 @@ test('agent registers, client pairs with 6-digit code, and forwards command', as
   agent.close();
   client.close();
 });
+
+test('rating endpoint aggregates breakdown and deduplicates per IP', async () => {
+  const r0 = await fetch(`http://127.0.0.1:${port}/api/rating`);
+  assert.strictEqual(r0.status, 200);
+  const d0 = await r0.json();
+  assert.deepStrictEqual(d0, { count: 0, average: 0, breakdown: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 }, myRating: 0 });
+
+  const bad = await fetch(`http://127.0.0.1:${port}/api/rating`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ stars: 6 }),
+  });
+  assert.strictEqual(bad.status, 400);
+
+  const r1 = await fetch(`http://127.0.0.1:${port}/api/rating`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '1.2.3.4' },
+    body: JSON.stringify({ stars: 5 }),
+  });
+  assert.strictEqual(r1.status, 200);
+  const d1 = await r1.json();
+  assert.strictEqual(d1.count, 1);
+  assert.strictEqual(d1.average, 5);
+  assert.strictEqual(d1.breakdown[5], 1);
+  assert.strictEqual(d1.myRating, 5);
+
+  const r2 = await fetch(`http://127.0.0.1:${port}/api/rating`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '5.6.7.8' },
+    body: JSON.stringify({ stars: 3 }),
+  });
+  const d2 = await r2.json();
+  assert.strictEqual(d2.count, 2);
+  assert.strictEqual(d2.average, 4);
+  assert.deepStrictEqual(d2.breakdown, { 1: 0, 2: 0, 3: 1, 4: 0, 5: 1 });
+
+  // Updating same IP replaces its previous vote instead of double counting
+  const r3 = await fetch(`http://127.0.0.1:${port}/api/rating`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '1.2.3.4' },
+    body: JSON.stringify({ stars: 4 }),
+  });
+  const d3 = await r3.json();
+  assert.strictEqual(d3.count, 2);
+  assert.strictEqual(d3.average, 3.5);
+  assert.deepStrictEqual(d3.breakdown, { 1: 0, 2: 0, 3: 1, 4: 1, 5: 0 });
+  assert.strictEqual(d3.myRating, 4);
+});

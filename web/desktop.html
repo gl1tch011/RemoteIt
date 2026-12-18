@@ -418,9 +418,10 @@ bash server/run.sh</pre>
             <div class="rating-score-row">
               <span class="rating-avg" id="overallAvg">—</span>
               <span class="rating-of">/ 5</span>
-              <span class="rating-count" id="overallCount">Be the first to rate</span>
             </div>
+            <span class="rating-count" id="overallCount">Be the first to rate</span>
           </div>
+          <div class="rating-breakdown" id="overallBreakdown" aria-label="Rating breakdown"></div>
           <div class="rating-control">
             <div id="overallRatingMount"></div>
             <span class="rating-hint" id="overallHint">Click a star to rate RemoteIt</span>
@@ -649,22 +650,57 @@ bash server/run.sh</pre>
       const overallAvg = document.getElementById('overallAvg');
       const overallCount = document.getElementById('overallCount');
       const overallHint = document.getElementById('overallHint');
+      const overallBreakdown = document.getElementById('overallBreakdown');
+
+      const emptyBreakdown = () => ({ 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 });
+      const normBreakdown = (b) => {
+        const out = emptyBreakdown();
+        if (b && typeof b === 'object') {
+          for (let s = 1; s <= 5; s += 1) {
+            out[s] = Math.max(0, Number(b[s] ?? b[String(s)] ?? 0) || 0);
+          }
+        }
+        return out;
+      };
 
       let myRating = Number(localStorage.getItem('remoteit_rated') || 0);
-      let serverSummary = { average: 0, count: 0 };
+      let serverSummary = { average: 0, count: 0, breakdown: emptyBreakdown(), loaded: false };
 
-      const updateSummaryUI = (avg, count) => {
-        serverSummary = { average: Number(avg) || 0, count: Number(count) || 0 };
+      const renderBreakdown = (breakdown, total) => {
+        if (!overallBreakdown) return;
+        const rows = [];
+        for (let s = 5; s >= 1; s -= 1) {
+          const n = breakdown[s] || 0;
+          const pct = total > 0 ? Math.round((n / total) * 100) : 0;
+          rows.push(
+            `<div class="rating-bar-row" title="${s} star: ${n} (${pct}%)">` +
+              `<span class="rating-bar-label">${s}<span aria-hidden="true">★</span></span>` +
+              `<span class="rating-bar-track"><span class="rating-bar-fill" style="width:${pct}%"></span></span>` +
+              `<span class="rating-bar-num">${n}</span>` +
+            `</div>`
+          );
+        }
+        overallBreakdown.innerHTML = rows.join('');
+      };
+
+      const updateSummaryUI = (avg, count, breakdown, loaded = serverSummary.loaded) => {
+        serverSummary = {
+          average: Number(avg) || 0,
+          count: Number(count) || 0,
+          breakdown: breakdown ? normBreakdown(breakdown) : serverSummary.breakdown,
+          loaded: Boolean(loaded),
+        };
         if (serverSummary.count > 0) {
           overallAvg.textContent = serverSummary.average.toFixed(1);
-          overallCount.textContent = `${serverSummary.count} ${serverSummary.count === 1 ? 'rating' : 'ratings'}`;
-        } else if (myRating > 0) {
-          overallAvg.textContent = myRating.toFixed(1);
-          overallCount.textContent = '1 rating';
+          overallCount.textContent = `${serverSummary.count} ${serverSummary.count === 1 ? 'person rated' : 'people rated'}`;
+        } else if (!serverSummary.loaded) {
+          overallAvg.textContent = '—';
+          overallCount.textContent = 'Loading ratings…';
         } else {
           overallAvg.textContent = '—';
           overallCount.textContent = 'Be the first to rate';
         }
+        renderBreakdown(serverSummary.breakdown, serverSummary.count);
         overallHint.textContent = myRating > 0
           ? `You rated ${myRating}/5 (${LABELS[myRating - 1]})`
           : 'Click a star to rate RemoteIt';
@@ -688,12 +724,14 @@ bash server/run.sh</pre>
           });
           if (r.ok) {
             const d = await r.json();
-            updateSummaryUI(d.average, d.count);
+            updateSummaryUI(d.average, d.count, d.breakdown, true);
           } else {
-            updateSummaryUI(serverSummary.count ? serverSummary.average : stars, serverSummary.count || 1);
+            overallHint.textContent = 'Could not save rating right now';
+            if (prev !== stars) myRating = prev;
           }
         } catch (e) {
-          updateSummaryUI(prev ? stars : stars, serverSummary.count || 1);
+          overallHint.textContent = 'Offline — could not save rating';
+          if (prev !== stars) myRating = prev;
         }
         if (fromModal) {
           setTimeout(() => { rateModal.hidden = true; }, 1100);
@@ -740,17 +778,33 @@ bash server/run.sh</pre>
         onChange: (v) => submitRating(v, true),
       });
 
-      updateSummaryUI(0, 0);
+      updateSummaryUI(0, 0, emptyBreakdown(), false);
       fetch(`${API_BASE}/api/rating`)
         .then((r) => (r.ok ? r.json() : null))
         .then((d) => {
-          if (!d) return;
-          updateSummaryUI(d.average, d.count);
+          if (!d) {
+            updateSummaryUI(0, 0, emptyBreakdown(), true);
+            return;
+          }
+          if (Number(d.myRating) >= 1 && Number(d.myRating) <= 5) {
+            myRating = Number(d.myRating);
+            try { localStorage.setItem('remoteit_rated', String(myRating)); } catch (e) {}
+            if (footerRating) footerRating.setValue(myRating);
+            if (modalRating) modalRating.setValue(myRating);
+          } else if (d.count === 0 && myRating > 0) {
+            myRating = 0;
+            try { localStorage.removeItem('remoteit_rated'); } catch (e) {}
+            if (footerRating) footerRating.setValue(0);
+            if (modalRating) modalRating.setValue(0);
+          }
+          updateSummaryUI(d.average, d.count, d.breakdown, true);
           if (!myRating && d.average > 0 && footerRating) {
             footerRating.setValue(Math.round(d.average));
           }
         })
-        .catch(() => {});
+        .catch(() => {
+          updateSummaryUI(0, 0, emptyBreakdown(), true);
+        });
 
       const openRate = () => {
         if (!rateModal || myRating > 0) return;

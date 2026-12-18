@@ -72,9 +72,118 @@ function createRelayServer() {
   const agentCountByIp = new Map();
   // ip -> { count, resetAt } for failed pairing rate limiting
   const failByIp = new Map();
-  // ip -> 1..5 star rating (deduplicated per IP, capped)
+  // hashedIp -> 1..5 star rating (deduplicated per IP, capped)
   const ratingsByIp = new Map();
   const MAX_RATINGS = 10_000;
+  const FS_PROJECT = (process.env.FIRESTORE_PROJECT || '').trim();
+  const FS_DATABASE = (process.env.FIRESTORE_DATABASE || 'remoteit-db').trim();
+  const FS_DOC_URL = FS_PROJECT
+    ? `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(FS_PROJECT)}/databases/${encodeURIComponent(FS_DATABASE)}/documents/ratings/summary`
+    : '';
+  let fsToken = '';
+  let fsTokenExp = 0;
+  let ratingsLoadedAt = 0;
+  let ratingsLoadPromise = null;
+  let ratingsSaveChain = Promise.resolve();
+
+  function hashIp(ip) {
+    return crypto.createHash('sha256').update(String(ip || 'unknown')).digest('hex').slice(0, 16);
+  }
+
+  async function getGcpAccessToken() {
+    const now = Date.now();
+    if (fsToken && now < fsTokenExp - 60_000) return fsToken;
+    const r = await fetch(
+      'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token',
+      { headers: { 'Metadata-Flavor': 'Google' }, signal: AbortSignal.timeout(4000) }
+    );
+    if (!r.ok) throw new Error(`metadata token HTTP ${r.status}`);
+    const d = await r.json();
+    fsToken = String(d.access_token || '');
+    fsTokenExp = now + (Number(d.expires_in) || 3000) * 1000;
+    return fsToken;
+  }
+
+  async function ensureRatingsLoaded(maxAgeMs = 60_000) {
+    if (!FS_DOC_URL) return;
+    if (ratingsLoadedAt && Date.now() - ratingsLoadedAt < maxAgeMs) return;
+    if (ratingsLoadPromise) return ratingsLoadPromise;
+    ratingsLoadPromise = (async () => {
+      try {
+        const token = await getGcpAccessToken();
+        const r = await fetch(FS_DOC_URL, {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: AbortSignal.timeout(5000),
+        });
+        if (r.status === 404) {
+          ratingsLoadedAt = Date.now();
+          return;
+        }
+        if (!r.ok) throw new Error(`firestore read HTTP ${r.status}`);
+        const doc = await r.json();
+        const rawVotes = doc && doc.fields && doc.fields.votesJson && doc.fields.votesJson.stringValue;
+        if (rawVotes) {
+          const parsed = JSON.parse(rawVotes);
+          if (parsed && typeof parsed === 'object') {
+            ratingsByIp.clear();
+            for (const [k, v] of Object.entries(parsed)) {
+              const s = Number(v);
+              if (Number.isInteger(s) && s >= 1 && s <= 5 && ratingsByIp.size < MAX_RATINGS) {
+                ratingsByIp.set(String(k), s);
+              }
+            }
+          }
+        }
+        ratingsLoadedAt = Date.now();
+      } catch (err) {
+        console.warn('[ratings] Firestore load failed:', err && err.message ? err.message : err);
+      } finally {
+        ratingsLoadPromise = null;
+      }
+    })();
+    return ratingsLoadPromise;
+  }
+
+  function persistRatings() {
+    if (!FS_DOC_URL) return Promise.resolve();
+    ratingsSaveChain = ratingsSaveChain.then(async () => {
+      try {
+        const token = await getGcpAccessToken();
+        const summary = getRatingSummary();
+        const votesObj = Object.fromEntries(ratingsByIp.entries());
+        const payload = {
+          fields: {
+            count: { integerValue: String(summary.count) },
+            average: { doubleValue: summary.average },
+            c1: { integerValue: String(summary.breakdown[1]) },
+            c2: { integerValue: String(summary.breakdown[2]) },
+            c3: { integerValue: String(summary.breakdown[3]) },
+            c4: { integerValue: String(summary.breakdown[4]) },
+            c5: { integerValue: String(summary.breakdown[5]) },
+            votesJson: { stringValue: JSON.stringify(votesObj) },
+            updatedAt: { timestampValue: new Date().toISOString() },
+          },
+        };
+        const r = await fetch(FS_DOC_URL, {
+          method: 'PATCH',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(payload),
+          signal: AbortSignal.timeout(5000),
+        });
+        if (!r.ok) {
+          const txt = await r.text().catch(() => '');
+          throw new Error(`firestore write HTTP ${r.status} ${txt.slice(0, 120)}`);
+        }
+        ratingsLoadedAt = Date.now();
+      } catch (err) {
+        console.warn('[ratings] Firestore save failed:', err && err.message ? err.message : err);
+      }
+    });
+    return ratingsSaveChain;
+  }
 
   function getClientIp(req) {
     const xff = String(req.headers['x-forwarded-for'] || '')
@@ -84,11 +193,23 @@ function createRelayServer() {
     return xff.length ? xff[xff.length - 1] : (req.socket.remoteAddress || 'unknown');
   }
 
-  function getRatingSummary() {
+  function getRatingSummary(ipHash) {
+    const breakdown = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
     let sum = 0;
-    for (const v of ratingsByIp.values()) sum += v;
+    for (const v of ratingsByIp.values()) {
+      if (v >= 1 && v <= 5) {
+        breakdown[v] += 1;
+        sum += v;
+      }
+    }
     const count = ratingsByIp.size;
-    return { count, average: count ? Math.round((sum / count) * 10) / 10 : 0 };
+    const out = {
+      count,
+      average: count ? Math.round((sum / count) * 10) / 10 : 0,
+      breakdown,
+    };
+    if (ipHash) out.myRating = ratingsByIp.get(ipHash) || 0;
+    return out;
   }
 
   function isRateLimited(ip) {
@@ -158,9 +279,12 @@ function createRelayServer() {
     if (urlPath === '/api/rating') {
       res.setHeader('Access-Control-Allow-Origin', '*');
       res.setHeader('Cache-Control', 'no-store');
+      const ipHash = hashIp(getClientIp(req));
       if (req.method === 'GET' || req.method === 'HEAD') {
-        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-        res.end(req.method === 'HEAD' ? undefined : JSON.stringify(getRatingSummary()));
+        ensureRatingsLoaded(60_000).then(() => {
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(req.method === 'HEAD' ? undefined : JSON.stringify(getRatingSummary(ipHash)));
+        });
         return;
       }
       if (req.method === 'POST') {
@@ -173,7 +297,7 @@ function createRelayServer() {
             req.destroy();
           }
         });
-        req.on('end', () => {
+        req.on('end', async () => {
           if (tooBig) {
             if (!res.headersSent) { res.writeHead(413); res.end('Payload Too Large'); }
             return;
@@ -190,13 +314,14 @@ function createRelayServer() {
             res.end(JSON.stringify({ detail: 'stars must be an integer 1..5' }));
             return;
           }
-          const ip = getClientIp(req);
-          if (!ratingsByIp.has(ip) && ratingsByIp.size >= MAX_RATINGS) {
+          await ensureRatingsLoaded(15_000);
+          if (!ratingsByIp.has(ipHash) && ratingsByIp.size >= MAX_RATINGS) {
             ratingsByIp.delete(ratingsByIp.keys().next().value);
           }
-          ratingsByIp.set(ip, stars);
+          ratingsByIp.set(ipHash, stars);
+          await persistRatings();
           res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-          res.end(JSON.stringify({ ok: true, stars, ...getRatingSummary() }));
+          res.end(JSON.stringify({ ok: true, stars, ...getRatingSummary(ipHash) }));
         });
         return;
       }
