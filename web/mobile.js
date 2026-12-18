@@ -39,6 +39,12 @@
     cpuAlert: false,
     cpuLowStreak: 0,
     lastScreenUrl: null,
+    nowPlaying: { playing: false, source: null, title: '', artist: '' },
+    blackout: false,
+    padMode: 'mouse',
+    laserColor: '#FF3B5C',
+    presSec: 0,
+    presRunning: false,
     timerAction: 'shutdown',
     timer: { active: false, action: null, total: 0, remaining: 0 },
     autoScreen: false,
@@ -201,6 +207,9 @@
         st.muted = Boolean(s.muted);
         st.cpu = s.cpu_percent ?? st.cpu;
         st.ram = s.memory_percent ?? st.ram;
+        st.battery = s.battery_percent ?? null;
+        if (s.now_playing) st.nowPlaying = s.now_playing;
+        st.blackout = Boolean(s.blackout);
         render();
       }).catch(() => {});
       setTimeout(() => { st.paired = true; toast(`Paired with ${st.hostname}`); render(); }, 650);
@@ -363,6 +372,28 @@
       $('mBattRow').hidden = true;
     }
 
+    const np = st.mode === 'simulated'
+      ? { playing: true, source: 'Spotify', title: 'Blinding Lights', artist: 'The Weeknd' }
+      : st.nowPlaying;
+    const npEl = $('mNowPlaying');
+    if (np && np.playing && np.title) {
+      const colors = { Spotify: '#1DB954', YouTube: '#FF4E45', 'YouTube Music': '#FF4E45', SoundCloud: '#FF8800', VLC: '#F97316' };
+      npEl.style.setProperty('--np-color', colors[np.source] || '#76dcb4');
+      $('mNpTitle').textContent = np.title;
+      $('mNpArtist').textContent = np.artist || np.source || '';
+      $('mNpSource').textContent = np.source || 'Media';
+      npEl.hidden = false;
+    } else {
+      npEl.hidden = true;
+    }
+
+    const boBtn = $('mBlackoutBtn');
+    boBtn.textContent = st.blackout ? 'Curtain: ON — Wake Screen' : 'Curtain: Off — Black Out Screen';
+    boBtn.classList.toggle('is-warn', st.blackout);
+
+    $('mPresClock').textContent = fmt(st.presSec);
+    $('mPresToggle').textContent = st.presRunning ? 'Pause' : 'Start';
+
     $('mLanUrlWrap').hidden = st.mode !== 'lan';
     document.querySelectorAll('[data-mmode]').forEach((b) => b.classList.toggle('active', b.dataset.mmode === st.mode));
   }
@@ -420,6 +451,24 @@
     else if (t.dataset.media) run(`Media: ${t.dataset.media.replace('_', ' ')}`, 'POST', '/api/media', { action: t.dataset.media });
     else if (t.dataset.power) run(`Sent ${t.dataset.power}`, 'POST', '/api/power', { action: t.dataset.power });
     else if (t.dataset.scene) runScene(t.dataset.scene);
+    else if (t.dataset.pres) {
+      vibe(12);
+      run(`Slide: ${t.dataset.pres}`, 'POST', '/api/present', { action: t.dataset.pres });
+    } else if (t.dataset.beam) {
+      run(`Beamed "${t.dataset.beam}"`, 'POST', '/api/toast', { message: t.dataset.beam, duration: 5 });
+    } else if (t.dataset.lcol) {
+      st.laserColor = t.dataset.lcol;
+      document.querySelectorAll('[data-lcol]').forEach((b) => b.classList.toggle('active', b === t));
+      const dot = $('mLaserDot');
+      dot.style.background = st.laserColor;
+      dot.style.boxShadow = `0 0 18px ${st.laserColor}, 0 0 4px #fff inset`;
+    } else if (t.dataset.pmode) {
+      vibe(6);
+      st.padMode = t.dataset.pmode;
+      document.querySelectorAll('[data-pmode]').forEach((b) => b.classList.toggle('active', b === t));
+      ['mouse', 'laser', 'present'].forEach((m) => { $(`pm-${m}`).style.display = m === st.padMode ? 'flex' : 'none'; });
+      if (st.padMode !== 'laser' && st.mode !== 'simulated') sendCmd('POST', '/api/laser', { active: false }).catch(() => {});
+    }
     else if (t.dataset.mclick) { vibe(8); fireMouse({ action: 'click', button: t.dataset.mclick }); }
     else if (t.dataset.mdbl) { vibe([8, 25, 8]); fireMouse({ action: 'double_click', button: 'left' }); }
     else if (t.dataset.key) { vibe(6); run(`Key: ${t.dataset.key}`, 'POST', '/api/keyboard', { key: t.dataset.key }); }
@@ -669,6 +718,65 @@
     toast(st.cpuAlert ? 'Will notify when CPU < 10%' : 'CPU alert off');
   });
 
+  // Air Laser Pointer (hold & drag)
+  (() => {
+    const pad = $('mLaserPad');
+    const dot = $('mLaserDot');
+    if (!pad || !dot) return;
+    let pendingPt = null, flushT = 0;
+    function sendLaser() {
+      flushT = 0;
+      if (!pendingPt) return;
+      const pt = pendingPt; pendingPt = null;
+      if (st.mode !== 'simulated') sendCmd('POST', '/api/laser', { active: true, x: pt.x, y: pt.y, color: st.laserColor }).catch(() => {});
+    }
+    function point(ev) {
+      const t = ev.touches ? ev.touches[0] : ev;
+      if (!t) return;
+      const r = pad.getBoundingClientRect();
+      const x = Math.max(0, Math.min(1, (t.clientX - r.left) / r.width));
+      const y = Math.max(0, Math.min(1, (t.clientY - r.top) / r.height));
+      dot.style.left = `${x * 100}%`;
+      dot.style.top = `${y * 100}%`;
+      dot.hidden = false;
+      pendingPt = { x, y };
+      if (!flushT) flushT = setTimeout(sendLaser, 30);
+    }
+    function stopLaser() {
+      dot.hidden = true;
+      pendingPt = null;
+      if (flushT) { clearTimeout(flushT); flushT = 0; }
+      if (st.mode !== 'simulated') sendCmd('POST', '/api/laser', { active: false }).catch(() => {});
+    }
+    pad.addEventListener('touchstart', (e) => { e.preventDefault(); vibe(6); point(e); }, { passive: false });
+    pad.addEventListener('touchmove', (e) => { e.preventDefault(); point(e); }, { passive: false });
+    pad.addEventListener('touchend', stopLaser);
+    pad.addEventListener('touchcancel', stopLaser);
+  })();
+
+  // Presenter stopwatch
+  $('mPresToggle').addEventListener('click', () => { st.presRunning = !st.presRunning; vibe(8); render(); });
+  $('mPresReset').addEventListener('click', () => { st.presRunning = false; st.presSec = 0; vibe(6); render(); });
+
+  // Beam message form
+  $('mBeamForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const msg = $('mBeamInput').value.trim();
+    if (!msg) return;
+    run(`Beamed "${msg}"`, 'POST', '/api/toast', { message: msg, duration: 5 });
+    $('mBeamInput').value = '';
+  });
+
+  // Screen Curtain (Blackout)
+  $('mBlackoutBtn').addEventListener('click', async () => {
+    st.blackout = !st.blackout;
+    vibe(12);
+    toast(st.blackout ? 'Screen curtain ON' : 'Screen awake');
+    render();
+    if (st.mode === 'simulated') return;
+    try { await sendCmd('POST', '/api/blackout', { active: st.blackout }); } catch (e) { toast(e.message); }
+  });
+
   $('mTryDemoBtn').addEventListener('click', () => {
     closeWs();
     st.mode = 'simulated';
@@ -714,6 +822,10 @@
   let tick = 0;
   setInterval(() => {
     tick += 1;
+    if (st.presRunning) {
+      st.presSec += 1;
+      $('mPresClock').textContent = fmt(st.presSec);
+    }
     if (st.timer.active) {
       st.timer.remaining -= 1;
       if (st.timer.remaining <= 0) {
@@ -733,6 +845,8 @@
         st.cpu = Math.round(s.cpu_percent ?? st.cpu);
         st.ram = Math.round(s.memory_percent ?? st.ram);
         st.battery = s.battery_percent ?? null;
+        if (s.now_playing) st.nowPlaying = s.now_playing;
+        st.blackout = Boolean(s.blackout);
         if (st.cpuAlert) {
           if (st.cpu < 10) {
             st.cpuLowStreak += 1;

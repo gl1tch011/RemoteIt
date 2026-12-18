@@ -126,6 +126,24 @@ def dispatch_command(
             )
         if m == "POST" and path == "/api/scene":
             return 200, controller.run_scene(str(payload.get("scene", "")))
+        if m == "GET" and path == "/api/now-playing":
+            return 200, controller.get_now_playing()
+        if m == "POST" and path == "/api/present":
+            return 200, controller.present_control(str(payload.get("action", "next")))
+        if m == "POST" and path == "/api/toast":
+            return 200, controller.beam_toast(
+                str(payload.get("message", "")),
+                duration=float(payload.get("duration", 5.0)),
+            )
+        if m == "POST" and path == "/api/laser":
+            return 200, controller.set_laser(
+                bool(payload.get("active", False)),
+                x=payload.get("x"),
+                y=payload.get("y"),
+                color=str(payload.get("color", "#FF3B5C")),
+            )
+        if m == "POST" and path == "/api/blackout":
+            return 200, controller.set_blackout(bool(payload.get("active", False)))
         return 404, {"detail": f"Unknown endpoint {m} {path}"}
     except KeyError as exc:
         return 404, {"detail": str(exc)}
@@ -221,8 +239,8 @@ async def _relay_loop(
                                 dispatch_command, controller, method, path, body, get_logs, clear_logs
                             )
                             elapsed_ms = round((time.perf_counter() - start) * 1000, 1)
-                            is_mouse_move = path == "/api/mouse" and isinstance(body, dict) and body.get("action") == "move"
-                            if on_log is not None and not is_mouse_move:
+                            is_noisy = path == "/api/laser" or (path == "/api/mouse" and isinstance(body, dict) and body.get("action") == "move")
+                            if on_log is not None and not is_noisy:
                                 on_log(method, path, status, elapsed_ms)
                             await ws.send(
                                 json.dumps({"type": "res", "reqId": req_id, "status": status, "data": data})

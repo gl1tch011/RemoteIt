@@ -26,6 +26,7 @@ if sys.stdout is None:
 if sys.stderr is None:
     sys.stderr = io.StringIO()
 
+import tkinter as tk
 import customtkinter as ctk  # type: ignore
 
 import main as agent_main
@@ -70,18 +71,54 @@ def _fmt_code(code: str) -> str:
     return f"{d[:3]} {d[3:]}" if len(d) == 6 else d
 
 
-def _apply_windows_dark_titlebar(window: ctk.CTk) -> None:
+def _apply_windows_dark_titlebar(window: tk.Misc) -> None:
     if platform.system() != "Windows":
         return
     try:
         window.update_idletasks()
         hwnd = ctypes.windll.user32.GetParent(window.winfo_id())
         val = ctypes.c_int(1)
-        # DWMWA_USE_IMMERSIVE_DARK_MODE (20 on Win11/Win10 20H1+, 19 on older Win10)
         for attr in (20, 19):
             ctypes.windll.dwmapi.DwmSetWindowAttribute(
                 hwnd, attr, ctypes.byref(val), ctypes.sizeof(val)
             )
+    except Exception:
+        pass
+
+
+def _apply_window_icon(window: tk.Misc, ico: Path) -> None:
+    """Apply custom .ico repeatedly to override CustomTkinter's internal after(200) blue icon."""
+    if not ico.exists() or platform.system() != "Windows":
+        return
+
+    def _set() -> None:
+        try:
+            if window.winfo_exists():
+                window.iconbitmap(str(ico))  # type: ignore[attr-defined]
+        except Exception:
+            pass
+
+    _set()
+    for delay in (50, 220, 450):
+        window.after(delay, _set)
+
+
+def _make_clickthrough(window: tk.Toplevel) -> None:
+    """Make an overrideredirect window topmost, click-through, and non-activating on Windows."""
+    if platform.system() != "Windows":
+        return
+    try:
+        window.update_idletasks()
+        hwnd = window.winfo_id()
+        GWL_EXSTYLE = -20
+        WS_EX_LAYERED = 0x00080000
+        WS_EX_TRANSPARENT = 0x00000020
+        WS_EX_TOOLWINDOW = 0x00000080
+        WS_EX_NOACTIVATE = 0x08000000
+        style = ctypes.windll.user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
+        ctypes.windll.user32.SetWindowLongW(
+            hwnd, GWL_EXSTYLE, style | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE
+        )
     except Exception:
         pass
 
@@ -99,13 +136,22 @@ class RemoteItApp(ctk.CTk):
 
         # Load custom obsidian + mint icon for taskbar & titlebar
         self._brand_image = None
-        ico = _asset_path("remoteit.ico")
-        if ico.exists() and platform.system() == "Windows":
+        self._ico = _asset_path("remoteit.ico")
+        if self._ico.exists() and platform.system() == "Windows":
             try:
-                self.iconbitmap(default=str(ico))
+                self.iconbitmap(default=str(self._ico))
             except Exception:
                 pass
+            _apply_window_icon(self, self._ico)
         _apply_windows_dark_titlebar(self)
+
+        self._toast_win: tk.Toplevel | None = None
+        self._toast_after: str | None = None
+        self._laser_win: tk.Toplevel | None = None
+        self._laser_canvas: tk.Canvas | None = None
+        self._laser_after: str | None = None
+        self._blackout_win: tk.Toplevel | None = None
+        self._laser_color = "#FF3B5C"
 
         self.port = int(os.getenv("REMOTEIT_PORT", "8765"))
         self.lan_url = f"http://{get_lan_ip()}:{self.port}"
@@ -117,6 +163,7 @@ class RemoteItApp(ctk.CTk):
         self.digit_frames: list[ctk.CTkFrame] = []
 
         self._build_ui()
+        agent_main.controller.set_overlay_handler(lambda ev: self.after(0, lambda e=ev: self._handle_overlay(e)))
         self._start_services()
         self.protocol("WM_DELETE_WINDOW", self._on_close)
 
@@ -424,11 +471,15 @@ class RemoteItApp(ctk.CTk):
 
         win = ctk.CTkToplevel(self)
         win.title("Scan to Pair — RemoteIt")
-        win.geometry("300x360")
+        self.update_idletasks()
+        px = self.winfo_rootx() + (self.winfo_width() - 300) // 2
+        py = self.winfo_rooty() + (self.winfo_height() - 360) // 2
+        win.geometry(f"300x360+{max(40, px)}+{max(40, py)}")
         win.resizable(False, False)
         win.configure(fg_color=BG)
         win.transient(self)
         _apply_windows_dark_titlebar(win)
+        _apply_window_icon(win, self._ico)
         self._qr_win = win
 
         card = ctk.CTkFrame(win, fg_color="#FFFFFF", corner_radius=16)
@@ -448,6 +499,164 @@ class RemoteItApp(ctk.CTk):
             text_color=MUTED,
             font=ctk.CTkFont(size=12),
         ).pack(pady=(4, 12))
+
+    # --- Live On-Screen Overlays ---
+
+    def _handle_overlay(self, ev: dict) -> None:
+        kind = ev.get("kind")
+        if kind == "toast":
+            self._show_beam_toast(str(ev.get("message", "")), float(ev.get("duration", 5.0)))
+        elif kind == "laser":
+            self._update_laser(
+                bool(ev.get("active", False)),
+                ev.get("x"),
+                ev.get("y"),
+                str(ev.get("color", "#FF3B5C")),
+            )
+        elif kind == "blackout":
+            self._set_blackout_overlay(bool(ev.get("active", False)))
+
+    def _show_beam_toast(self, message: str, duration: float) -> None:
+        if self._toast_after is not None:
+            try:
+                self.after_cancel(self._toast_after)
+            except Exception:
+                pass
+            self._toast_after = None
+        if self._toast_win is not None and self._toast_win.winfo_exists():
+            self._toast_win.destroy()
+
+        w = tk.Toplevel(self)
+        w.overrideredirect(True)
+        w.attributes("-topmost", True)
+        w.configure(bg=MINT)
+
+        inner = tk.Frame(w, bg="#0D1018", padx=22, pady=14)
+        inner.pack(padx=1, pady=1)
+
+        head = tk.Frame(inner, bg="#0D1018")
+        head.pack(fill="x", pady=(0, 4))
+        tk.Label(head, text="●", fg=MINT, bg="#0D1018", font=("Segoe UI", 9, "bold")).pack(side="left", padx=(0, 6))
+        tk.Label(head, text="REMOTEIT", fg=MUTED, bg="#0D1018", font=("Segoe UI", 9, "bold")).pack(side="left")
+
+        tk.Label(
+            inner,
+            text=message,
+            fg=TEXT,
+            bg="#0D1018",
+            font=("Segoe UI", 15, "bold"),
+            wraplength=520,
+            justify="left",
+        ).pack(anchor="w")
+
+        w.update_idletasks()
+        sw = w.winfo_screenwidth()
+        ww = w.winfo_reqwidth()
+        wh = w.winfo_reqheight()
+        x = max(16, (sw - ww) // 2)
+        w.geometry(f"{ww}x{wh}+{x}+34")
+        try:
+            w.attributes("-alpha", 0.96)
+        except Exception:
+            pass
+        _make_clickthrough(w)
+        self._toast_win = w
+
+        def _hide() -> None:
+            if self._toast_win is not None and self._toast_win.winfo_exists():
+                self._toast_win.destroy()
+            self._toast_win = None
+            self._toast_after = None
+
+        self._toast_after = self.after(int(duration * 1000), _hide)
+
+    def _update_laser(self, active: bool, x: float | None, y: float | None, color: str) -> None:
+        if self._laser_after is not None:
+            try:
+                self.after_cancel(self._laser_after)
+            except Exception:
+                pass
+            self._laser_after = None
+
+        if not active:
+            if self._laser_win is not None and self._laser_win.winfo_exists():
+                self._laser_win.withdraw()
+            return
+
+        size = 44
+        key = "#010203"
+        if self._laser_win is None or not self._laser_win.winfo_exists():
+            lw = tk.Toplevel(self)
+            lw.overrideredirect(True)
+            lw.attributes("-topmost", True)
+            lw.configure(bg=key)
+            try:
+                lw.attributes("-transparentcolor", key)
+            except Exception:
+                pass
+            cv = tk.Canvas(lw, width=size, height=size, bg=key, highlightthickness=0)
+            cv.pack()
+            self._laser_win = lw
+            self._laser_canvas = cv
+            self._laser_color = ""
+            _make_clickthrough(lw)
+
+        if self._laser_canvas is not None and color != self._laser_color:
+            self._laser_color = color
+            cv = self._laser_canvas
+            cv.delete("all")
+            cv.create_oval(3, 3, size - 3, size - 3, outline=color, width=2)
+            cv.create_oval(10, 10, size - 10, size - 10, fill=color, outline="")
+            cv.create_oval(16, 16, size - 16, size - 16, fill="#FFFFFF", outline="")
+
+        lw = self._laser_win
+        if x is not None and y is not None:
+            sw = lw.winfo_screenwidth()
+            sh = lw.winfo_screenheight()
+            px = max(0, min(sw - size, int(float(x) * sw) - size // 2))
+            py = max(0, min(sh - size, int(float(y) * sh) - size // 2))
+            lw.geometry(f"{size}x{size}+{px}+{py}")
+        lw.deiconify()
+
+        self._laser_after = self.after(
+            3500, lambda: self._laser_win.withdraw() if self._laser_win and self._laser_win.winfo_exists() else None
+        )
+
+    def _set_blackout_overlay(self, active: bool) -> None:
+        if not active:
+            if self._blackout_win is not None and self._blackout_win.winfo_exists():
+                self._blackout_win.destroy()
+            self._blackout_win = None
+            return
+
+        if self._blackout_win is not None and self._blackout_win.winfo_exists():
+            return
+
+        bw = tk.Toplevel(self)
+        bw.overrideredirect(True)
+        bw.attributes("-topmost", True)
+        bw.configure(bg="#000000", cursor="none")
+        sw = bw.winfo_screenwidth()
+        sh = bw.winfo_screenheight()
+        bw.geometry(f"{sw}x{sh}+0+0")
+
+        hint = tk.Label(
+            bw,
+            text="RemoteIt · Screen Curtain  (press Esc to wake)",
+            fg="#3A4152",
+            bg="#000000",
+            font=("Segoe UI", 11),
+        )
+        hint.place(relx=0.5, rely=0.94, anchor="center")
+        bw.after(2800, lambda: hint.destroy() if hint.winfo_exists() else None)
+
+        def _dismiss(_ev: object = None) -> None:
+            agent_main.controller.set_blackout(False)
+
+        bw.bind("<Escape>", _dismiss)
+        bw.bind("<Button-1>", _dismiss)
+        bw.focus_force()
+        self._blackout_win = bw
 
     def _copy_code(self) -> None:
         self.clipboard_clear()

@@ -424,6 +424,56 @@
     }
     .kbtn:active { background: var(--mint-soft); border-color: var(--mint); color: var(--mint); }
 
+    /* Now Playing strip */
+    .np-bar {
+      display: flex; align-items: center; gap: 11px;
+      padding: 10px 12px; border-radius: 14px;
+      background: rgba(8, 10, 16, 0.72); border: 1px solid var(--line);
+    }
+    .np-bar[hidden] { display: none; }
+    .np-eq { display: flex; align-items: flex-end; gap: 2px; height: 16px; width: 14px; flex-shrink: 0; }
+    .np-eq span { flex: 1; border-radius: 2px; background: var(--np-color, var(--mint)); animation: np-bounce 0.9s ease-in-out infinite; }
+    .np-eq span:nth-child(2) { animation-delay: 0.2s; }
+    .np-eq span:nth-child(3) { animation-delay: 0.4s; }
+    @keyframes np-bounce { 0%, 100% { height: 28%; } 50% { height: 100%; } }
+    .np-info { flex: 1; min-width: 0; }
+    .np-title { font-size: 13.5px; font-weight: 700; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .np-meta { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 1px; }
+    .np-badge {
+      font-size: 10px; font-weight: 700; letter-spacing: 0.04em;
+      padding: 3px 8px; border-radius: 999px; flex-shrink: 0;
+      color: var(--np-color, var(--mint));
+      background: color-mix(in srgb, var(--np-color, var(--mint)) 14%, transparent);
+      border: 1px solid color-mix(in srgb, var(--np-color, var(--mint)) 30%, transparent);
+    }
+
+    /* Laser Pad & Presenter */
+    .laser-pad {
+      position: relative;
+      aspect-ratio: 16 / 10;
+      border-radius: 20px;
+      background:
+        radial-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1px) 0 0 / 16px 16px,
+        rgba(8, 10, 16, 0.9);
+      border: 1px solid var(--line-strong);
+      touch-action: none; user-select: none; -webkit-user-select: none;
+      display: flex; align-items: center; justify-content: center;
+      color: rgba(154, 163, 181, 0.55); font-size: 12px; font-weight: 500;
+      overflow: hidden;
+    }
+    .laser-dot {
+      position: absolute; width: 18px; height: 18px; border-radius: 50%;
+      background: #FF3B5C; box-shadow: 0 0 18px #FF3B5C, 0 0 4px #fff inset;
+      transform: translate(-50%, -50%); pointer-events: none;
+    }
+    .swatch {
+      width: 22px; height: 22px; border-radius: 50%; border: 2px solid transparent; cursor: pointer;
+    }
+    .swatch.active { border-color: #ffffff; transform: scale(1.1); }
+    .pres-clock { font-size: 30px; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+    .pres-nav { display: grid; grid-template-columns: 1fr 1.6fr; gap: 10px; }
+    .pres-big { min-height: 112px; font-size: 16px; font-weight: 700; border-radius: 20px; }
+
     /* Voice mic button */
     .mic-btn {
       width: 34px; height: 34px; border-radius: 10px; border: 0;
@@ -606,7 +656,17 @@
         </div>
 
         <div class="card">
-          <span class="card-kicker">Media Playback</span>
+          <div class="row">
+            <span class="card-kicker">Media Playback</span>
+          </div>
+          <div id="mNowPlaying" class="np-bar" hidden>
+            <div class="np-eq" aria-hidden="true"><span></span><span></span><span></span></div>
+            <div class="np-info">
+              <div id="mNpTitle" class="np-title">-</div>
+              <div id="mNpArtist" class="np-meta"></div>
+            </div>
+            <span id="mNpSource" class="np-badge">Spotify</span>
+          </div>
           <div class="media-deck">
             <button type="button" class="media-btn" data-media="prev" aria-label="Previous">
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/></svg>
@@ -658,44 +718,107 @@
         </div>
       </section>
 
-      <!-- TOUCHPAD & KEYBOARD -->
+      <!-- TOUCHPAD, LASER & PRESENTER -->
       <section id="mp-pad" class="panel" hidden>
-        <div class="card">
-          <div class="row">
-            <span class="card-kicker">Touchpad</span>
-            <span class="muted" style="font-size:11.5px">2-finger: scroll / right-click</span>
+        <div class="seg" style="max-width:none;width:100%" role="group" aria-label="Pad mode">
+          <button type="button" class="active" data-pmode="mouse">Mouse</button>
+          <button type="button" data-pmode="laser">Air Laser</button>
+          <button type="button" data-pmode="present">PowerPoint</button>
+        </div>
+
+        <div id="pm-mouse" style="display:flex;flex-direction:column;gap:14px">
+          <div class="card">
+            <div class="row">
+              <span class="card-kicker">Touchpad</span>
+              <span class="muted" style="font-size:11.5px">2-finger: scroll / right-click</span>
+            </div>
+            <div id="mTouchpad" class="touchpad">Drag to move · Tap to click</div>
+            <div class="grid-3">
+              <button type="button" class="tbtn" style="min-height:46px" data-mclick="left">Left</button>
+              <button type="button" class="tbtn" style="min-height:46px" data-mdbl="1">2× Click</button>
+              <button type="button" class="tbtn" style="min-height:46px" data-mclick="right">Right</button>
+            </div>
           </div>
-          <div id="mTouchpad" class="touchpad">Drag to move · Tap to click</div>
-          <div class="grid-3">
-            <button type="button" class="tbtn" style="min-height:46px" data-mclick="left">Left</button>
-            <button type="button" class="tbtn" style="min-height:46px" data-mdbl="1">2× Click</button>
-            <button type="button" class="tbtn" style="min-height:46px" data-mclick="right">Right</button>
+
+          <div class="card">
+            <span class="card-kicker">Keyboard</span>
+            <form id="mTypeForm" class="search-bar">
+              <input id="mTypeInput" type="text" placeholder="Type text to send to PC…" autocomplete="off" />
+              <button type="submit" class="search-go" style="width:auto;padding:0 12px;font-size:12.5px;font-weight:700">Send</button>
+            </form>
+            <div class="key-grid">
+              <button type="button" class="kbtn" data-key="enter">Enter</button>
+              <button type="button" class="kbtn" data-key="backspace">⌫</button>
+              <button type="button" class="kbtn" data-key="space">Space</button>
+              <button type="button" class="kbtn" data-key="esc">Esc</button>
+              <button type="button" class="kbtn" data-key="tab">Tab</button>
+              <button type="button" class="kbtn" data-key="alt+tab">Alt+Tab</button>
+              <button type="button" class="kbtn" data-key="win+d">Win+D</button>
+              <button type="button" class="kbtn" data-key="ctrl+c">Copy</button>
+              <button type="button" class="kbtn" data-key="ctrl+v">Paste</button>
+              <button type="button" class="kbtn" data-key="ctrl+z">Undo</button>
+              <button type="button" class="kbtn" data-key="ctrl+w">Close Tab</button>
+              <button type="button" class="kbtn" data-key="f11">F11</button>
+              <button type="button" class="kbtn" data-key="up">↑</button>
+              <button type="button" class="kbtn" data-key="down">↓</button>
+              <button type="button" class="kbtn" data-key="left">←</button>
+              <button type="button" class="kbtn" data-key="right">→</button>
+            </div>
           </div>
         </div>
 
-        <div class="card">
-          <span class="card-kicker">Keyboard</span>
-          <form id="mTypeForm" class="search-bar">
-            <input id="mTypeInput" type="text" placeholder="Type text to send to PC…" autocomplete="off" />
-            <button type="submit" class="search-go" style="width:auto;padding:0 12px;font-size:12.5px;font-weight:700">Send</button>
-          </form>
-          <div class="key-grid">
-            <button type="button" class="kbtn" data-key="enter">Enter</button>
-            <button type="button" class="kbtn" data-key="backspace">⌫</button>
-            <button type="button" class="kbtn" data-key="space">Space</button>
-            <button type="button" class="kbtn" data-key="esc">Esc</button>
-            <button type="button" class="kbtn" data-key="tab">Tab</button>
-            <button type="button" class="kbtn" data-key="alt+tab">Alt+Tab</button>
-            <button type="button" class="kbtn" data-key="win+d">Win+D</button>
-            <button type="button" class="kbtn" data-key="ctrl+c">Copy</button>
-            <button type="button" class="kbtn" data-key="ctrl+v">Paste</button>
-            <button type="button" class="kbtn" data-key="ctrl+z">Undo</button>
-            <button type="button" class="kbtn" data-key="ctrl+w">Close Tab</button>
-            <button type="button" class="kbtn" data-key="f11">F11</button>
-            <button type="button" class="kbtn" data-key="up">↑</button>
-            <button type="button" class="kbtn" data-key="down">↓</button>
-            <button type="button" class="kbtn" data-key="left">←</button>
-            <button type="button" class="kbtn" data-key="right">→</button>
+        <div id="pm-laser" style="display:none;flex-direction:column;gap:14px">
+          <div class="card">
+            <div class="row">
+              <span class="card-kicker">On-Screen Laser Pointer</span>
+              <div style="display:flex;gap:8px;align-items:center">
+                <button type="button" class="swatch active" data-lcol="#FF3B5C" style="background:#FF3B5C" aria-label="Red laser"></button>
+                <button type="button" class="swatch" data-lcol="#76DCB4" style="background:#76DCB4" aria-label="Mint laser"></button>
+                <button type="button" class="swatch" data-lcol="#38BDF8" style="background:#38BDF8" aria-label="Cyan laser"></button>
+              </div>
+            </div>
+            <div id="mLaserPad" class="laser-pad">
+              <span>Hold &amp; drag to shine a glowing laser on your PC</span>
+              <span id="mLaserDot" class="laser-dot" hidden></span>
+            </div>
+            <span class="muted" style="font-size:11.5px;text-align:center">Floats above PowerPoint, YouTube &amp; any window without stealing clicks.</span>
+          </div>
+        </div>
+
+        <div id="pm-present" style="display:none;flex-direction:column;gap:14px">
+          <div class="card">
+            <div class="row">
+              <span class="card-kicker">Presenter Timer</span>
+              <div style="display:flex;gap:6px">
+                <button type="button" id="mPresToggle" class="icon-pill">Start</button>
+                <button type="button" id="mPresReset" class="icon-pill">Reset</button>
+              </div>
+            </div>
+            <div id="mPresClock" class="pres-clock mono">00:00</div>
+          </div>
+
+          <div class="pres-nav">
+            <button type="button" class="tbtn pres-big" data-pres="prev">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+              <span>Prev</span>
+            </button>
+            <button type="button" class="tbtn pres-big is-mint" data-pres="next">
+              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+              <span>Next Slide</span>
+            </button>
+          </div>
+
+          <div class="card">
+            <span class="card-kicker">Slideshow Controls</span>
+            <div class="grid-3">
+              <button type="button" class="tbtn" style="min-height:48px" data-pres="start">Start (F5)</button>
+              <button type="button" class="tbtn" style="min-height:48px" data-pres="current">Current</button>
+              <button type="button" class="tbtn is-danger" style="min-height:48px" data-pres="exit">Exit</button>
+            </div>
+            <div class="grid-2">
+              <button type="button" class="tbtn" style="min-height:44px" data-pres="black">Black Screen (B)</button>
+              <button type="button" class="tbtn" style="min-height:44px" data-pres="white">White Screen (W)</button>
+            </div>
           </div>
         </div>
       </section>
@@ -774,8 +897,30 @@
         </div>
       </section>
 
-      <!-- MORE (Clipboard, Quick Drop, Brightness, Telemetry) -->
+      <!-- MORE (Beam, Curtain, Clipboard, Quick Drop, Brightness, Telemetry) -->
       <section id="mp-dev" class="panel" hidden>
+        <div class="card">
+          <span class="card-kicker">Beam Message to PC Screen</span>
+          <form id="mBeamForm" class="search-bar">
+            <input id="mBeamInput" type="text" maxlength="180" placeholder="Flash a floating banner on PC…" autocomplete="off" />
+            <button type="submit" class="search-go" style="width:auto;padding:0 12px;font-size:12.5px;font-weight:700">Beam</button>
+          </form>
+          <div class="chip-row">
+            <button type="button" class="qchip" data-beam="Be right back!">BRB</button>
+            <button type="button" class="qchip" data-beam="Check your phone!">Check phone</button>
+            <button type="button" class="qchip" data-beam="Lower the volume please">Lower volume</button>
+            <button type="button" class="qchip" data-beam="Dinner is ready!">Dinner ready</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="row">
+            <span class="card-kicker">Screen Curtain</span>
+            <span class="muted" style="font-size:11.5px">Keep PC awake, screen black</span>
+          </div>
+          <button type="button" id="mBlackoutBtn" class="tbtn is-row">Curtain: Off — Black Out Screen</button>
+        </div>
+
         <div class="card">
           <span class="card-kicker">Clipboard Sync</span>
           <textarea id="mClipInput" class="clip-area" placeholder="Paste text/link here to send to PC…"></textarea>

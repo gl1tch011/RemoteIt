@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 from relay_client import start_relay_thread
 from system_control import SystemController, get_lan_ip
 
-APP_VERSION = "0.4.0"
+APP_VERSION = "0.5.0"
 DEFAULT_RELAY_URL = "https://remoteit-732466503105.us-east1.run.app"
 active_pin = os.getenv("REMOTEIT_PIN") or f"{secrets.randbelow(1_000_000):06d}"
 
@@ -311,6 +311,54 @@ def windows_action(body: WindowActionRequest) -> dict[str, Any]:
 @app.post("/api/scene", dependencies=[Depends(require_pin)])
 def scene(body: SceneRequest) -> dict[str, Any]:
     return controller.run_scene(body.scene)
+
+
+class PresentRequest(BaseModel):
+    action: Literal["next", "prev", "start", "current", "exit", "black", "white"]
+
+
+class ToastRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=180)
+    duration: float = Field(default=5.0, ge=1.5, le=15.0)
+
+
+class LaserRequest(BaseModel):
+    active: bool = True
+    x: float | None = Field(default=None, ge=0.0, le=1.0)
+    y: float | None = Field(default=None, ge=0.0, le=1.0)
+    color: str = Field(default="#FF3B5C", max_length=16)
+
+
+class BlackoutRequest(BaseModel):
+    active: bool
+
+
+@app.get("/api/now-playing", dependencies=[Depends(require_pin)])
+def now_playing() -> dict[str, Any]:
+    return controller.get_now_playing()
+
+
+@app.post("/api/present", dependencies=[Depends(require_pin)])
+def present(body: PresentRequest) -> dict[str, Any]:
+    return controller.present_control(body.action)
+
+
+@app.post("/api/toast", dependencies=[Depends(require_pin)])
+def beam_toast(body: ToastRequest) -> dict[str, Any]:
+    try:
+        return controller.beam_toast(body.message, duration=body.duration)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/laser", dependencies=[Depends(require_pin)])
+def laser(body: LaserRequest) -> dict[str, Any]:
+    return controller.set_laser(body.active, x=body.x, y=body.y, color=body.color)
+
+
+@app.post("/api/blackout", dependencies=[Depends(require_pin)])
+def blackout(body: BlackoutRequest) -> dict[str, Any]:
+    return controller.set_blackout(body.active)
 
 
 if getattr(sys, "frozen", False):

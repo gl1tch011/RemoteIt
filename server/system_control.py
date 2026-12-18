@@ -468,6 +468,8 @@ class SystemController:
             "battery_percent": battery_percent,
             "volume": vol,
             "muted": muted,
+            "blackout": bool(getattr(self, "_blackout", False)),
+            "now_playing": self.get_now_playing(),
             "power_timer": timer_info,
         }
 
@@ -559,7 +561,8 @@ class SystemController:
         "end": 0x23, "home": 0x24, "left": 0x25, "up": 0x26, "right": 0x27, "down": 0x28,
         "delete": 0x2E, "win": 0x5B, "f1": 0x70, "f2": 0x71, "f3": 0x72, "f4": 0x73,
         "f5": 0x74, "f11": 0x7A, "f12": 0x7B,
-        "a": 0x41, "c": 0x43, "d": 0x44, "f": 0x46, "l": 0x4C, "r": 0x52,
+        "a": 0x41, "b": 0x42, "c": 0x43, "d": 0x44, "f": 0x46, "j": 0x4A, "k": 0x4B,
+        "l": 0x4C, "m": 0x4D, "p": 0x50, "r": 0x52,
         "s": 0x53, "t": 0x54, "v": 0x56, "w": 0x57, "x": 0x58, "y": 0x59, "z": 0x5A,
     }
 
@@ -819,3 +822,118 @@ class SystemController:
             self.keyboard_control(key="win+d")
             return {"scene": "panic", "label": "Muted & desktop shown"}
         raise ValueError(f"Unknown scene: {scene}")
+
+    # --- Now Playing (Spotify, YouTube, YouTube Music, VLC) ---
+
+    def get_now_playing(self) -> dict[str, Any]:
+        if self.dry_run:
+            return {"playing": True, "source": "Spotify", "title": "Blinding Lights", "artist": "The Weeknd"}
+        if SYSTEM != "Windows":
+            return {"playing": False, "source": None, "title": "", "artist": ""}
+        try:
+            import ctypes
+            from ctypes import wintypes
+            import psutil  # type: ignore
+
+            u32 = ctypes.windll.user32
+            browsers = {"chrome.exe", "msedge.exe", "brave.exe", "opera.exe", "opera_gx.exe", "firefox.exe", "vivaldi.exe", "arc.exe"}
+            candidates: list[tuple[int, dict[str, Any]]] = []
+
+            @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+            def _cb(hwnd: int, _lp: int) -> bool:
+                if not u32.IsWindowVisible(hwnd):
+                    return True
+                length = u32.GetWindowTextLengthW(hwnd)
+                if length <= 0 or length > 300:
+                    return True
+                buf = ctypes.create_unicode_buffer(length + 1)
+                u32.GetWindowTextW(hwnd, buf, length + 1)
+                title = buf.value.strip()
+                pid = wintypes.DWORD(0)
+                u32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+                try:
+                    proc = psutil.Process(pid.value).name().lower()
+                except Exception:
+                    return True
+
+                if proc == "spotify.exe":
+                    if title not in {"Spotify", "Spotify Free", "Spotify Premium", "AngleHiddenWindow"} and " - " in title:
+                        artist, track = title.split(" - ", 1)
+                        candidates.append((1, {"playing": True, "source": "Spotify", "title": track.strip(), "artist": artist.strip()}))
+                elif proc in browsers:
+                    for marker, src, prio in ((" - YouTube Music", "YouTube Music", 2), (" - YouTube", "YouTube", 3), (" | Free Listening on SoundCloud", "SoundCloud", 4)):
+                        idx = title.find(marker)
+                        if idx > 0:
+                            clean = title[:idx].strip()
+                            # Strip leading notification count like "(2) "
+                            clean = re.sub(r"^\(\d+\)\s*", "", clean)
+                            if clean and clean.lower() not in {"youtube", "youtube music"}:
+                                artist, track = ("", clean)
+                                if " - " in clean:
+                                    artist, track = [p.strip() for p in clean.split(" - ", 1)]
+                                candidates.append((prio, {"playing": True, "source": src, "title": track, "artist": artist}))
+                elif proc == "vlc.exe" and " - VLC media player" in title:
+                    clean = title.replace(" - VLC media player", "").strip()
+                    if clean:
+                        candidates.append((5, {"playing": True, "source": "VLC", "title": clean, "artist": ""}))
+                return True
+
+            u32.EnumWindows(_cb, 0)
+            if candidates:
+                candidates.sort(key=lambda x: x[0])
+                return candidates[0][1]
+        except Exception:
+            pass
+        return {"playing": False, "source": None, "title": "", "artist": ""}
+
+    # --- PowerPoint / Presenter ---
+
+    def present_control(self, action: str) -> dict[str, Any]:
+        mapping = {
+            "next": "right",
+            "prev": "left",
+            "start": "f5",
+            "current": "shift+f5",
+            "exit": "esc",
+            "black": "b",
+            "white": "w",
+        }
+        if action not in mapping:
+            raise ValueError(f"Unsupported presenter action: {action}")
+        self.keyboard_control(key=mapping[action])
+        return {"action": action, "key": mapping[action], "executed": True}
+
+    # --- Live On-Screen Overlays (Laser, Beam Message, Screen Curtain) ---
+
+    def set_overlay_handler(self, handler: Any) -> None:
+        self._overlay_handler = handler
+
+    def _emit_overlay(self, event: dict[str, Any]) -> None:
+        fn = getattr(self, "_overlay_handler", None)
+        if fn is not None:
+            try:
+                fn(event)
+            except Exception:
+                pass
+
+    def beam_toast(self, message: str, duration: float = 5.0) -> dict[str, Any]:
+        clean = str(message or "").strip()[:180]
+        if not clean:
+            raise ValueError("Message cannot be empty")
+        dur = max(1.5, min(15.0, float(duration)))
+        if not self.dry_run:
+            self._emit_overlay({"kind": "toast", "message": clean, "duration": dur})
+        return {"ok": True, "message": clean, "duration": dur}
+
+    def set_laser(self, active: bool, x: float | None = None, y: float | None = None, color: str = "#FF3B5C") -> dict[str, Any]:
+        if not re.match(r"^#[0-9a-fA-F]{6}$", str(color or "")):
+            color = "#FF3B5C"
+        if not self.dry_run:
+            self._emit_overlay({"kind": "laser", "active": bool(active), "x": x, "y": y, "color": color})
+        return {"ok": True, "active": bool(active)}
+
+    def set_blackout(self, active: bool) -> dict[str, Any]:
+        self._blackout = bool(active)
+        if not self.dry_run:
+            self._emit_overlay({"kind": "blackout", "active": self._blackout})
+        return {"ok": True, "blackout": self._blackout}
