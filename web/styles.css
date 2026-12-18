@@ -1144,7 +1144,7 @@ section[id] { scroll-margin-top: 84px; }
 }
 
 /* Footer brand color fix */
-.footer-brand { color: var(--ink); margin-bottom: 10px; }
+.footer-col a.footer-brand { color: var(--ink); margin-bottom: 10px; }
 .footer-tagline { margin: 8px 0 0; max-width: 30ch; font-size: 13px; color: var(--muted); }
 
 @media (min-width: 760px) {
@@ -1169,7 +1169,7 @@ section[id] { scroll-margin-top: 84px; }
     padding: 72px 0 84px;
   }
   .hero-grid { grid-template-columns: 1.12fr 0.88fr; gap: 60px; }
-  .tutorial-grid { grid-template-columns: repeat(3, 1fr); gap: 22px; }
+  .tutorial-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 22px; }
   .faq-grid { grid-template-columns: 0.72fr 1.28fr; gap: 64px; }
   .faq-intro { position: sticky; top: 96px; }
   .studio-grid { grid-template-columns: 346px 1fr; gap: 32px; }
