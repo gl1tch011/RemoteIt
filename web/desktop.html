@@ -6,6 +6,7 @@
   <title>RemoteIt Desktop — Control Your Computer from Anywhere</title>
   <meta name="description" content="Download RemoteIt.exe for Windows or control your computer remotely from anywhere with a 6-digit pairing code." />
   <link rel="stylesheet" href="code-slots.css" />
+  <link rel="stylesheet" href="pill-nav.css" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -22,19 +23,12 @@
         <span class="brand-name">RemoteIt</span>
       </a>
 
-      <nav class="site-nav" aria-label="Primary navigation">
-        <a href="#studio">Live Studio</a>
-        <a href="#features">Features</a>
-        <a href="#about">About</a>
-        <a href="#faq">FAQ</a>
-        <a href="#setup">Setup</a>
-        <a href="https://github.com/gl1tch011/RemoteIt" target="_blank" rel="noreferrer">GitHub</a>
-      </nav>
+      <div id="pillNavMount" class="site-nav"></div>
 
       <div class="header-actions">
         <a href="mobile.html" onclick="try{localStorage.setItem('remoteit_pref','mobile')}catch(e){}" class="btn btn-ghost">Mobile</a>
-        <button id="openConnectBtn" type="button" class="btn btn-outline">Connect PC</button>
-        <a href="https://github.com/gl1tch011/RemoteIt/releases/latest/download/RemoteIt.exe" class="btn btn-primary" id="headerDownloadBtn">
+        <button id="openConnectBtn" type="button" class="btn btn-outline" data-magnet data-magnet-padding="55" data-magnet-strength="4" data-magnet-max="8">Connect PC</button>
+        <a href="https://github.com/gl1tch011/RemoteIt/releases/latest/download/RemoteIt.exe" class="btn btn-primary" id="headerDownloadBtn" data-magnet data-magnet-padding="60" data-magnet-strength="3.5" data-magnet-max="10">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
           Download .exe
         </a>
@@ -54,11 +48,11 @@
             your phone—no accounts, no router setup, just a 6-digit pairing code.
           </p>
           <div class="hero-cta">
-            <a href="https://github.com/gl1tch011/RemoteIt/releases/latest/download/RemoteIt.exe" class="btn btn-primary btn-lg">
+            <a href="https://github.com/gl1tch011/RemoteIt/releases/latest/download/RemoteIt.exe" class="btn btn-primary btn-lg" data-magnet data-magnet-padding="80" data-magnet-strength="3.2" data-magnet-max="14" data-magnet-tilt="4">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
               Download RemoteIt.exe
             </a>
-            <a href="#studio" class="btn btn-outline btn-lg" id="headerCtaBtn">Open Live Studio</a>
+            <a href="#studio" class="btn btn-outline btn-lg" id="headerCtaBtn" data-magnet data-magnet-padding="70" data-magnet-strength="3.8" data-magnet-max="10">Open Live Studio</a>
           </div>
           <div class="hero-sublinks">
             <a href="#setup">macOS / Linux via Python →</a>
@@ -733,8 +727,23 @@ npx expo start</pre>
   </div>
 
   <script src="code-slots.js"></script>
+  <script src="pill-nav.js"></script>
+  <script src="magnet.js"></script>
   <script src="dot-field.js"></script>
-  <script>window.initDesktopDotField('bgDotField');</script>
+  <script>
+    window.initDesktopDotField('bgDotField');
+    window.mountPillNav(document.getElementById('pillNavMount'), {
+      scrollSpy: true,
+      items: [
+        { label: 'Studio', href: '#studio' },
+        { label: 'Features', href: '#features' },
+        { label: 'About', href: '#about' },
+        { label: 'FAQ', href: '#faq' },
+        { label: 'Setup', href: '#setup' },
+        { label: 'GitHub', href: 'https://github.com/gl1tch011/RemoteIt', external: true },
+      ],
+    });
+  </script>
   <script src="app.js"></script>
 </body>
 </html>

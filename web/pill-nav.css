@@ -1,0 +1,188 @@
+.pill-nav {
+  --pn-roll: calc(var(--pn-inner, 32px) / 2 + 0.7em);
+  --pn-h: 40px;
+  --pn-pad: 4px;
+  --pn-inner: 32px;
+  --pn-x: 14px;
+  --pn-font: 13px;
+  --pn-gap: 6px;
+  --pn-surface: rgba(20, 23, 32, 0.76);
+  --pn-edge: rgba(255, 255, 255, 0.09);
+  --pn-rim: rgba(255, 255, 255, 0.08);
+  --pn-shadow: 0 12px 28px -14px rgba(0, 0, 0, 0.75);
+  --pn-blur: blur(20px) saturate(1.4);
+  --pn-text: rgba(244, 246, 249, 0.68);
+  --pn-strong: #f4f6f9;
+  --pn-pill: #f4f6f9;
+  --pn-pill-ink: #090b10;
+  --pn-dot: #76dcb4;
+  --pn-ring: rgba(118, 220, 180, 0.55);
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--pn-gap);
+  max-width: 100%;
+  font-size: var(--pn-font);
+  line-height: 1;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.pill-nav__surface {
+  background: var(--pn-surface);
+  box-shadow: var(--pn-shadow);
+  -webkit-backdrop-filter: var(--pn-blur);
+  backdrop-filter: var(--pn-blur);
+}
+
+.pill-nav__rim {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  border-radius: inherit;
+  box-shadow:
+    inset 0 0 0 1px var(--pn-edge),
+    inset 0 1px 0 var(--pn-rim);
+  pointer-events: none;
+}
+
+.pill-nav__bar {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: var(--pn-h);
+  padding: var(--pn-pad);
+  border-radius: 999px;
+  box-sizing: border-box;
+}
+
+.pill-nav__track {
+  position: relative;
+  height: 100%;
+}
+
+.pill-nav__list {
+  display: flex;
+  align-items: stretch;
+  gap: var(--pn-item-gap, 2px);
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pill-nav__slot { display: flex; }
+
+.pill-nav__item {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  padding: 0 var(--pn-x);
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--pn-text);
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  font-weight: 500;
+  letter-spacing: -0.005em;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+  outline: none;
+  overflow: hidden;
+  isolation: isolate;
+  transition: color 0.25s ease;
+}
+
+.pill-nav__slot[data-lit] .pill-nav__item,
+.pill-nav__item[aria-current] {
+  color: var(--pn-strong);
+}
+
+.pill-nav__item:focus-visible {
+  outline: 2px solid var(--pn-ring);
+  outline-offset: -2px;
+}
+
+.pill-nav__face {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45em;
+  transition: transform 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pill-nav__face-alt {
+  position: absolute;
+  inset: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45em;
+  color: var(--pn-pill-ink);
+  font-weight: 600;
+  transform: translateY(var(--pn-roll));
+  transition: transform 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pill-nav__slot[data-on] .pill-nav__face,
+.pill-nav__slot[data-hover] .pill-nav__face {
+  transform: translateY(calc(var(--pn-roll) * -1));
+  transition-duration: 0.48s;
+}
+
+.pill-nav__slot[data-on] .pill-nav__face-alt,
+.pill-nav__slot[data-hover] .pill-nav__face-alt {
+  transform: translateY(0);
+  transition-duration: 0.48s;
+}
+
+.pill-nav__fill {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  z-index: -1;
+  width: var(--pn-fill, 200%);
+  height: var(--pn-fill, 200%);
+  margin: calc(var(--pn-fill, 200%) / -2) 0 0 calc(var(--pn-fill, 200%) / -2);
+  border-radius: 50%;
+  background: var(--pn-pill);
+  transform: scale(0);
+  transition: transform 0.36s cubic-bezier(0.4, 0, 0.2, 1);
+  pointer-events: none;
+}
+
+.pill-nav__slot[data-on] .pill-nav__fill,
+.pill-nav__slot[data-hover] .pill-nav__fill {
+  transform: scale(1);
+  transition: transform 0.52s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pill-nav__dot {
+  position: absolute;
+  bottom: 2px;
+  left: 0;
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  border-radius: 999px;
+  background: var(--pn-dot);
+  opacity: 0;
+  pointer-events: none;
+  transition: background-color 0.25s ease;
+  will-change: transform, opacity;
+}
+
+.pill-nav[data-dot-lit] .pill-nav__dot {
+  background: var(--pn-pill-ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pill-nav__face,
+  .pill-nav__face-alt,
+  .pill-nav__fill { transition: none; }
+}
