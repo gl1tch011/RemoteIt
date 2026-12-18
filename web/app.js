@@ -283,15 +283,14 @@
 
   function initOtpGroups() {
     if (typeof window.mountCodeSlots !== 'function') return;
-    const isLight = window.matchMedia('(prefers-color-scheme: light)').matches;
     const common = {
       length: 6,
-      gap: 5,
-      radius: 11,
+      gap: 6,
+      radius: 12,
       accentColor: '#76dcb4',
-      inkColor: isLight ? '#111827' : '#f5f5f5',
-      slotColor: isLight ? '#f1f5f9' : '#171719',
-      digitColor: isLight ? '#0f172a' : '#fafafa',
+      inkColor: '#f5f5f5',
+      slotColor: '#141720',
+      digitColor: '#fafafa',
       dangerColor: '#ff8585',
       onChange: () => showPairError(''),
       onComplete: (code) => attemptPair(code),

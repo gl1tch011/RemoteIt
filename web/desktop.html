@@ -14,28 +14,30 @@
   <header class="site-header">
     <div class="container header-inner">
       <a href="index.html?choose=1" class="brand" aria-label="RemoteIt home">
-        <svg class="brand-mark" width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <rect x="2.5" y="4" width="13" height="10" rx="2" stroke="currentColor" stroke-width="1.8"/>
-          <path d="M6.5 17.5H11.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
-          <rect x="14.5" y="10.5" width="7" height="11" rx="1.6" fill="var(--surface)" stroke="currentColor" stroke-width="1.8"/>
-          <circle cx="18" cy="18.8" r="0.8" fill="currentColor"/>
-        </svg>
+        <span class="brand-badge" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/>
+          </svg>
+        </span>
         <span class="brand-name">RemoteIt</span>
       </a>
 
       <nav class="site-nav" aria-label="Primary navigation">
-        <a href="index.html?choose=1">Home</a>
-        <a href="mobile.html" onclick="try{localStorage.setItem('remoteit_pref','mobile')}catch(e){}">Mobile View</a>
         <a href="#studio">Live Studio</a>
         <a href="#features">Features</a>
+        <a href="#about">About</a>
+        <a href="#faq">FAQ</a>
         <a href="#setup">Setup</a>
-        <a href="#api">API</a>
+        <a href="https://github.com/gl1tch011/RemoteIt" target="_blank" rel="noreferrer">GitHub</a>
       </nav>
 
       <div class="header-actions">
         <a href="mobile.html" onclick="try{localStorage.setItem('remoteit_pref','mobile')}catch(e){}" class="btn btn-ghost">Mobile</a>
         <button id="openConnectBtn" type="button" class="btn btn-outline">Connect PC</button>
-        <a href="https://github.com/gl1tch011/RemoteIt/releases/latest/download/RemoteIt.exe" class="btn btn-primary" id="headerDownloadBtn">Download .exe</a>
+        <a href="https://github.com/gl1tch011/RemoteIt/releases/latest/download/RemoteIt.exe" class="btn btn-primary" id="headerDownloadBtn">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          Download .exe
+        </a>
       </div>
     </div>
   </header>
@@ -45,30 +47,24 @@
     <section class="hero">
       <div class="container hero-grid">
         <div class="hero-copy">
-          <p class="eyebrow">Desktop Hub · Windows · macOS · Linux</p>
-          <h1>Your computer, controlled from your pocket.</h1>
+          <p class="eyebrow">v0.3 · Open source · Windows, macOS &amp; Linux</p>
+          <h1>Remote control for your own computer.</h1>
           <p class="hero-lead">
-            No Python or terminal required on Windows—just download and open <strong>RemoteIt.exe</strong>,
-            then enter the 6-digit pairing code from anywhere over WAN or LAN.
+            Adjust volume, open Google, launch apps, view your screen, or set a shutdown timer from
+            your phone—no accounts, no router setup, just a 6-digit pairing code.
           </p>
           <div class="hero-cta">
-            <a href="https://github.com/gl1tch011/RemoteIt/releases/latest/download/RemoteIt.exe" class="btn btn-primary btn-lg">Download RemoteIt.exe (Windows)</a>
+            <a href="https://github.com/gl1tch011/RemoteIt/releases/latest/download/RemoteIt.exe" class="btn btn-primary btn-lg">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              Download RemoteIt.exe
+            </a>
             <a href="#studio" class="btn btn-outline btn-lg" id="headerCtaBtn">Open Live Studio</a>
           </div>
-          <dl class="hero-meta">
-            <div>
-              <dt>Connection</dt>
-              <dd>WAN Relay &amp; LAN</dd>
-            </div>
-            <div>
-              <dt>Security</dt>
-              <dd>6-digit pairing code</dd>
-            </div>
-            <div>
-              <dt>Setup</dt>
-              <dd>Zero port-forwarding</dd>
-            </div>
-          </dl>
+          <div class="hero-sublinks">
+            <a href="#setup">macOS / Linux via Python →</a>
+            <a href="mobile.html" onclick="try{localStorage.setItem('remoteit_pref','mobile')}catch(e){}">Open Mobile App →</a>
+            <a href="privacy.html">Privacy &amp; Security →</a>
+          </div>
         </div>
 
         <aside class="hero-quick" aria-label="Quick pairing and remote controls">
@@ -77,16 +73,16 @@
             <span id="heroModeText" class="status-inline is-warn">WAN · Not paired</span>
           </div>
 
-          <!-- Unpaired: 6-digit OTP entry -->
+          <!-- Unpaired: CodeSlots 6-digit entry -->
           <form id="heroPairForm" class="stack-sm">
-            <p class="quick-note" id="heroPairHint">Run <code>python server/main.py</code> on your PC and enter its 6-digit code.</p>
-            <div style="display:flex;justify-content:center">
+            <p class="quick-note" id="heroPairHint">Open <strong>RemoteIt.exe</strong> on your PC and enter the 6-digit code.</p>
+            <div style="display:flex;justify-content:center;padding:4px 0">
               <div id="heroCodeSlots"></div>
             </div>
             <p id="heroPairErr" class="pair-err" hidden></p>
             <button type="submit" class="btn btn-primary full">Pair Device</button>
             <div class="row-between">
-              <span class="tiny-note" id="heroDemoLabel">Demo PC code: <strong class="mono tabular" data-demo-code>482 910</strong></span>
+              <span class="tiny-note" id="heroDemoLabel">Demo code: <strong class="mono tabular" data-demo-code>482 910</strong></span>
               <button type="button" class="link-btn" id="heroSwitchDemoBtn" data-switch-demo="hero">Try Demo</button>
             </div>
           </form>
@@ -551,12 +547,163 @@ npx expo start</pre>
         </div>
       </div>
     </section>
+
+    <!-- About & Security -->
+    <section id="about" class="section section-alt">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <p class="eyebrow">About RemoteIt</p>
+            <h2>Built to be small, honest, and stay out of your way.</h2>
+          </div>
+        </div>
+
+        <div class="about-grid">
+          <div class="about-copy">
+            <p>
+              RemoteIt started with a simple annoyance: lowering your PC's volume from bed, opening a
+              link, or setting a shutdown timer after a download shouldn't require creating an account,
+              paying for a bloated remote-desktop suite, or configuring port forwarding on your router.
+            </p>
+            <p>
+              <strong>RemoteIt is an independent open-source project.</strong> The Windows desktop app
+              is compiled directly from the public GitHub repository using GitHub Actions, and shows a
+              live activity log of every command your computer receives—nothing runs hidden in the
+              background.
+            </p>
+            <p>
+              Need total privacy on your own network? Switch to <strong>LAN mode</strong> or set
+              <code>REMOTEIT_RELAY_URL=off</code> so not a single packet ever leaves your home Wi-Fi.
+            </p>
+          </div>
+
+          <div class="principles">
+            <div class="principle">
+              <h3>No accounts or emails</h3>
+              <p>Connect exclusively with a temporary 6-digit pairing code. Close the desktop app to invalidate it immediately.</p>
+            </div>
+            <div class="principle">
+              <h3>Zero tracking or storage</h3>
+              <p>Commands and on-demand screenshots are relayed in memory only. Nothing is saved to a database or disk.</p>
+            </div>
+            <div class="principle">
+              <h3>Encrypted transport</h3>
+              <p>Both your PC and phone connect outbound over HTTPS/WSS with per-IP brute-force rate limiting on the relay.</p>
+            </div>
+            <div class="principle">
+              <h3>Fully open source</h3>
+              <p>Inspect every line of the desktop GUI, Python agent, web UI, and Node.js relay directly on GitHub.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section id="faq" class="section">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <p class="eyebrow">Questions</p>
+            <h2>Frequently asked.</h2>
+          </div>
+        </div>
+
+        <div class="faq-list">
+          <details>
+            <summary>Why does Windows SmartScreen warn when opening RemoteIt.exe?</summary>
+            <p>
+              RemoteIt is a free indie open-source project and isn't signed with a paid commercial code-signing
+              certificate yet. You can verify how it is built inside <code>.github/workflows/build-exe.yml</code>
+              on GitHub, or run the Python source directly with <code>python server/desktop_app.py</code>.
+            </p>
+          </details>
+          <details>
+            <summary>Do I have to install an app on my phone?</summary>
+            <p>
+              No. Open this URL in Chrome (Android) or Safari (iOS) and it automatically loads the touch-friendly
+              Mobile interface. You can also tap <strong>Add to Home Screen</strong> to use it like a native app.
+            </p>
+          </details>
+          <details>
+            <summary>Can anyone else see my screen or control my PC?</summary>
+            <p>
+              Only someone with your active 6-digit pairing code while RemoteIt is open can pair. Failed attempts
+              are rate-limited to 15 per minute per IP, you can click <strong>New Code</strong> anytime, and
+              every command appears immediately in the desktop window's Live Activity log.
+            </p>
+          </details>
+          <details>
+            <summary>Can I run RemoteIt completely offline (LAN only)?</summary>
+            <p>
+              Yes. Start the agent with <code>REMOTEIT_RELAY_URL=off</code> and switch to <strong>LAN</strong>
+              inside Connect PC, or simply open your PC's local IP URL directly from your phone on the same Wi-Fi.
+            </p>
+          </details>
+          <details>
+            <summary>Is RemoteIt free?</summary>
+            <p>
+              Yes. RemoteIt is free and open source. The public WAN relay runs on a free cloud tier on a
+              best-effort basis, and you can also self-host the <code>relay/</code> folder on your own server.
+            </p>
+          </details>
+        </div>
+      </div>
+    </section>
   </main>
 
   <footer class="site-footer">
-    <div class="container footer-inner">
-      <span><strong>RemoteIt</strong> · Local-first remote for Android, iOS &amp; Web</span>
-      <a href="https://github.com/gl1tch011/RemoteIt" target="_blank" rel="noreferrer">github.com/gl1tch011/RemoteIt</a>
+    <div class="container">
+      <div class="footer-grid">
+        <div class="footer-col">
+          <a href="desktop.html" class="brand" style="margin-bottom:10px">
+            <span class="brand-badge" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/>
+              </svg>
+            </span>
+            <span>RemoteIt</span>
+          </a>
+          <p class="muted" style="margin:8px 0 0;max-width:30ch;font-size:13px">
+            Minimal open-source remote control for your own computer. WAN &amp; LAN, zero accounts.
+          </p>
+        </div>
+
+        <div class="footer-col">
+          <h4>Product</h4>
+          <ul>
+            <li><a href="mobile.html" onclick="try{localStorage.setItem('remoteit_pref','mobile')}catch(e){}">Mobile Remote</a></li>
+            <li><a href="desktop.html">Desktop Hub</a></li>
+            <li><a href="https://github.com/gl1tch011/RemoteIt/releases/latest/download/RemoteIt.exe">Download .exe</a></li>
+            <li><a href="#studio">Live Studio</a></li>
+          </ul>
+        </div>
+
+        <div class="footer-col">
+          <h4>Resources</h4>
+          <ul>
+            <li><a href="#setup">Setup Guide</a></li>
+            <li><a href="#api">API Reference</a></li>
+            <li><a href="https://github.com/gl1tch011/RemoteIt" target="_blank" rel="noreferrer">GitHub Repository</a></li>
+            <li><a href="https://github.com/gl1tch011/RemoteIt/releases" target="_blank" rel="noreferrer">Releases</a></li>
+          </ul>
+        </div>
+
+        <div class="footer-col">
+          <h4>Legal &amp; Info</h4>
+          <ul>
+            <li><a href="#about">About</a></li>
+            <li><a href="#faq">FAQ</a></li>
+            <li><a href="privacy.html">Privacy Policy</a></li>
+            <li><a href="terms.html">Terms of Use</a></li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="footer-bottom">
+        <span>© 2026 RemoteIt · v0.3.0</span>
+        <a href="https://github.com/gl1tch011/RemoteIt" target="_blank" rel="noreferrer">github.com/gl1tch011/RemoteIt</a>
+      </div>
     </div>
   </footer>
 

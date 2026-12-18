@@ -644,16 +644,15 @@ void main() {
   window.initDesktopDotField = function initDesktopDotField(containerId) {
     const el = document.getElementById(containerId);
     if (!el) return;
-    const mq = window.matchMedia('(prefers-color-scheme: light)');
-    let instance = null;
-
-    function apply() {
-      const opts = { ...PRESETS.dotfield, lightMode: mq.matches, opacity: mq.matches ? 0.5 : 0.68 };
-      if (!instance) instance = mountDotField(el, opts);
-      else instance.update(opts);
-    }
-
-    mq.addEventListener('change', apply);
-    apply();
+    mountDotField(el, {
+      ...PRESETS.dotfield,
+      gradientFrom: '#76dcb4',
+      gradientTo: '#5227FF',
+      baseOpacity: 0.36,
+      glowRadius: 170,
+      glowIntensity: 0.7,
+      opacity: 0.52,
+      lightMode: false,
+    });
   };
 })();
