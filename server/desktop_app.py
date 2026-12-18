@@ -10,14 +10,17 @@ from __future__ import annotations
 
 import ctypes
 import io
+import json
 import os
 from pathlib import Path
 import platform
+import re
 import secrets
 import socket
 import sys
 import threading
 import time
+import urllib.request
 import webbrowser
 
 # PyInstaller --windowed sets stdout/stderr to None on Windows; guard against it.
@@ -27,6 +30,7 @@ if sys.stderr is None:
     sys.stderr = io.StringIO()
 
 import tkinter as tk
+from tkinter import filedialog
 import customtkinter as ctk  # type: ignore
 
 import main as agent_main
@@ -151,14 +155,56 @@ def _make_clickthrough(window: tk.Toplevel, colorkey_rgb: tuple[int, int, int] |
         pass
 
 
+def _parse_version(text: str) -> tuple[int, ...]:
+    m = re.search(r"(\d+)\.(\d+)(?:\.(\d+))?", str(text or ""))
+    if not m:
+        return (0, 0, 0)
+    return tuple(int(x or 0) for x in m.groups())
+
+
+_RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+
+
+def _get_autostart() -> bool:
+    if platform.system() != "Windows":
+        return False
+    try:
+        import winreg  # type: ignore
+
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _RUN_KEY, 0, winreg.KEY_READ) as key:
+            val, _ = winreg.QueryValueEx(key, "RemoteIt")
+            return bool(val)
+    except Exception:
+        return False
+
+
+def _set_autostart(enabled: bool) -> bool:
+    if platform.system() != "Windows" or not getattr(sys, "frozen", False):
+        return False
+    try:
+        import winreg  # type: ignore
+
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _RUN_KEY, 0, winreg.KEY_SET_VALUE) as key:
+            if enabled:
+                winreg.SetValueEx(key, "RemoteIt", 0, winreg.REG_SZ, f'"{sys.executable}"')
+            else:
+                try:
+                    winreg.DeleteValue(key, "RemoteIt")
+                except FileNotFoundError:
+                    pass
+        return True
+    except Exception:
+        return False
+
+
 class RemoteItApp(ctk.CTk):
     def __init__(self) -> None:
         super().__init__()
         ctk.set_appearance_mode("dark")
 
         self.title("RemoteIt")
-        self.geometry("440x628")
-        self.minsize(420, 580)
+        self.geometry("440x688")
+        self.minsize(420, 620)
         self.configure(fg_color=BG)
         self.resizable(False, False)
 
@@ -180,6 +226,16 @@ class RemoteItApp(ctk.CTk):
         self._laser_after: str | None = None
         self._blackout_win: tk.Toplevel | None = None
         self._laser_color = "#FF3B5C"
+        self._draw_win: tk.Toplevel | None = None
+        self._draw_canvas: tk.Canvas | None = None
+        self._pomo_win: tk.Toplevel | None = None
+        self._pomo_lbl: tk.Label | None = None
+        self._pomo_after: str | None = None
+        self._pomo_ends_at: float = 0.0
+        self._pomo_label: str = "FOCUS"
+        self._tray_icon: object | None = None
+        self._tray_started = False
+        self._update_url = "https://github.com/gl1tch011/RemoteIt/releases/latest"
 
         self.port = int(os.getenv("REMOTEIT_PORT", "8765"))
         self.lan_url = f"http://{get_lan_ip()}:{self.port}"
@@ -193,6 +249,7 @@ class RemoteItApp(ctk.CTk):
         self._build_ui()
         agent_main.controller.set_overlay_handler(lambda ev: self.after(0, lambda e=ev: self._handle_overlay(e)))
         self._start_services()
+        self._start_update_check()
         self.protocol("WM_DELETE_WINDOW", self._on_close)
 
     def _build_brand_badge(self, parent: ctk.CTkFrame) -> None:
@@ -219,11 +276,27 @@ class RemoteItApp(ctk.CTk):
 
     def _build_ui(self) -> None:
         wrap = ctk.CTkFrame(self, fg_color="transparent")
-        wrap.pack(fill="both", expand=True, padx=22, pady=20)
+        wrap.pack(fill="both", expand=True, padx=22, pady=18)
+        self._wrap = wrap
+
+        self.update_banner = ctk.CTkButton(
+            wrap,
+            text="Update available → Download",
+            height=30,
+            corner_radius=9,
+            fg_color=MINT_BG,
+            hover_color=MINT_BORDER,
+            border_width=1,
+            border_color=MINT_BORDER,
+            text_color=MINT,
+            font=ctk.CTkFont(size=11, weight="bold"),
+            command=lambda: webbrowser.open(self._update_url),
+        )
 
         # Header
         header = ctk.CTkFrame(wrap, fg_color="transparent")
-        header.pack(fill="x", pady=(0, 16))
+        header.pack(fill="x", pady=(0, 14))
+        self._header = header
 
         left = ctk.CTkFrame(header, fg_color="transparent")
         left.pack(side="left")
@@ -378,6 +451,37 @@ class RemoteItApp(ctk.CTk):
             command=self._show_qr,
         ).grid(row=0, column=1, sticky="ew", padx=(5, 0))
 
+        share_row = ctk.CTkFrame(info_card, fg_color="transparent")
+        share_row.pack(fill="x", padx=14, pady=(0, 12))
+        self.share_btn = ctk.CTkButton(
+            share_row,
+            text="Share File → Phone",
+            height=32,
+            corner_radius=9,
+            fg_color=CARD_ALT,
+            hover_color=BORDER,
+            border_width=1,
+            border_color=BORDER,
+            text_color=TEXT,
+            font=ctk.CTkFont(size=11, weight="bold"),
+            command=self._pick_share_file,
+        )
+        self.share_btn.pack(side="left", fill="x", expand=True)
+        self.share_clear_btn = ctk.CTkButton(
+            share_row,
+            text="×",
+            width=32,
+            height=32,
+            corner_radius=9,
+            fg_color=ERR_BG,
+            hover_color=ERR_BORDER,
+            border_width=1,
+            border_color=ERR_BORDER,
+            text_color=ERR,
+            font=ctk.CTkFont(size=14, weight="bold"),
+            command=self._clear_share_file,
+        )
+
         # Live Activity Card
         act_card = ctk.CTkFrame(wrap, fg_color=CARD, corner_radius=16, border_width=1, border_color=BORDER)
         act_card.pack(fill="both", expand=True, pady=(0, 12))
@@ -414,12 +518,31 @@ class RemoteItApp(ctk.CTk):
         # Footer
         footer = ctk.CTkFrame(wrap, fg_color="transparent")
         footer.pack(fill="x")
-        ctk.CTkLabel(
-            footer,
-            text="Keep open while controlling your PC",
-            text_color=MUTED,
-            font=ctk.CTkFont(size=11),
-        ).pack(side="left")
+        if platform.system() == "Windows":
+            self._autostart_var = tk.BooleanVar(value=_get_autostart())
+            ctk.CTkCheckBox(
+                footer,
+                text="Start with Windows",
+                variable=self._autostart_var,
+                command=self._toggle_autostart,
+                checkbox_width=16,
+                checkbox_height=16,
+                corner_radius=4,
+                border_width=1,
+                border_color=BORDER_STRONG,
+                fg_color=MINT,
+                hover_color=MINT,
+                checkmark_color=PRIMARY_INK,
+                text_color=MUTED,
+                font=ctk.CTkFont(size=11),
+            ).pack(side="left")
+        else:
+            ctk.CTkLabel(
+                footer,
+                text="Keep open while controlling your PC",
+                text_color=MUTED,
+                font=ctk.CTkFont(size=11),
+            ).pack(side="left")
         ctk.CTkButton(
             footer,
             text="Quit",
@@ -432,7 +555,7 @@ class RemoteItApp(ctk.CTk):
             border_color=ERR_BORDER,
             text_color=ERR,
             font=ctk.CTkFont(size=12, weight="bold"),
-            command=self._on_close,
+            command=self._quit_app,
         ).pack(side="right")
 
     def _info_row(self, parent: ctk.CTkFrame, label: str, value: str, top: bool = False, bottom: bool = False) -> None:
@@ -543,6 +666,10 @@ class RemoteItApp(ctk.CTk):
             )
         elif kind == "blackout":
             self._set_blackout_overlay(bool(ev.get("active", False)))
+        elif kind == "draw":
+            self._handle_draw(ev)
+        elif kind == "pomodoro":
+            self._handle_pomodoro(ev)
 
     def _show_beam_toast(self, message: str, duration: float) -> None:
         if self._toast_after is not None:
@@ -694,6 +821,125 @@ class RemoteItApp(ctk.CTk):
         bw.focus_force()
         self._blackout_win = bw
 
+    def _handle_draw(self, ev: dict) -> None:
+        action = str(ev.get("action", "clear"))
+        if action == "clear":
+            if self._draw_win is not None and self._draw_win.winfo_exists():
+                self._draw_win.destroy()
+            self._draw_win = None
+            self._draw_canvas = None
+            return
+
+        key = "#010203"
+        if self._draw_win is None or not self._draw_win.winfo_exists():
+            dw = tk.Toplevel(self)
+            dw.overrideredirect(True)
+            dw.attributes("-topmost", True)
+            dw.configure(bg=key)
+            try:
+                dw.attributes("-transparentcolor", key)
+            except Exception:
+                pass
+            sw = dw.winfo_screenwidth()
+            sh = dw.winfo_screenheight()
+            dw.geometry(f"{sw}x{sh}+0+0")
+            cv = tk.Canvas(dw, width=sw, height=sh, bg=key, highlightthickness=0)
+            cv.pack(fill="both", expand=True)
+            self._draw_win = dw
+            self._draw_canvas = cv
+            dw.update_idletasks()
+            _make_clickthrough(dw, colorkey_rgb=(1, 2, 3))
+            dw.update()
+
+        cv = self._draw_canvas
+        dw = self._draw_win
+        if cv is None or dw is None:
+            return
+        sw = dw.winfo_screenwidth()
+        sh = dw.winfo_screenheight()
+        x0 = float(ev.get("x0", 0.0)) * sw
+        y0 = float(ev.get("y0", 0.0)) * sh
+        x1 = float(ev.get("x1", 0.0)) * sw
+        y1 = float(ev.get("y1", 0.0)) * sh
+        color = str(ev.get("color", MINT))
+        width = max(2, min(14, int(ev.get("width", 4))))
+        cv.create_line(x0, y0, x1, y1, fill=color, width=width, capstyle="round", joinstyle="round")
+
+    def _stop_pomodoro_ui(self) -> None:
+        if self._pomo_after is not None:
+            try:
+                self.after_cancel(self._pomo_after)
+            except Exception:
+                pass
+            self._pomo_after = None
+        if self._pomo_win is not None and self._pomo_win.winfo_exists():
+            self._pomo_win.destroy()
+        self._pomo_win = None
+        self._pomo_lbl = None
+
+    def _handle_pomodoro(self, ev: dict) -> None:
+        action = str(ev.get("action", "stop"))
+        if action == "stop":
+            self._stop_pomodoro_ui()
+            return
+        minutes = max(1, min(180, int(ev.get("minutes", 25))))
+        self._pomo_label = str(ev.get("label", "FOCUS"))[:16]
+        self._pomo_ends_at = time.time() + minutes * 60
+        self._stop_pomodoro_ui()
+
+        pw = tk.Toplevel(self)
+        pw.overrideredirect(True)
+        pw.attributes("-topmost", True)
+        pw.configure(bg=MINT_BORDER, cursor="hand2")
+
+        inner = tk.Frame(pw, bg="#0D1018", padx=14, pady=8)
+        inner.pack(padx=1, pady=1)
+
+        dot = tk.Label(inner, text="●", fg=MINT, bg="#0D1018", font=("Segoe UI", 9, "bold"))
+        dot.pack(side="left", padx=(0, 6))
+        lbl = tk.Label(
+            inner,
+            text=f"{self._pomo_label}  {minutes:02d}:00",
+            fg=TEXT,
+            bg="#0D1018",
+            font=("Consolas", 12, "bold"),
+        )
+        lbl.pack(side="left")
+
+        pw.update_idletasks()
+        sw = pw.winfo_screenwidth()
+        ww = pw.winfo_reqwidth()
+        wh = pw.winfo_reqheight()
+        pw.geometry(f"{ww}x{wh}+{max(16, sw - ww - 22)}+22")
+        _apply_toast_style(pw)
+        pw.update()
+        self._pomo_win = pw
+        self._pomo_lbl = lbl
+
+        def _dismiss(_ev: object = None) -> None:
+            agent_main.controller.pomodoro_control("stop")
+            self._stop_pomodoro_ui()
+
+        for widget in (pw, inner, dot, lbl):
+            widget.bind("<Button-1>", _dismiss)
+
+        self._tick_pomodoro()
+
+    def _tick_pomodoro(self) -> None:
+        if self._pomo_win is None or not self._pomo_win.winfo_exists() or self._pomo_lbl is None:
+            self._pomo_after = None
+            return
+        rem = int(round(self._pomo_ends_at - time.time()))
+        if rem <= 0:
+            self._pomo_lbl.configure(text=f"{self._pomo_label}  DONE!", fg=MINT)
+            self._pomo_after = self.after(5000, self._stop_pomodoro_ui)
+            return
+        h, r = divmod(rem, 3600)
+        m, s = divmod(r, 60)
+        clock = f"{h:02d}:{m:02d}:{s:02d}" if h > 0 else f"{m:02d}:{s:02d}"
+        self._pomo_lbl.configure(text=f"{self._pomo_label}  {clock}")
+        self._pomo_after = self.after(1000, self._tick_pomodoro)
+
     def _copy_code(self) -> None:
         self.clipboard_clear()
         self.clipboard_append(agent_main.active_pin)
@@ -759,8 +1005,127 @@ class RemoteItApp(ctk.CTk):
         threading.Thread(target=_run_lan, name="remoteit-lan", daemon=True).start()
         self._append_log(f"LAN agent ready on {self.lan_url}")
 
+    def _pick_share_file(self) -> None:
+        path = filedialog.askopenfilename(title="Share a file with your phone (max 5 MB)")
+        if not path:
+            return
+        try:
+            p = Path(path)
+            size = p.stat().st_size
+            if size > 5 * 1024 * 1024:
+                self._append_log("Share failed: file exceeds 5 MB limit")
+                return
+            meta = agent_main.controller.set_shared_file(p.name, p.read_bytes())
+            short = meta["filename"] if len(meta["filename"]) <= 24 else meta["filename"][:21] + "…"
+            kb = max(1, round(size / 1024))
+            self.share_btn.configure(
+                text=f"Sharing: {short} ({kb} KB)",
+                fg_color=MINT_BG,
+                hover_color=MINT_BORDER,
+                border_color=MINT_BORDER,
+                text_color=MINT,
+            )
+            self.share_clear_btn.pack(side="right", padx=(6, 0))
+            self._append_log(f"Sharing {meta['filename']} with phone")
+        except Exception as exc:
+            self._append_log(f"Share failed: {exc}")
+
+    def _clear_share_file(self) -> None:
+        agent_main.controller.clear_shared_file()
+        self.share_clear_btn.pack_forget()
+        self.share_btn.configure(
+            text="Share File → Phone",
+            fg_color=CARD_ALT,
+            hover_color=BORDER,
+            border_color=BORDER,
+            text_color=TEXT,
+        )
+        self._append_log("Stopped sharing file")
+
+    def _toggle_autostart(self) -> None:
+        if not getattr(sys, "frozen", False):
+            self._autostart_var.set(False)
+            self._append_log("Auto-start is available in the standalone RemoteIt.exe")
+            return
+        want = bool(self._autostart_var.get())
+        ok = _set_autostart(want)
+        if not ok:
+            self._autostart_var.set(not want)
+            self._append_log("Could not update Windows startup entry")
+        else:
+            self._append_log("Auto-start enabled" if want else "Auto-start disabled")
+
+    def _start_update_check(self) -> None:
+        def _worker() -> None:
+            time.sleep(3)
+            try:
+                req = urllib.request.Request(
+                    "https://api.github.com/repos/gl1tch011/RemoteIt/releases/latest",
+                    headers={"User-Agent": f"RemoteIt/{agent_main.APP_VERSION}", "Accept": "application/vnd.github+json"},
+                )
+                with urllib.request.urlopen(req, timeout=5) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+                remote_ver = _parse_version(data.get("name") or data.get("tag_name") or "")
+                local_ver = _parse_version(agent_main.APP_VERSION)
+                if remote_ver > local_ver:
+                    url = str(data.get("html_url") or self._update_url)
+                    ver_str = ".".join(str(x) for x in remote_ver)
+
+                    def _show() -> None:
+                        self._update_url = url
+                        self.update_banner.configure(text=f"RemoteIt v{ver_str} available → Download")
+                        self.update_banner.pack(fill="x", pady=(0, 10), before=self._header)
+
+                    self.after(0, _show)
+            except Exception:
+                pass
+
+        threading.Thread(target=_worker, name="remoteit-updater", daemon=True).start()
+
+    def _start_tray(self) -> bool:
+        if self._tray_started:
+            return True
+        try:
+            import pystray  # type: ignore
+            from PIL import Image
+
+            png = _asset_path("remoteit.png")
+            img = Image.open(png) if png.exists() else Image.new("RGB", (64, 64), (118, 220, 180))
+            menu = pystray.Menu(
+                pystray.MenuItem("Show RemoteIt", lambda: self.after(0, self._show_from_tray), default=True),
+                pystray.MenuItem("Copy Code", lambda: self.after(0, self._copy_code)),
+                pystray.MenuItem("Quit", lambda: self.after(0, self._quit_app)),
+            )
+            icon = pystray.Icon("RemoteIt", img, "RemoteIt", menu)
+            self._tray_icon = icon
+            self._tray_started = True
+            threading.Thread(target=icon.run, name="remoteit-tray", daemon=True).start()
+            return True
+        except Exception:
+            return False
+
+    def _show_from_tray(self) -> None:
+        self.deiconify()
+        self.lift()
+        self.focus_force()
+
     def _on_close(self) -> None:
-        self.destroy()
+        if self._start_tray():
+            self.withdraw()
+            self._append_log("Minimized to system tray")
+        else:
+            self._quit_app()
+
+    def _quit_app(self) -> None:
+        try:
+            if self._tray_icon is not None:
+                self._tray_icon.stop()  # type: ignore[attr-defined]
+        except Exception:
+            pass
+        try:
+            self.destroy()
+        except Exception:
+            pass
         os._exit(0)
 
 

@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 from relay_client import start_relay_thread
 from system_control import SystemController, get_lan_ip
 
-APP_VERSION = "0.6.0"
+APP_VERSION = "1.0.0"
 DEFAULT_RELAY_URL = "https://remoteit-732466503105.us-east1.run.app"
 active_pin = os.getenv("REMOTEIT_PIN") or f"{secrets.randbelow(1_000_000):06d}"
 
@@ -407,6 +407,117 @@ def laser(body: LaserRequest) -> dict[str, Any]:
 @app.post("/api/blackout", dependencies=[Depends(require_pin)])
 def blackout(body: BlackoutRequest) -> dict[str, Any]:
     return controller.set_blackout(body.active)
+
+
+class MixerRequest(BaseModel):
+    pid: int
+    volume: int | None = Field(default=None, ge=0, le=100)
+    muted: bool | None = None
+
+
+class AudioDeviceRequest(BaseModel):
+    id: str = Field(min_length=1, max_length=256)
+
+
+class MonitorRequest(BaseModel):
+    index: int = Field(ge=1, le=16)
+
+
+class DrawRequest(BaseModel):
+    action: Literal["stroke", "clear"]
+    x0: float = Field(default=0.0, ge=0.0, le=1.0)
+    y0: float = Field(default=0.0, ge=0.0, le=1.0)
+    x1: float = Field(default=0.0, ge=0.0, le=1.0)
+    y1: float = Field(default=0.0, ge=0.0, le=1.0)
+    color: str = Field(default="#76DCB4", max_length=16)
+    width: int = Field(default=4, ge=2, le=14)
+
+
+class PomodoroRequest(BaseModel):
+    action: Literal["start", "stop"]
+    minutes: int = Field(default=25, ge=1, le=180)
+    label: str = Field(default="FOCUS", max_length=24)
+
+
+class WolRequest(BaseModel):
+    mac: str = Field(min_length=12, max_length=24)
+
+
+@app.get("/api/mixer", dependencies=[Depends(require_pin)])
+def mixer_list() -> dict[str, Any]:
+    return {"apps": controller.get_mixer()}
+
+
+@app.post("/api/mixer", dependencies=[Depends(require_pin)])
+def mixer_set(body: MixerRequest) -> dict[str, Any]:
+    return controller.set_app_volume(body.pid, volume=body.volume, muted=body.muted)
+
+
+@app.get("/api/audio-devices", dependencies=[Depends(require_pin)])
+def audio_devices_list() -> dict[str, Any]:
+    return {"devices": controller.list_audio_devices()}
+
+
+@app.post("/api/audio-devices", dependencies=[Depends(require_pin)])
+def audio_devices_set(body: AudioDeviceRequest) -> dict[str, Any]:
+    try:
+        return controller.set_audio_device(body.id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/monitors", dependencies=[Depends(require_pin)])
+def monitors_list() -> dict[str, Any]:
+    return {"monitors": controller.list_monitors(), "active": controller._monitor_index}
+
+
+@app.post("/api/monitors", dependencies=[Depends(require_pin)])
+def monitors_set(body: MonitorRequest) -> dict[str, Any]:
+    return controller.set_monitor(body.index)
+
+
+@app.post("/api/draw", dependencies=[Depends(require_pin)])
+def draw(body: DrawRequest) -> dict[str, Any]:
+    try:
+        return controller.draw_control(
+            body.action, x0=body.x0, y0=body.y0, x1=body.x1, y1=body.y1, color=body.color, width=body.width
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/pomodoro", dependencies=[Depends(require_pin)])
+def pomodoro(body: PomodoroRequest) -> dict[str, Any]:
+    try:
+        return controller.pomodoro_control(body.action, minutes=body.minutes, label=body.label)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/shared-file", dependencies=[Depends(require_pin)])
+def shared_file_meta() -> dict[str, Any]:
+    return controller.get_shared_file_meta()
+
+
+@app.get("/api/shared-file/download", dependencies=[Depends(require_pin)])
+def shared_file_download() -> dict[str, Any]:
+    data = controller.get_shared_file_data()
+    if data is None:
+        raise HTTPException(status_code=404, detail="No file currently shared")
+    return data
+
+
+@app.delete("/api/shared-file", dependencies=[Depends(require_pin)])
+def shared_file_clear() -> dict[str, Any]:
+    return controller.clear_shared_file()
+
+
+@app.post("/api/wol", dependencies=[Depends(require_pin)])
+def wake_on_lan(body: WolRequest) -> dict[str, Any]:
+    try:
+        return controller.send_wol(body.mac)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 if getattr(sys, "frozen", False):

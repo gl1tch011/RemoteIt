@@ -17,6 +17,7 @@ import time
 import urllib.parse
 from typing import Any, Callable
 
+from e2ee import E2EESession
 from system_control import SystemController
 
 
@@ -144,6 +145,49 @@ def dispatch_command(
             )
         if m == "POST" and path == "/api/blackout":
             return 200, controller.set_blackout(bool(payload.get("active", False)))
+        if m == "GET" and path == "/api/mixer":
+            return 200, {"apps": controller.get_mixer()}
+        if m == "POST" and path == "/api/mixer":
+            return 200, controller.set_app_volume(
+                int(payload.get("pid", 0)),
+                volume=payload.get("volume"),
+                muted=payload.get("muted"),
+            )
+        if m == "GET" and path == "/api/audio-devices":
+            return 200, {"devices": controller.list_audio_devices()}
+        if m == "POST" and path == "/api/audio-devices":
+            return 200, controller.set_audio_device(str(payload.get("id", "")))
+        if m == "GET" and path == "/api/monitors":
+            return 200, {"monitors": controller.list_monitors(), "active": controller._monitor_index}
+        if m == "POST" and path == "/api/monitors":
+            return 200, controller.set_monitor(int(payload.get("index", 1)))
+        if m == "POST" and path == "/api/draw":
+            return 200, controller.draw_control(
+                str(payload.get("action", "clear")),
+                x0=float(payload.get("x0", 0.0)),
+                y0=float(payload.get("y0", 0.0)),
+                x1=float(payload.get("x1", 0.0)),
+                y1=float(payload.get("y1", 0.0)),
+                color=str(payload.get("color", "#76DCB4")),
+                width=int(payload.get("width", 4)),
+            )
+        if m == "POST" and path == "/api/pomodoro":
+            return 200, controller.pomodoro_control(
+                str(payload.get("action", "stop")),
+                minutes=int(payload.get("minutes", 25)),
+                label=str(payload.get("label", "FOCUS")),
+            )
+        if m == "GET" and path == "/api/shared-file":
+            return 200, controller.get_shared_file_meta()
+        if m == "GET" and path == "/api/shared-file/download":
+            sf = controller.get_shared_file_data()
+            if sf is None:
+                return 404, {"detail": "No file currently shared"}
+            return 200, sf
+        if m == "DELETE" and path == "/api/shared-file":
+            return 200, controller.clear_shared_file()
+        if m == "POST" and path == "/api/wol":
+            return 200, controller.send_wol(str(payload.get("mac", "")))
         return 404, {"detail": f"Unknown endpoint {m} {path}"}
     except KeyError as exc:
         return 404, {"detail": str(exc)}
@@ -201,11 +245,14 @@ async def _relay_loop(
                     )
                 )
 
+                e2ee_sessions: dict[str, E2EESession] = {}
+
                 async def _watch_regen() -> None:
                     while True:
                         await asyncio.sleep(0.25)
                         if regen_event is not None and regen_event.is_set():
                             regen_event.clear()
+                            e2ee_sessions.clear()
                             await ws.send(json.dumps({"type": "regenerate"}))
 
                 watcher = asyncio.create_task(_watch_regen()) if regen_event is not None else None
@@ -227,11 +274,49 @@ async def _relay_loop(
                             path = str(msg.get("path", "/api/status"))
                             body = msg.get("body")
                             start = time.perf_counter()
+                            e2ee_sess: E2EESession | None = None
+
+                            if method.upper() == "POST" and path == "/api/e2ee/hello" and isinstance(body, dict):
+                                sid = str(body.get("sid", ""))[:64]
+                                pub = str(body.get("public_key", ""))
+                                if not sid or not pub:
+                                    await ws.send(json.dumps({"type": "res", "reqId": req_id, "status": 400, "data": {"detail": "Missing sid or public_key"}}))
+                                    continue
+                                if len(e2ee_sessions) >= 16 and sid not in e2ee_sessions:
+                                    e2ee_sessions.pop(next(iter(e2ee_sessions)))
+                                sess = E2EESession()
+                                try:
+                                    reply = await asyncio.to_thread(sess.handshake, pub)
+                                except Exception:
+                                    reply = {"ok": False, "supported": False}
+                                if reply.get("ok"):
+                                    e2ee_sessions[sid] = sess
+                                await ws.send(json.dumps({"type": "res", "reqId": req_id, "status": 200, "data": reply}))
+                                continue
+
+                            if method.upper() == "POST" and path == "/api/e2ee/rpc" and isinstance(body, dict):
+                                sid = str(body.get("sid", ""))[:64]
+                                e2ee_sess = e2ee_sessions.get(sid)
+                                if e2ee_sess is None or not e2ee_sess.active:
+                                    await ws.send(json.dumps({"type": "res", "reqId": req_id, "status": 401, "data": {"detail": "E2EE session expired"}}))
+                                    continue
+                                try:
+                                    inner = e2ee_sess.decrypt_json(body)
+                                    method = str(inner.get("method", "GET"))
+                                    path = str(inner.get("path", "/api/status"))
+                                    body = inner.get("body")
+                                except Exception:
+                                    await ws.send(json.dumps({"type": "res", "reqId": req_id, "status": 400, "data": {"detail": "E2EE decryption failed"}}))
+                                    continue
 
                             if method.upper() == "POST" and path == "/api/pair/regenerate":
+                                e2ee_sessions.clear()
                                 await ws.send(json.dumps({"type": "regenerate"}))
+                                out_data: dict[str, Any] = {"rotating": True}
+                                if e2ee_sess is not None:
+                                    out_data = {"e2ee": True, **e2ee_sess.encrypt_json({"status": 200, "data": out_data})}
                                 await ws.send(
-                                    json.dumps({"type": "res", "reqId": req_id, "status": 200, "data": {"rotating": True}})
+                                    json.dumps({"type": "res", "reqId": req_id, "status": 200, "data": out_data})
                                 )
                                 continue
 
@@ -239,12 +324,19 @@ async def _relay_loop(
                                 dispatch_command, controller, method, path, body, get_logs, clear_logs
                             )
                             elapsed_ms = round((time.perf_counter() - start) * 1000, 1)
-                            is_noisy = path == "/api/laser" or (path == "/api/mouse" and isinstance(body, dict) and body.get("action") == "move")
-                            if on_log is not None and not is_noisy:
-                                on_log(method, path, status, elapsed_ms)
-                            await ws.send(
-                                json.dumps({"type": "res", "reqId": req_id, "status": status, "data": data})
+                            is_noisy = path in {"/api/laser", "/api/draw"} or (
+                                path == "/api/mouse" and isinstance(body, dict) and body.get("action") == "move"
                             )
+                            if on_log is not None and not is_noisy:
+                                tag = f"{method} [E2EE]" if e2ee_sess is not None else method
+                                on_log(tag, path, status, elapsed_ms)
+                            if e2ee_sess is not None:
+                                enc = {"e2ee": True, **e2ee_sess.encrypt_json({"status": status, "data": data})}
+                                await ws.send(json.dumps({"type": "res", "reqId": req_id, "status": 200, "data": enc}))
+                            else:
+                                await ws.send(
+                                    json.dumps({"type": "res", "reqId": req_id, "status": status, "data": data})
+                                )
                 finally:
                     if watcher is not None:
                         watcher.cancel()

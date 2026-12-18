@@ -185,6 +185,9 @@ class SystemController:
         self._muted = False
         self._timer_state = PowerTimerState()
         self._started_at = time.time()
+        self._monitor_index = 1
+        self._shared_file: dict[str, Any] | None = None
+        self._pomodoro: dict[str, Any] | None = None
         self.apps = {app.id: app for app in DEFAULT_APPS}
 
     def list_apps(self) -> list[dict[str, Any]]:
@@ -475,6 +478,9 @@ class SystemController:
             "blackout": bool(getattr(self, "_blackout", False)),
             "now_playing": self.get_now_playing(),
             "power_timer": timer_info,
+            "monitor_index": self._monitor_index,
+            "monitor_count": self._get_monitor_count(),
+            "shared_file": self.get_shared_file_meta(),
         }
 
     def capture_screen_jpeg(self, max_width: int = 1280, quality: int = 65) -> bytes | None:
@@ -486,7 +492,11 @@ class SystemController:
             from PIL import Image  # type: ignore
 
             with mss.mss() as sct:
-                monitor = sct.monitors[1]
+                mons = sct.monitors[1:]
+                if not mons:
+                    return None
+                idx = max(1, min(self._monitor_index, len(mons)))
+                monitor = mons[idx - 1]
                 shot = sct.grab(monitor)
                 img = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
                 if img.width > max_width:
@@ -524,10 +534,13 @@ class SystemController:
                     # MOUSEEVENTF_MOVE = 0x0001
                     u32.mouse_event(0x0001, int(dx), int(dy), 0, 0)
                 elif action == "click_abs" and x is not None and y is not None:
-                    sw = u32.GetSystemMetrics(0)
-                    sh = u32.GetSystemMetrics(1)
-                    px = max(0, min(sw - 1, int(float(x) * sw)))
-                    py = max(0, min(sh - 1, int(float(y) * sh)))
+                    left, top, sw, sh = self._get_monitor_rect(self._monitor_index)
+                    if sw <= 0 or sh <= 0:
+                        left, top = 0, 0
+                        sw = u32.GetSystemMetrics(0)
+                        sh = u32.GetSystemMetrics(1)
+                    px = left + max(0, min(sw - 1, int(float(x) * sw)))
+                    py = top + max(0, min(sh - 1, int(float(y) * sh)))
                     u32.SetCursorPos(px, py)
                     u32.mouse_event(0x0002, 0, 0, 0, 0)
                     u32.mouse_event(0x0004, 0, 0, 0, 0)
@@ -953,3 +966,341 @@ class SystemController:
         if not self.dry_run:
             self._emit_overlay({"kind": "blackout", "active": self._blackout})
         return {"ok": True, "blackout": self._blackout}
+
+    # --- Multi-Monitor Selection ---
+
+    def _get_monitor_count(self) -> int:
+        if self.dry_run:
+            return 2
+        if SYSTEM == "Windows":
+            try:
+                import ctypes
+
+                return max(1, int(ctypes.windll.user32.GetSystemMetrics(80)))  # SM_CMONITORS
+            except Exception:
+                return 1
+        try:
+            import mss  # type: ignore
+
+            with mss.mss() as sct:
+                return max(1, len(sct.monitors) - 1)
+        except Exception:
+            return 1
+
+    def _get_monitor_rect(self, index: int) -> tuple[int, int, int, int]:
+        try:
+            import mss  # type: ignore
+
+            with mss.mss() as sct:
+                mons = sct.monitors[1:]
+                if mons:
+                    m = mons[max(1, min(index, len(mons))) - 1]
+                    return int(m["left"]), int(m["top"]), int(m["width"]), int(m["height"])
+        except Exception:
+            pass
+        return 0, 0, 0, 0
+
+    def list_monitors(self) -> list[dict[str, Any]]:
+        if self.dry_run:
+            return [
+                {"index": 1, "name": "Monitor 1", "width": 1920, "height": 1080, "primary": True},
+                {"index": 2, "name": "Monitor 2", "width": 1920, "height": 1080, "primary": False},
+            ]
+        try:
+            import mss  # type: ignore
+
+            with mss.mss() as sct:
+                mons = sct.monitors[1:]
+                return [
+                    {
+                        "index": i + 1,
+                        "name": f"Monitor {i + 1}",
+                        "width": int(m["width"]),
+                        "height": int(m["height"]),
+                        "primary": i == 0,
+                    }
+                    for i, m in enumerate(mons)
+                ]
+        except Exception:
+            return [{"index": 1, "name": "Monitor 1", "width": 0, "height": 0, "primary": True}]
+
+    def set_monitor(self, index: int) -> dict[str, Any]:
+        mons = self.list_monitors()
+        count = max(1, len(mons))
+        idx = max(1, min(int(index), count))
+        self._monitor_index = idx
+        return {"ok": True, "index": idx, "count": count}
+
+    # --- Per-App Volume Mixer (Windows pycaw) ---
+
+    def get_mixer(self) -> list[dict[str, Any]]:
+        if self.dry_run:
+            return list(
+                getattr(
+                    self,
+                    "_dry_mixer",
+                    [
+                        {"pid": 101, "name": "Spotify", "volume": 80, "muted": False},
+                        {"pid": 102, "name": "Chrome", "volume": 65, "muted": False},
+                        {"pid": 103, "name": "Discord", "volume": 100, "muted": True},
+                    ],
+                )
+            )
+        if SYSTEM != "Windows":
+            return []
+        try:
+            import comtypes  # type: ignore
+            from pycaw.pycaw import AudioUtilities  # type: ignore
+
+            comtypes.CoInitialize()
+            try:
+                sessions = AudioUtilities.GetAllSessions()
+                seen: dict[int, dict[str, Any]] = {}
+                for s in sessions:
+                    if s.Process is None:
+                        continue
+                    pid = int(s.Process.pid)
+                    raw_name = s.Process.name() or ""
+                    if not raw_name or pid in seen:
+                        continue
+                    label = raw_name[:-4] if raw_name.lower().endswith(".exe") else raw_name
+                    label = label[:1].upper() + label[1:]
+                    vol_iface = s.SimpleAudioVolume
+                    vol = int(round(float(vol_iface.GetMasterVolume()) * 100))
+                    muted = bool(vol_iface.GetMute())
+                    seen[pid] = {"pid": pid, "name": label, "volume": max(0, min(100, vol)), "muted": muted}
+                return sorted(seen.values(), key=lambda x: x["name"].lower())[:16]
+            finally:
+                comtypes.CoUninitialize()
+        except Exception:
+            return []
+
+    def set_app_volume(self, pid: int, volume: int | None = None, muted: bool | None = None) -> dict[str, Any]:
+        target_pid = int(pid)
+        if self.dry_run:
+            items = self.get_mixer()
+            for item in items:
+                if item["pid"] == target_pid:
+                    if volume is not None:
+                        item["volume"] = max(0, min(100, int(volume)))
+                    if muted is not None:
+                        item["muted"] = bool(muted)
+                    self._dry_mixer = items
+                    return {"ok": True, **item}
+            return {"ok": False, "detail": "App session not found"}
+        if SYSTEM != "Windows":
+            return {"ok": False, "detail": "Per-app mixer is supported on Windows"}
+        try:
+            import comtypes  # type: ignore
+            from pycaw.pycaw import AudioUtilities  # type: ignore
+
+            comtypes.CoInitialize()
+            try:
+                found = False
+                out_vol = 0
+                out_muted = False
+                for s in AudioUtilities.GetAllSessions():
+                    if s.Process is not None and int(s.Process.pid) == target_pid:
+                        vol_iface = s.SimpleAudioVolume
+                        if volume is not None:
+                            v = max(0, min(100, int(volume)))
+                            vol_iface.SetMasterVolume(v / 100.0, None)
+                        if muted is not None:
+                            vol_iface.SetMute(1 if muted else 0, None)
+                        out_vol = int(round(float(vol_iface.GetMasterVolume()) * 100))
+                        out_muted = bool(vol_iface.GetMute())
+                        found = True
+                if not found:
+                    return {"ok": False, "detail": "App session not found"}
+                return {"ok": True, "pid": target_pid, "volume": out_vol, "muted": out_muted}
+            finally:
+                comtypes.CoUninitialize()
+        except Exception as exc:
+            return {"ok": False, "detail": str(exc)}
+
+    # --- Audio Output Switcher (Windows pycaw / IPolicyConfig) ---
+
+    def list_audio_devices(self) -> list[dict[str, Any]]:
+        if self.dry_run:
+            active_id = getattr(self, "_dry_audio_id", "dev-1")
+            return [
+                {"id": "dev-1", "name": "Speakers (Realtek)", "default": active_id == "dev-1"},
+                {"id": "dev-2", "name": "Headphones (USB)", "default": active_id == "dev-2"},
+            ]
+        if SYSTEM != "Windows":
+            return []
+        try:
+            import comtypes  # type: ignore
+            from pycaw.constants import DEVICE_STATE, EDataFlow  # type: ignore
+            from pycaw.pycaw import AudioUtilities  # type: ignore
+
+            comtypes.CoInitialize()
+            try:
+                default_id = ""
+                try:
+                    default_dev = AudioUtilities.GetSpeakers()
+                    if default_dev is not None:
+                        default_id = str(getattr(default_dev, "id", "") or "")
+                except Exception:
+                    pass
+                devices: list[dict[str, Any]] = []
+                for dev in AudioUtilities.GetAllDevices():
+                    if getattr(dev, "state", None) != DEVICE_STATE.ACTIVE:
+                        continue
+                    data_flow = getattr(dev, "data_flow", None)
+                    if data_flow is not None and data_flow != EDataFlow.eRender:
+                        continue
+                    dev_id = str(getattr(dev, "id", "") or "")
+                    name = str(getattr(dev, "FriendlyName", "") or "").strip()
+                    if dev_id and name:
+                        devices.append({"id": dev_id, "name": name, "default": dev_id == default_id})
+                return devices[:12]
+            finally:
+                comtypes.CoUninitialize()
+        except Exception:
+            return []
+
+    def set_audio_device(self, device_id: str) -> dict[str, Any]:
+        dev_id = str(device_id or "").strip()
+        if not dev_id:
+            raise ValueError("device_id is required")
+        if self.dry_run:
+            self._dry_audio_id = dev_id
+            return {"ok": True, "id": dev_id}
+        if SYSTEM != "Windows":
+            return {"ok": False, "detail": "Audio switching is supported on Windows"}
+        try:
+            import ctypes
+            from ctypes import HRESULT, c_uint, c_void_p, c_wchar_p
+            import comtypes  # type: ignore
+
+            comtypes.CoInitialize()
+            try:
+                CLSID_PolicyConfigClient = comtypes.GUID("{870af99c-171d-4f9e-af0d-e63df40c2bc9}")
+
+                class IPolicyConfig(comtypes.IUnknown):
+                    _iid_ = comtypes.GUID("{f8679f50-850a-41cf-9c72-430f290290c8}")
+                    _methods_ = [
+                        comtypes.COMMETHOD([], HRESULT, "GetMixFormat", (["in"], c_wchar_p, "pszDeviceName"), (["out"], c_void_p, "ppFormat")),
+                        comtypes.COMMETHOD([], HRESULT, "GetDeviceFormat", (["in"], c_wchar_p, "pszDeviceName"), (["in"], c_uint, "bDefault"), (["out"], c_void_p, "ppFormat")),
+                        comtypes.COMMETHOD([], HRESULT, "ResetDeviceFormat", (["in"], c_wchar_p, "pszDeviceName")),
+                        comtypes.COMMETHOD([], HRESULT, "SetDeviceFormat", (["in"], c_wchar_p, "pszDeviceName"), (["in"], c_void_p, "pEndpointFormat"), (["in"], c_void_p, "mixFormat")),
+                        comtypes.COMMETHOD([], HRESULT, "GetProcessingPeriod", (["in"], c_wchar_p, "pszDeviceName"), (["in"], c_uint, "bDefault"), (["out"], c_void_p, "pmftDefaultPeriod"), (["out"], c_void_p, "pmftMinimumPeriod")),
+                        comtypes.COMMETHOD([], HRESULT, "SetProcessingPeriod", (["in"], c_wchar_p, "pszDeviceName"), (["in"], c_void_p, "pmftPeriod")),
+                        comtypes.COMMETHOD([], HRESULT, "GetShareMode", (["in"], c_wchar_p, "pszDeviceName"), (["out"], c_void_p, "pMode")),
+                        comtypes.COMMETHOD([], HRESULT, "SetShareMode", (["in"], c_wchar_p, "pszDeviceName"), (["in"], c_void_p, "mode")),
+                        comtypes.COMMETHOD([], HRESULT, "GetPropertyValue", (["in"], c_wchar_p, "pszDeviceName"), (["in"], c_uint, "bFxStore"), (["in"], c_void_p, "key"), (["out"], c_void_p, "pv")),
+                        comtypes.COMMETHOD([], HRESULT, "SetPropertyValue", (["in"], c_wchar_p, "pszDeviceName"), (["in"], c_uint, "bFxStore"), (["in"], c_void_p, "key"), (["in"], c_void_p, "pv")),
+                        comtypes.COMMETHOD([], HRESULT, "SetDefaultEndpoint", (["in"], c_wchar_p, "pszDeviceName"), (["in"], c_uint, "role")),
+                    ]
+
+                pc = comtypes.CoCreateInstance(CLSID_PolicyConfigClient, interface=IPolicyConfig)
+                for role in (0, 1, 2):  # eConsole, eMultimedia, eCommunications
+                    pc.SetDefaultEndpoint(dev_id, role)
+                return {"ok": True, "id": dev_id}
+            finally:
+                comtypes.CoUninitialize()
+        except Exception as exc:
+            return {"ok": False, "detail": f"Could not switch output: {exc}"}
+
+    # --- Air Draw (Live On-Screen Annotation) ---
+
+    def draw_control(
+        self,
+        action: str,
+        x0: float = 0.0,
+        y0: float = 0.0,
+        x1: float = 0.0,
+        y1: float = 0.0,
+        color: str = "#76DCB4",
+        width: int = 4,
+    ) -> dict[str, Any]:
+        if action not in {"stroke", "clear"}:
+            raise ValueError(f"Unsupported draw action: {action}")
+        if not re.match(r"^#[0-9a-fA-F]{6}$", str(color or "")):
+            color = "#76DCB4"
+        w = max(2, min(14, int(width)))
+        if not self.dry_run:
+            self._emit_overlay(
+                {
+                    "kind": "draw",
+                    "action": action,
+                    "x0": max(0.0, min(1.0, float(x0))),
+                    "y0": max(0.0, min(1.0, float(y0))),
+                    "x1": max(0.0, min(1.0, float(x1))),
+                    "y1": max(0.0, min(1.0, float(y1))),
+                    "color": color,
+                    "width": w,
+                }
+            )
+        return {"ok": True, "action": action}
+
+    # --- On-Screen Pomodoro / Focus Timer ---
+
+    def pomodoro_control(self, action: str, minutes: int = 25, label: str = "FOCUS") -> dict[str, Any]:
+        if action not in {"start", "stop"}:
+            raise ValueError(f"Unsupported pomodoro action: {action}")
+        mins = max(1, min(180, int(minutes)))
+        clean_label = re.sub(r"[^A-Za-z0-9 _-]", "", str(label or "FOCUS")).strip().upper()[:16] or "FOCUS"
+        if action == "start":
+            self._pomodoro = {"active": True, "minutes": mins, "label": clean_label, "ends_at": time.time() + mins * 60}
+        else:
+            self._pomodoro = None
+        if not self.dry_run:
+            self._emit_overlay({"kind": "pomodoro", "action": action, "minutes": mins, "label": clean_label})
+        return {"ok": True, "action": action, "minutes": mins, "label": clean_label}
+
+    # --- Reverse Drop (PC -> Phone File Sharing) ---
+
+    def set_shared_file(self, filename: str, data_bytes: bytes) -> dict[str, Any]:
+        if len(data_bytes) > 5 * 1024 * 1024:
+            raise ValueError("File exceeds 5 MB limit")
+        base = Path(filename or "file.bin").name
+        safe = re.sub(r"[^A-Za-z0-9._ -]", "_", base).strip(" .") or "remoteit_file.bin"
+        file_id = os.urandom(6).hex()
+        with self._lock:
+            self._shared_file = {
+                "id": file_id,
+                "filename": safe,
+                "size": len(data_bytes),
+                "data": data_bytes,
+            }
+        return {"available": True, "id": file_id, "filename": safe, "size": len(data_bytes)}
+
+    def get_shared_file_meta(self) -> dict[str, Any]:
+        with self._lock:
+            sf = self._shared_file
+            if not sf:
+                return {"available": False, "id": None, "filename": None, "size": 0}
+            return {"available": True, "id": sf["id"], "filename": sf["filename"], "size": sf["size"]}
+
+    def get_shared_file_data(self) -> dict[str, Any] | None:
+        with self._lock:
+            sf = self._shared_file
+            if not sf:
+                return None
+            return {
+                "id": sf["id"],
+                "filename": sf["filename"],
+                "size": sf["size"],
+                "data_base64": base64.b64encode(sf["data"]).decode("ascii"),
+            }
+
+    def clear_shared_file(self) -> dict[str, Any]:
+        with self._lock:
+            self._shared_file = None
+        return {"ok": True, "available": False}
+
+    # --- Wake-on-LAN ---
+
+    def send_wol(self, mac: str) -> dict[str, Any]:
+        cleaned = re.sub(r"[^0-9a-fA-F]", "", str(mac or ""))
+        if len(cleaned) != 12:
+            raise ValueError("Invalid MAC address (expected 12 hex digits, e.g. AA:BB:CC:DD:EE:FF)")
+        formatted = ":".join(cleaned[i : i + 2] for i in range(0, 12, 2)).upper()
+        packet = b"\xff" * 6 + bytes.fromhex(cleaned) * 16
+        if not self.dry_run:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+                sock.sendto(packet, ("255.255.255.255", 9))
+        return {"ok": True, "mac": formatted, "bytes": len(packet)}

@@ -49,6 +49,14 @@
     timer: { active: false, action: null, total: 0, remaining: 0 },
     autoScreen: false,
     activeTab: 'remote',
+    e2ee: false,
+    mixerOpen: false,
+    drawColor: '#76DCB4',
+    monitorIndex: 1,
+    monitorCount: 1,
+    sharedFile: null,
+    lastSharedId: null,
+    shakeEnabled: localStorage.getItem('remoteit_shake') === '1',
   };
 
   const $ = (id) => document.getElementById(id);
@@ -111,7 +119,58 @@
     return u.endsWith('/ws/client') ? u : u + '/ws/client';
   }
 
+  // E2EE (ephemeral ECDH P-256 + AES-256-GCM via WebCrypto on HTTPS)
+  let e2eeKey = null;
+  let e2eeSid = '';
+  const encUtf8 = new TextEncoder();
+  const decUtf8 = new TextDecoder();
+
+  function b64FromBytes(bytes) {
+    let bin = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return btoa(bin);
+  }
+  function bytesFromB64(b64) {
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  function e2eeReset() { e2eeKey = null; e2eeSid = ''; st.e2ee = false; }
+
+  function rawSendWan(method, path, body) {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return Promise.reject(new Error('Not connected'));
+    const reqId = String(Date.now() + Math.random());
+    return new Promise((resolve, reject) => {
+      const t = setTimeout(() => { pending.delete(reqId); reject(new Error('PC timed out')); }, 15000);
+      pending.set(reqId, { resolve: (m) => { clearTimeout(t); resolve(m); }, reject: (e) => { clearTimeout(t); reject(e); } });
+      ws.send(JSON.stringify({ type: 'cmd', reqId, method, path, body }));
+    });
+  }
+
+  async function e2eeHandshake() {
+    e2eeReset();
+    if (!window.crypto?.subtle) return false;
+    const kp = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+    const pubRaw = new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey));
+    const sid = crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const res = await rawSendWan('POST', '/api/e2ee/hello', { sid, public_key: b64FromBytes(pubRaw) });
+    if (res.status >= 400 || !res.data?.ok || !res.data?.public_key) return false;
+    const peerRaw = bytesFromB64(res.data.public_key);
+    const peerKey = await crypto.subtle.importKey('raw', peerRaw, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+    const shared = await crypto.subtle.deriveBits({ name: 'ECDH', public: peerKey }, kp.privateKey, 256);
+    const aesRaw = await crypto.subtle.digest('SHA-256', shared);
+    e2eeKey = await crypto.subtle.importKey('raw', aesRaw, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+    e2eeSid = sid;
+    st.e2ee = true;
+    return true;
+  }
+
   function closeWs() {
+    e2eeReset();
     if (ws) { try { ws.close(); } catch {} ws = null; }
     pending.forEach((p) => p.reject(new Error('Disconnected')));
     pending.clear();
@@ -128,7 +187,7 @@
       sock.onopen = () => { clearTimeout(t); resolve(sock); };
       sock.onerror = () => { clearTimeout(t); reject(new Error('Cannot reach WAN relay')); };
       sock.onclose = () => {
-        if (ws === sock) ws = null;
+        if (ws === sock) { ws = null; e2eeReset(); }
         if (st.mode === 'wan' && st.paired) { st.paired = false; codeSlots.clear(); toast('PC disconnected'); render(); }
       };
       sock.onmessage = (ev) => {
@@ -138,6 +197,7 @@
         else if (m.type === 'res' && m.reqId && pending.has(m.reqId)) {
           const p = pending.get(m.reqId); pending.delete(m.reqId); p.resolve(m);
         } else if (m.type === 'agent_offline') {
+          e2eeReset();
           st.paired = false; codeSlots.clear(); toast('PC went offline'); render();
         }
       };
@@ -146,13 +206,28 @@
 
   async function sendCmd(method, path, body) {
     if (st.mode === 'wan') {
-      if (!ws || ws.readyState !== WebSocket.OPEN) throw new Error('Not connected');
-      const reqId = String(Date.now() + Math.random());
-      const res = await new Promise((resolve, reject) => {
-        const t = setTimeout(() => { pending.delete(reqId); reject(new Error('PC timed out')); }, 15000);
-        pending.set(reqId, { resolve: (m) => { clearTimeout(t); resolve(m); }, reject: (e) => { clearTimeout(t); reject(e); } });
-        ws.send(JSON.stringify({ type: 'cmd', reqId, method, path, body }));
-      });
+      if (e2eeKey && e2eeSid) {
+        const iv = crypto.getRandomValues(new Uint8Array(12));
+        const pt = encUtf8.encode(JSON.stringify({ method, path, body }));
+        const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, e2eeKey, pt));
+        const res = await rawSendWan('POST', '/api/e2ee/rpc', { sid: e2eeSid, iv: b64FromBytes(iv), ct: b64FromBytes(ct) });
+        if (res.status >= 400) {
+          if (res.status === 401) e2eeReset();
+          throw new Error(res.data?.detail || `HTTP ${res.status}`);
+        }
+        if (res.data?.e2ee && res.data.iv && res.data.ct) {
+          const plainBuf = await crypto.subtle.decrypt(
+            { name: 'AES-GCM', iv: bytesFromB64(res.data.iv) },
+            e2eeKey,
+            bytesFromB64(res.data.ct)
+          );
+          const inner = JSON.parse(decUtf8.decode(plainBuf));
+          if (inner.status >= 400) throw new Error(inner.data?.detail || `HTTP ${inner.status}`);
+          return inner.data;
+        }
+        return res.data;
+      }
+      const res = await rawSendWan(method, path, body);
       if (res.status >= 400) throw new Error(res.data?.detail || `HTTP ${res.status}`);
       return res.data;
     }
@@ -166,6 +241,27 @@
     return d;
   }
 
+  function applyStatus(s) {
+    st.volume = s.volume ?? st.volume;
+    st.muted = Boolean(s.muted);
+    st.cpu = Math.round(s.cpu_percent ?? st.cpu);
+    st.ram = Math.round(s.memory_percent ?? st.ram);
+    st.battery = s.battery_percent ?? null;
+    if (s.now_playing) st.nowPlaying = s.now_playing;
+    st.blackout = Boolean(s.blackout);
+    if (s.monitor_index) st.monitorIndex = Number(s.monitor_index);
+    if (s.monitor_count) st.monitorCount = Number(s.monitor_count);
+    if (s.shared_file) {
+      st.sharedFile = s.shared_file;
+      if (s.shared_file.available && s.shared_file.id && s.shared_file.id !== st.lastSharedId) {
+        st.lastSharedId = s.shared_file.id;
+        toast(`PC shared: ${s.shared_file.filename}`);
+      } else if (!s.shared_file.available) {
+        st.lastSharedId = null;
+      }
+    }
+  }
+
   async function pair(raw) {
     const code = String(raw || '').replace(/\D/g, '');
     if (code.length !== 6) return;
@@ -177,7 +273,7 @@
         setErr('Incorrect code · Try 482 910');
         return;
       }
-      st.pin = code; st.hostname = 'DEMO-PC';
+      st.pin = code; st.hostname = 'DEMO-PC'; st.monitorCount = 2; st.monitorIndex = 1;
       codeSlots.setStatus('success');
       vibe([12, 40, 12]);
       setTimeout(() => { st.paired = true; toast('Paired (Demo)'); render(); }, 650);
@@ -196,24 +292,17 @@
           sock.send(JSON.stringify({ type: 'pair', code }));
         });
         st.hostname = info.hostname || 'PC';
+        await e2eeHandshake().catch(() => {});
       } else {
         const info = await sendCmd('POST', '/api/pair', { code });
         st.hostname = info.hostname || 'PC';
       }
       codeSlots.setStatus('success');
       vibe([12, 40, 12]);
-      sendCmd('GET', '/api/status').then((s) => {
-        st.volume = s.volume ?? st.volume;
-        st.muted = Boolean(s.muted);
-        st.cpu = s.cpu_percent ?? st.cpu;
-        st.ram = s.memory_percent ?? st.ram;
-        st.battery = s.battery_percent ?? null;
-        if (s.now_playing) st.nowPlaying = s.now_playing;
-        st.blackout = Boolean(s.blackout);
-        render();
-      }).catch(() => {});
+      sendCmd('GET', '/api/status').then((s) => { applyStatus(s); render(); }).catch(() => {});
       setTimeout(() => { st.paired = true; toast(`Paired with ${st.hostname}`); render(); }, 650);
     } catch (err) {
+      e2eeReset();
       st.paired = false;
       codeSlots.setStatus('error');
       setErr(err.message || 'No online PC found with that code');
@@ -225,6 +314,7 @@
     if (st.mode === 'wan' && ws && ws.readyState === WebSocket.OPEN) {
       try { ws.send(JSON.stringify({ type: 'unpair' })); } catch {}
     }
+    e2eeReset();
     st.paired = false;
     st.autoScreen = false;
     codeSlots.clear();
@@ -394,6 +484,21 @@
     $('mPresClock').textContent = fmt(st.presSec);
     $('mPresToggle').textContent = st.presRunning ? 'Pause' : 'Start';
 
+    $('mE2eeBadge').hidden = !(st.paired && st.mode === 'wan' && st.e2ee);
+    const monBtn = $('mMonBtn');
+    monBtn.hidden = st.monitorCount <= 1;
+    monBtn.textContent = `Mon ${st.monitorIndex}`;
+
+    const rdCard = $('mRevDropCard');
+    if (st.sharedFile && st.sharedFile.available && st.sharedFile.filename) {
+      $('mRevDropName').textContent = st.sharedFile.filename;
+      $('mRevDropSize').textContent = `${Math.max(1, Math.round((st.sharedFile.size || 0) / 1024))} KB`;
+      rdCard.hidden = false;
+    } else {
+      rdCard.hidden = true;
+    }
+    $('mShakeChk').checked = st.shakeEnabled;
+
     $('mLanUrlWrap').hidden = st.mode !== 'lan';
     document.querySelectorAll('[data-mmode]').forEach((b) => b.classList.toggle('active', b.dataset.mmode === st.mode));
   }
@@ -462,12 +567,56 @@
       const dot = $('mLaserDot');
       dot.style.background = st.laserColor;
       dot.style.boxShadow = `0 0 18px ${st.laserColor}, 0 0 4px #fff inset`;
+    } else if (t.dataset.dcol) {
+      st.drawColor = t.dataset.dcol;
+      document.querySelectorAll('[data-dcol]').forEach((b) => b.classList.toggle('active', b === t));
     } else if (t.dataset.pmode) {
       vibe(6);
       st.padMode = t.dataset.pmode;
       document.querySelectorAll('[data-pmode]').forEach((b) => b.classList.toggle('active', b === t));
-      ['mouse', 'laser', 'present'].forEach((m) => { $(`pm-${m}`).style.display = m === st.padMode ? 'flex' : 'none'; });
+      ['mouse', 'laser', 'draw', 'present'].forEach((m) => { $(`pm-${m}`).style.display = m === st.padMode ? 'flex' : 'none'; });
+      if (st.padMode === 'draw') resizeDrawCanvas();
       if (st.padMode !== 'laser' && st.mode !== 'simulated') sendCmd('POST', '/api/laser', { active: false }).catch(() => {});
+    } else if (t.dataset.pomo) {
+      if (t.dataset.pomo === 'stop') {
+        run('Focus timer stopped', 'POST', '/api/pomodoro', { action: 'stop' });
+      } else {
+        const [mins, label] = t.dataset.pomo.split(':');
+        run(`${mins}m ${label}`, 'POST', '/api/pomodoro', { action: 'start', minutes: Number(mins), label });
+      }
+    } else if (t.dataset.macroDel !== undefined) {
+      e.stopPropagation();
+      const idx = Number(t.dataset.macroDel);
+      macros.splice(idx, 1);
+      saveMacros();
+      renderMacros();
+    } else if (t.dataset.macro !== undefined) {
+      const m = macros[Number(t.dataset.macro)];
+      if (m) {
+        if (/^https?:\/\//i.test(m.value)) run(`Opened ${m.label}`, 'POST', '/api/open-url', { url: m.value });
+        else run(`Macro: ${m.label}`, 'POST', '/api/keyboard', { key: m.value });
+      }
+    } else if (t.dataset.mmute) {
+      const pid = Number(t.dataset.mmute);
+      const next = t.dataset.muted !== '1';
+      vibe(6);
+      t.dataset.muted = next ? '1' : '0';
+      t.textContent = next ? 'Unmute' : 'Mute';
+      t.classList.toggle('is-close', next);
+      if (st.mode !== 'simulated') sendCmd('POST', '/api/mixer', { pid, muted: next }).catch((err) => toast(err.message));
+    } else if (t.dataset.adev) {
+      const id = t.dataset.adev;
+      const name = t.dataset.aname || 'Audio output';
+      vibe(8);
+      if (st.mode === 'simulated') {
+        document.querySelectorAll('[data-adev]').forEach((b) => b.classList.toggle('active', b === t));
+        toast(`Switched to ${name}`);
+      } else {
+        sendCmd('POST', '/api/audio-devices', { id }).then((r) => {
+          if (r && r.ok === false) toast(r.detail || 'Switch unsupported');
+          else { toast(`Output: ${name}`); loadAudioDevices(); }
+        }).catch((err) => toast(err.message));
+      }
     }
     else if (t.dataset.mclick) { vibe(8); fireMouse({ action: 'click', button: t.dataset.mclick }); }
     else if (t.dataset.mdbl) { vibe([8, 25, 8]); fireMouse({ action: 'double_click', button: 'left' }); }
@@ -489,6 +638,8 @@
       st.activeTab = t.dataset.mtab;
       document.querySelectorAll('.panel').forEach((p) => { p.hidden = p.id !== `mp-${t.dataset.mtab}`; });
       document.querySelectorAll('.dock-btn').forEach((b) => b.classList.toggle('active', b === t));
+      if (st.activeTab === 'screen' && st.paired) loadMonitors();
+      if (st.activeTab === 'pad' && st.padMode === 'draw') resizeDrawCanvas();
     } else if (t.dataset.mmode) {
       closeWs();
       st.mode = t.dataset.mmode;
@@ -840,13 +991,7 @@
     }
     if (st.paired && st.mode !== 'simulated' && tick % 5 === 0) {
       sendCmd('GET', '/api/status').then((s) => {
-        st.volume = s.volume ?? st.volume;
-        st.muted = Boolean(s.muted);
-        st.cpu = Math.round(s.cpu_percent ?? st.cpu);
-        st.ram = Math.round(s.memory_percent ?? st.ram);
-        st.battery = s.battery_percent ?? null;
-        if (s.now_playing) st.nowPlaying = s.now_playing;
-        st.blackout = Boolean(s.blackout);
+        applyStatus(s);
         if (st.cpuAlert) {
           if (st.cpu < 10) {
             st.cpuLowStreak += 1;
@@ -868,7 +1013,329 @@
     }
   }, 1000);
 
+  // --- Per-App Volume Mixer ---
+  async function loadMixer() {
+    const list = $('mMixerList');
+    if (st.mode === 'simulated') {
+      renderMixer([
+        { pid: 101, name: 'Spotify', volume: 80, muted: false },
+        { pid: 102, name: 'Chrome', volume: 65, muted: false },
+        { pid: 103, name: 'Discord', volume: 100, muted: true },
+      ]);
+      return;
+    }
+    list.innerHTML = '<span class="muted" style="font-size:12.5px">Loading…</span>';
+    try {
+      const d = await sendCmd('GET', '/api/mixer');
+      renderMixer(d.apps || []);
+    } catch (e) {
+      list.innerHTML = `<span class="muted" style="font-size:12.5px">${esc(e.message)}</span>`;
+    }
+  }
+  function renderMixer(apps) {
+    const list = $('mMixerList');
+    if (!apps.length) {
+      list.innerHTML = '<span class="muted" style="font-size:12.5px">No active audio apps found.</span>';
+      return;
+    }
+    list.innerHTML = apps.map((a) =>
+      `<div class="mixer-row">
+        <div class="mixer-head">
+          <span class="truncate">${esc(a.name)}</span>
+          <div style="display:flex;align-items:center;gap:8px;flex-shrink:0">
+            <span class="mono tabular muted" data-mval="${a.pid}">${a.volume}%</span>
+            <button type="button" class="win-btn${a.muted ? ' is-close' : ''}" data-mmute="${a.pid}" data-muted="${a.muted ? '1' : '0'}">${a.muted ? 'Unmute' : 'Mute'}</button>
+          </div>
+        </div>
+        <input type="range" class="mixer-slider" min="0" max="100" value="${a.volume}" data-mpid="${a.pid}" aria-label="${esc(a.name)} volume" />
+      </div>`
+    ).join('');
+  }
+  $('mMixerToggle').addEventListener('click', () => {
+    st.mixerOpen = !st.mixerOpen;
+    $('mMixerList').hidden = !st.mixerOpen;
+    $('mMixerRefresh').hidden = !st.mixerOpen;
+    $('mMixerToggle').textContent = st.mixerOpen ? 'Hide' : 'Open';
+    if (st.mixerOpen) loadMixer();
+  });
+  $('mMixerRefresh').addEventListener('click', loadMixer);
+  $('mMixerList').addEventListener('input', (e) => {
+    const el = e.target;
+    if (!el.dataset?.mpid) return;
+    const lbl = document.querySelector(`[data-mval="${el.dataset.mpid}"]`);
+    if (lbl) lbl.textContent = `${el.value}%`;
+  });
+  $('mMixerList').addEventListener('change', (e) => {
+    const el = e.target;
+    if (!el.dataset?.mpid || st.mode === 'simulated') return;
+    sendCmd('POST', '/api/mixer', { pid: Number(el.dataset.mpid), volume: Number(el.value) }).catch((err) => toast(err.message));
+  });
+
+  // --- Air Draw (Live On-Screen Annotation) ---
+  const drawCanvas = $('mDrawCanvas');
+  const drawCtx = drawCanvas.getContext('2d');
+  function resizeDrawCanvas() {
+    const r = drawCanvas.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.round(r.width * dpr);
+    const h = Math.round(r.height * dpr);
+    if (drawCanvas.width !== w || drawCanvas.height !== h) {
+      drawCanvas.width = w;
+      drawCanvas.height = h;
+      drawCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+  }
+  (() => {
+    let drawing = false, prev = null, lastSent = null, lastSendAt = 0;
+    function getPt(ev) {
+      const t = ev.touches ? ev.touches[0] : ev;
+      const r = drawCanvas.getBoundingClientRect();
+      return {
+        nx: Math.max(0, Math.min(1, (t.clientX - r.left) / r.width)),
+        ny: Math.max(0, Math.min(1, (t.clientY - r.top) / r.height)),
+        px: t.clientX - r.left,
+        py: t.clientY - r.top,
+      };
+    }
+    function start(ev) {
+      ev.preventDefault();
+      resizeDrawCanvas();
+      drawing = true;
+      prev = getPt(ev);
+      lastSent = prev;
+    }
+    function move(ev) {
+      if (!drawing) return;
+      ev.preventDefault();
+      const pt = getPt(ev);
+      drawCtx.strokeStyle = st.drawColor;
+      drawCtx.lineWidth = 3.5;
+      drawCtx.lineCap = 'round';
+      drawCtx.lineJoin = 'round';
+      drawCtx.beginPath();
+      drawCtx.moveTo(prev.px, prev.py);
+      drawCtx.lineTo(pt.px, pt.py);
+      drawCtx.stroke();
+      prev = pt;
+      const now = performance.now();
+      if (now - lastSendAt >= 28 && lastSent) {
+        lastSendAt = now;
+        if (st.mode !== 'simulated') {
+          sendCmd('POST', '/api/draw', {
+            action: 'stroke', x0: lastSent.nx, y0: lastSent.ny, x1: pt.nx, y1: pt.ny, color: st.drawColor, width: 4,
+          }).catch(() => {});
+        }
+        lastSent = pt;
+      }
+    }
+    function end() {
+      if (!drawing) return;
+      if (lastSent && prev && (lastSent.nx !== prev.nx || lastSent.ny !== prev.ny) && st.mode !== 'simulated') {
+        sendCmd('POST', '/api/draw', {
+          action: 'stroke', x0: lastSent.nx, y0: lastSent.ny, x1: prev.nx, y1: prev.ny, color: st.drawColor, width: 4,
+        }).catch(() => {});
+      }
+      drawing = false; prev = null; lastSent = null;
+    }
+    drawCanvas.addEventListener('touchstart', start, { passive: false });
+    drawCanvas.addEventListener('touchmove', move, { passive: false });
+    drawCanvas.addEventListener('touchend', end);
+    drawCanvas.addEventListener('touchcancel', end);
+    drawCanvas.addEventListener('mousedown', start);
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', end);
+  })();
+  $('mDrawClearBtn').addEventListener('click', () => {
+    vibe(8);
+    drawCtx.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
+    run('Cleared screen drawing', 'POST', '/api/draw', { action: 'clear' });
+  });
+
+  // --- Mini Stream Deck (Custom Macros) ---
+  const DEFAULT_MACROS = [
+    { label: 'Task Manager', value: 'ctrl+shift+esc' },
+    { label: 'Screenshot', value: 'win+shift+s' },
+    { label: 'Discord Mute', value: 'ctrl+shift+m' },
+    { label: 'Reload', value: 'f5' },
+  ];
+  let macros = [];
+  try {
+    const raw = localStorage.getItem('remoteit_macros');
+    macros = raw ? JSON.parse(raw) : DEFAULT_MACROS.slice();
+    if (!Array.isArray(macros)) macros = DEFAULT_MACROS.slice();
+  } catch { macros = DEFAULT_MACROS.slice(); }
+  function saveMacros() { try { localStorage.setItem('remoteit_macros', JSON.stringify(macros)); } catch {} }
+  function renderMacros() {
+    $('mMacroGrid').innerHTML = macros.map((m, i) =>
+      `<div class="macro-tile" role="button" tabindex="0" data-macro="${i}">
+        <strong>${esc(m.label)}</strong>
+        <small>${esc(m.value)}</small>
+        <button type="button" class="macro-del" data-macro-del="${i}" aria-label="Remove macro">×</button>
+      </div>`
+    ).join('') || '<span class="muted" style="font-size:12.5px;grid-column:1/-1">No macros yet. Tap + Add.</span>';
+  }
+  $('mMacroGrid').addEventListener('click', (e) => {
+    if (e.target.closest('[data-macro-del]')) return;
+    const tile = e.target.closest('[data-macro]');
+    if (!tile) return;
+    const m = macros[Number(tile.dataset.macro)];
+    if (!m) return;
+    if (/^https?:\/\//i.test(m.value)) run(`Opened ${m.label}`, 'POST', '/api/open-url', { url: m.value });
+    else run(`Macro: ${m.label}`, 'POST', '/api/keyboard', { key: m.value });
+  });
+  $('mMacroAddToggle').addEventListener('click', () => {
+    const f = $('mMacroForm');
+    f.hidden = !f.hidden;
+    $('mMacroAddToggle').textContent = f.hidden ? '+ Add' : 'Close';
+  });
+  $('mMacroForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const label = $('mMacroLabel').value.trim();
+    const value = $('mMacroValue').value.trim();
+    if (!label || !value) return;
+    macros.push({ label, value });
+    saveMacros();
+    renderMacros();
+    $('mMacroLabel').value = '';
+    $('mMacroValue').value = '';
+    $('mMacroForm').hidden = true;
+    $('mMacroAddToggle').textContent = '+ Add';
+    toast(`Saved macro "${label}"`);
+  });
+
+  // --- Multi-Monitor Selection ---
+  async function loadMonitors() {
+    if (st.mode === 'simulated') { st.monitorCount = 2; render(); return; }
+    try {
+      const d = await sendCmd('GET', '/api/monitors');
+      st.monitorCount = (d.monitors || []).length || 1;
+      st.monitorIndex = d.active || 1;
+      render();
+    } catch {}
+  }
+  $('mMonBtn').addEventListener('click', async () => {
+    vibe(8);
+    const next = (st.monitorIndex % Math.max(1, st.monitorCount)) + 1;
+    st.monitorIndex = next;
+    render();
+    if (st.mode === 'simulated') return toast(`Monitor ${next} (Demo)`);
+    try {
+      await sendCmd('POST', '/api/monitors', { index: next });
+      toast(`Switched to Monitor ${next}`);
+      captureScreen(true);
+    } catch (e) { toast(e.message); }
+  });
+
+  // --- Reverse Drop (PC -> Phone Download) ---
+  $('mRevDropBtn').addEventListener('click', async () => {
+    vibe(10);
+    toast('Downloading…');
+    try {
+      const d = await sendCmd('GET', '/api/shared-file/download');
+      const bytes = bytesFromB64(d.data_base64);
+      const blob = new Blob([bytes], { type: 'application/octet-stream' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = d.filename || 'remoteit_file';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      toast(`Saved ${d.filename}`);
+    } catch (e) { toast(e.message); }
+  });
+  $('mRevDropClear').addEventListener('click', async () => {
+    st.sharedFile = null;
+    st.lastSharedId = null;
+    render();
+    if (st.mode !== 'simulated') sendCmd('DELETE', '/api/shared-file').catch(() => {});
+  });
+
+  // --- Audio Output Switcher ---
+  async function loadAudioDevices() {
+    const list = $('mAudioList');
+    if (st.mode === 'simulated') {
+      renderAudioDevices([
+        { id: 'dev-1', name: 'Speakers (Realtek)', default: true },
+        { id: 'dev-2', name: 'Headphones (USB)', default: false },
+      ]);
+      return;
+    }
+    list.innerHTML = '<span class="muted" style="font-size:12.5px">Loading…</span>';
+    try {
+      const d = await sendCmd('GET', '/api/audio-devices');
+      renderAudioDevices(d.devices || []);
+    } catch (e) {
+      list.innerHTML = `<span class="muted" style="font-size:12.5px">${esc(e.message)}</span>`;
+    }
+  }
+  function renderAudioDevices(devs) {
+    const list = $('mAudioList');
+    if (!devs.length) {
+      list.innerHTML = '<span class="muted" style="font-size:12.5px">No audio outputs found.</span>';
+      return;
+    }
+    list.innerHTML = devs.map((d) =>
+      `<button type="button" class="dev-btn${d.default ? ' active' : ''}" data-adev="${esc(d.id)}" data-aname="${esc(d.name)}">
+        <span class="truncate">${esc(d.name)}</span>
+        <span style="font-size:11px;flex-shrink:0">${d.default ? 'Active' : ''}</span>
+      </button>`
+    ).join('');
+  }
+  $('mAudioRefresh').addEventListener('click', loadAudioDevices);
+
+  // --- Shake to Boss Key ---
+  (() => {
+    let lastX = null, lastY = null, lastZ = null, lastShake = 0;
+    window.addEventListener('devicemotion', (e) => {
+      if (!st.paired || !st.shakeEnabled) return;
+      const a = e.accelerationIncludingGravity || e.acceleration;
+      if (!a || a.x == null) return;
+      if (lastX !== null) {
+        const delta = Math.abs(a.x - lastX) + Math.abs(a.y - lastY) + Math.abs(a.z - lastZ);
+        const now = Date.now();
+        if (delta > 22 && now - lastShake > 2500) {
+          lastShake = now;
+          runScene('panic');
+        }
+      }
+      lastX = a.x; lastY = a.y; lastZ = a.z;
+    });
+    $('mShakeChk').addEventListener('change', async (e) => {
+      const want = e.target.checked;
+      if (want && typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+        try {
+          const perm = await DeviceMotionEvent.requestPermission();
+          if (perm !== 'granted') {
+            e.target.checked = false;
+            return toast('Motion permission denied');
+          }
+        } catch {
+          e.target.checked = false;
+          return toast('Motion sensor unavailable');
+        }
+      }
+      st.shakeEnabled = want;
+      try { localStorage.setItem('remoteit_shake', want ? '1' : '0'); } catch {}
+      toast(want ? 'Shake to Boss Key enabled' : 'Shake to Boss Key off');
+    });
+  })();
+
+  // --- Wake-on-LAN ---
+  try {
+    const savedMac = localStorage.getItem('remoteit_wol_mac');
+    if (savedMac) $('mWolInput').value = savedMac;
+  } catch {}
+  $('mWolForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const mac = $('mWolInput').value.trim();
+    if (!mac) return;
+    try { localStorage.setItem('remoteit_wol_mac', mac); } catch {}
+    run(`Sent magic packet to ${mac}`, 'POST', '/api/wol', { mac });
+  });
+
   renderApps();
+  renderMacros();
   render();
   if (st.mode === 'wan') openWs().catch(() => {});
 

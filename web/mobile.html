@@ -548,6 +548,59 @@
       transition: background 0.18s, color 0.18s;
     }
     .dock-btn.active { background: var(--mint-soft); color: var(--mint); }
+
+    /* v1.0.0 additions */
+    .e2ee-badge {
+      display: inline-flex; align-items: center; gap: 4px;
+      height: 24px; padding: 0 8px; border-radius: 999px;
+      background: var(--mint-soft); border: 1px solid rgba(118, 220, 180, 0.32);
+      color: var(--mint); font-size: 10px; font-weight: 700; letter-spacing: 0.05em;
+      font-family: var(--mono);
+    }
+    .e2ee-badge[hidden] { display: none; }
+    .seg-4 { grid-template-columns: repeat(4, 1fr); }
+    .mixer-list { display: flex; flex-direction: column; gap: 10px; }
+    .mixer-row { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 14px; background: rgba(255, 255, 255, 0.03); border: 1px solid var(--line); }
+    .mixer-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12.5px; font-weight: 600; }
+    .mixer-slider {
+      -webkit-appearance: none; appearance: none; width: 100%; height: 22px;
+      border-radius: 999px; background: rgba(255, 255, 255, 0.07); border: 1px solid var(--line);
+      padding: 0 3px; outline: none;
+    }
+    .mixer-slider::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%; background: var(--mint); cursor: pointer; }
+    .mixer-slider::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; border: 0; background: var(--mint); cursor: pointer; }
+    .draw-pad {
+      position: relative; aspect-ratio: 16 / 10; border-radius: 20px;
+      background: radial-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1px) 0 0 / 16px 16px, rgba(8, 10, 16, 0.92);
+      border: 1px solid var(--line-strong); overflow: hidden; touch-action: none;
+    }
+    .draw-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: crosshair; }
+    .macro-tile {
+      position: relative; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px;
+      min-height: 58px; padding: 10px 26px 10px 12px; border-radius: 15px;
+      background: var(--tile); border: 1px solid var(--line);
+      color: var(--ink); text-align: left; cursor: pointer; transition: transform 0.1s;
+    }
+    .macro-tile:active { transform: scale(0.95); }
+    .macro-tile strong { font-size: 13px; font-weight: 600; }
+    .macro-tile small { font-size: 11px; color: var(--muted); font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+    .macro-del {
+      position: absolute; top: 6px; right: 6px; width: 20px; height: 20px; border-radius: 999px;
+      border: 0; background: rgba(255, 255, 255, 0.06); color: var(--muted);
+      font-size: 13px; line-height: 1; display: grid; place-items: center; cursor: pointer;
+    }
+    .macro-form { display: flex; flex-direction: column; gap: 8px; padding-top: 4px; }
+    .macro-form[hidden] { display: none; }
+    .dev-list { display: flex; flex-direction: column; gap: 7px; }
+    .dev-btn {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 10px 12px; border-radius: 13px; border: 1px solid var(--line);
+      background: rgba(255, 255, 255, 0.03); color: var(--ink);
+      font-size: 13px; font-weight: 500; text-align: left; cursor: pointer;
+    }
+    .dev-btn.active { border-color: rgba(118, 220, 180, 0.45); background: var(--mint-soft); color: var(--mint); font-weight: 600; }
+    .rev-drop-card { border-color: rgba(118, 220, 180, 0.35); background: rgba(16, 35, 29, 0.55); }
+    .rev-drop-card[hidden] { display: none; }
   </style>
 </head>
 <body>
@@ -568,6 +621,7 @@
         </div>
       </a>
       <div class="top-actions">
+        <span id="mE2eeBadge" class="e2ee-badge" hidden>E2EE</span>
         <button type="button" id="mUnpairTop" class="icon-pill is-danger" hidden>Unpair</button>
       </div>
     </header>
@@ -631,6 +685,19 @@
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
               <span>Up</span>
             </button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="row">
+            <span class="card-kicker">App Mixer</span>
+            <div style="display:flex;gap:6px">
+              <button type="button" id="mMixerRefresh" class="icon-pill" hidden>Refresh</button>
+              <button type="button" id="mMixerToggle" class="icon-pill">Open</button>
+            </div>
+          </div>
+          <div id="mMixerList" class="mixer-list" hidden>
+            <span class="muted" style="font-size:12.5px">Loading audio sessions…</span>
           </div>
         </div>
 
@@ -720,10 +787,11 @@
 
       <!-- TOUCHPAD, LASER & PRESENTER -->
       <section id="mp-pad" class="panel" hidden>
-        <div class="seg" style="max-width:none;width:100%" role="group" aria-label="Pad mode">
+        <div class="seg seg-4" style="max-width:none;width:100%" role="group" aria-label="Pad mode">
           <button type="button" class="active" data-pmode="mouse">Mouse</button>
-          <button type="button" data-pmode="laser">Air Laser</button>
-          <button type="button" data-pmode="present">PowerPoint</button>
+          <button type="button" data-pmode="laser">Laser</button>
+          <button type="button" data-pmode="draw">Draw</button>
+          <button type="button" data-pmode="present">Present</button>
         </div>
 
         <div id="pm-mouse" style="display:flex;flex-direction:column;gap:14px">
@@ -785,6 +853,25 @@
           </div>
         </div>
 
+        <div id="pm-draw" style="display:none;flex-direction:column;gap:14px">
+          <div class="card">
+            <div class="row">
+              <span class="card-kicker">Air Draw · Annotate PC</span>
+              <div style="display:flex;gap:8px;align-items:center">
+                <button type="button" class="swatch active" data-dcol="#76DCB4" style="background:#76DCB4" aria-label="Mint ink"></button>
+                <button type="button" class="swatch" data-dcol="#FF3B5C" style="background:#FF3B5C" aria-label="Red ink"></button>
+                <button type="button" class="swatch" data-dcol="#38BDF8" style="background:#38BDF8" aria-label="Cyan ink"></button>
+                <button type="button" class="swatch" data-dcol="#FBBF24" style="background:#FBBF24" aria-label="Amber ink"></button>
+                <button type="button" id="mDrawClearBtn" class="icon-pill">Clear</button>
+              </div>
+            </div>
+            <div class="draw-pad">
+              <canvas id="mDrawCanvas" class="draw-canvas"></canvas>
+            </div>
+            <span class="muted" style="font-size:11.5px;text-align:center">Draws live strokes on your PC screen. Tap Clear to erase.</span>
+          </div>
+        </div>
+
         <div id="pm-present" style="display:none;flex-direction:column;gap:14px">
           <div class="card">
             <div class="row">
@@ -830,6 +917,23 @@
           <input id="mAppFilter" type="search" placeholder="Search apps…" />
         </div>
         <div id="mAppGrid" class="grid-2"></div>
+
+        <div class="card">
+          <div class="row">
+            <span class="card-kicker">Stream Deck · Macros</span>
+            <button type="button" id="mMacroAddToggle" class="icon-pill">+ Add</button>
+          </div>
+          <form id="mMacroForm" class="macro-form" hidden>
+            <div class="search-bar" style="padding:0 12px;height:42px">
+              <input id="mMacroLabel" type="text" maxlength="24" placeholder="Label (e.g. Mute Mic)" autocomplete="off" />
+            </div>
+            <div class="search-bar" style="padding:0 6px 0 12px;height:42px">
+              <input id="mMacroValue" type="text" maxlength="120" placeholder="Key combo (ctrl+shift+m) or URL" class="mono" style="font-size:12px" autocomplete="off" />
+              <button type="submit" class="search-go" style="width:auto;height:30px;padding:0 12px;font-size:12px;font-weight:700">Save</button>
+            </div>
+          </form>
+          <div id="mMacroGrid" class="grid-2"></div>
+        </div>
 
         <div class="card">
           <div class="row">
@@ -879,6 +983,19 @@
             </form>
           </div>
         </div>
+
+        <div class="card">
+          <div class="row">
+            <span class="card-kicker">Focus Timer · PC Overlay</span>
+            <span class="muted" style="font-size:11px">Top-right pill</span>
+          </div>
+          <div class="grid-2">
+            <button type="button" class="tbtn is-row" data-pomo="25:FOCUS">25m Focus</button>
+            <button type="button" class="tbtn is-row" data-pomo="50:DEEP WORK">50m Deep</button>
+            <button type="button" class="tbtn is-row" data-pomo="5:BREAK">5m Break</button>
+            <button type="button" class="tbtn is-row is-danger" data-pomo="stop">Stop</button>
+          </div>
+        </div>
       </section>
 
       <!-- SCREEN -->
@@ -887,6 +1004,7 @@
           <div class="row">
             <span class="card-kicker">Live PC Screen</span>
             <div style="display:flex;gap:6px">
+              <button type="button" id="mMonBtn" class="icon-pill" hidden>Mon 1</button>
               <button type="button" id="mSaveScreenBtn" class="icon-pill" hidden>Save</button>
               <button type="button" id="mAutoScreenBtn" class="icon-pill">Auto: Off</button>
               <button type="button" id="mRefreshScreenBtn" class="icon-pill" style="background:var(--mint);color:var(--mint-ink);border:0">Refresh</button>
@@ -899,6 +1017,18 @@
 
       <!-- MORE (Beam, Curtain, Clipboard, Quick Drop, Brightness, Telemetry) -->
       <section id="mp-dev" class="panel" hidden>
+        <div id="mRevDropCard" class="card rev-drop-card" hidden>
+          <div class="row">
+            <span class="card-kicker" style="color:var(--mint)">File Shared from PC</span>
+            <button type="button" id="mRevDropClear" class="icon-pill">Dismiss</button>
+          </div>
+          <div class="row">
+            <strong id="mRevDropName" class="truncate" style="font-size:13.5px">-</strong>
+            <span id="mRevDropSize" class="muted mono" style="font-size:11.5px;flex-shrink:0">0 KB</span>
+          </div>
+          <button type="button" id="mRevDropBtn" class="tbtn is-row is-mint">Download to Phone</button>
+        </div>
+
         <div class="card">
           <span class="card-kicker">Beam Message to PC Screen</span>
           <form id="mBeamForm" class="search-bar">
@@ -919,6 +1049,20 @@
             <span class="muted" style="font-size:11.5px">Keep PC awake, screen black</span>
           </div>
           <button type="button" id="mBlackoutBtn" class="tbtn is-row">Curtain: Off — Black Out Screen</button>
+          <label class="toggle-row" style="padding-top:4px;border-top:1px solid var(--line)">
+            <span>Shake phone for Boss Key</span>
+            <input id="mShakeChk" type="checkbox" />
+          </label>
+        </div>
+
+        <div class="card">
+          <div class="row">
+            <span class="card-kicker">Audio Output</span>
+            <button type="button" id="mAudioRefresh" class="icon-pill">Refresh</button>
+          </div>
+          <div id="mAudioList" class="dev-list">
+            <span class="muted" style="font-size:12.5px">Tap Refresh to list speakers &amp; headphones.</span>
+          </div>
         </div>
 
         <div class="card">
@@ -970,6 +1114,17 @@
             <span>Notify when CPU drops &lt; 10%</span>
             <input id="mCpuAlertChk" type="checkbox" />
           </label>
+        </div>
+
+        <div class="card">
+          <div class="row">
+            <span class="card-kicker">Wake-on-LAN</span>
+            <span class="muted" style="font-size:11px">Broadcast magic packet</span>
+          </div>
+          <form id="mWolForm" class="search-bar">
+            <input id="mWolInput" type="text" maxlength="20" placeholder="AA:BB:CC:DD:EE:FF" class="mono" style="font-size:12.5px" autocomplete="off" />
+            <button type="submit" class="search-go" style="width:auto;padding:0 12px;font-size:12.5px;font-weight:700">Wake</button>
+          </form>
         </div>
 
         <div class="card">
