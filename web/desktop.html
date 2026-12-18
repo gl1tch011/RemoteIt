@@ -1,0 +1,600 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RemoteIt Desktop — Control Your Computer from Anywhere</title>
+  <meta name="description" content="Download RemoteIt.exe for Windows or control your computer remotely from anywhere with a 6-digit pairing code." />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Sticky Navigation -->
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="index.html" class="brand" aria-label="RemoteIt home">
+        <svg class="brand-mark" width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <rect x="2.5" y="4" width="13" height="10" rx="2" stroke="currentColor" stroke-width="1.8"/>
+          <path d="M6.5 17.5H11.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+          <rect x="14.5" y="10.5" width="7" height="11" rx="1.6" fill="var(--surface)" stroke="currentColor" stroke-width="1.8"/>
+          <circle cx="18" cy="18.8" r="0.8" fill="currentColor"/>
+        </svg>
+        <span class="brand-name">RemoteIt</span>
+      </a>
+
+      <nav class="site-nav" aria-label="Primary navigation">
+        <a href="index.html">Home</a>
+        <a href="mobile.html">Mobile View</a>
+        <a href="#studio">Live Studio</a>
+        <a href="#features">Features</a>
+        <a href="#setup">Setup</a>
+        <a href="#api">API</a>
+      </nav>
+
+      <div class="header-actions">
+        <a href="mobile.html" class="btn btn-ghost">Mobile</a>
+        <button id="openConnectBtn" type="button" class="btn btn-outline">Connect PC</button>
+        <a href="https://github.com/gl1tch011/RemoteIt/releases/latest/download/RemoteIt.exe" class="btn btn-primary" id="headerDownloadBtn">Download .exe</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- Hero -->
+    <section class="hero">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow">Desktop Hub · Windows · macOS · Linux</p>
+          <h1>Your computer, controlled from your pocket.</h1>
+          <p class="hero-lead">
+            No Python or terminal required on Windows—just download and open <strong>RemoteIt.exe</strong>,
+            then enter the 6-digit pairing code from anywhere over WAN or LAN.
+          </p>
+          <div class="hero-cta">
+            <a href="https://github.com/gl1tch011/RemoteIt/releases/latest/download/RemoteIt.exe" class="btn btn-primary btn-lg">Download RemoteIt.exe (Windows)</a>
+            <a href="#studio" class="btn btn-outline btn-lg" id="headerCtaBtn">Open Live Studio</a>
+          </div>
+          <dl class="hero-meta">
+            <div>
+              <dt>Connection</dt>
+              <dd>WAN Relay &amp; LAN</dd>
+            </div>
+            <div>
+              <dt>Security</dt>
+              <dd>6-digit pairing code</dd>
+            </div>
+            <div>
+              <dt>Setup</dt>
+              <dd>Zero port-forwarding</dd>
+            </div>
+          </dl>
+        </div>
+
+        <aside class="hero-quick" aria-label="Quick pairing and remote controls">
+          <div class="quick-head">
+            <span class="quick-title" id="heroCardTitle">Pair with Computer</span>
+            <span id="heroModeText" class="status-inline is-warn">WAN · Not paired</span>
+          </div>
+
+          <!-- Unpaired: 6-digit OTP entry -->
+          <form id="heroPairForm" class="stack-sm">
+            <p class="quick-note" id="heroPairHint">Run <code>python server/main.py</code> on your PC and enter its 6-digit code.</p>
+            <div class="otp-row" data-otp-group="hero" aria-label="6-digit pairing code">
+              <input type="text" inputmode="numeric" maxlength="1" autocomplete="one-time-code" aria-label="Digit 1" />
+              <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 2" />
+              <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 3" />
+              <span class="otp-sep" aria-hidden="true">·</span>
+              <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 4" />
+              <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 5" />
+              <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 6" />
+            </div>
+            <p id="heroPairErr" class="pair-err" hidden></p>
+            <button type="submit" class="btn btn-primary full">Pair Device</button>
+            <div class="row-between">
+              <span class="tiny-note" id="heroDemoLabel">Demo PC code: <strong class="mono tabular" data-demo-code>482 910</strong></span>
+              <button type="button" class="link-btn" id="heroSwitchDemoBtn" data-switch-demo="hero">Try Demo</button>
+            </div>
+          </form>
+
+          <!-- Paired: Quick Remote -->
+          <div id="heroRemoteView" class="stack-sm" hidden>
+            <div class="quick-vol">
+              <div class="row-between">
+                <label for="heroVolSlider">Volume</label>
+                <span id="heroVolVal" class="tabular strong">60%</span>
+              </div>
+              <input id="heroVolSlider" type="range" min="0" max="100" value="60" />
+              <div class="btn-row-3">
+                <button type="button" class="btn btn-soft" data-vol="down">Vol −</button>
+                <button type="button" class="btn btn-soft" id="heroMuteBtn" data-vol="mute">Mute</button>
+                <button type="button" class="btn btn-soft" data-vol="up">Vol +</button>
+              </div>
+            </div>
+            <div class="quick-actions">
+              <button type="button" class="btn btn-primary full" id="heroGoogleBtn">Open Google</button>
+              <div class="btn-row-2">
+                <button type="button" class="btn btn-outline" data-timer="900">Shutdown 15m</button>
+                <button type="button" class="btn btn-outline" data-power="lock">Lock PC</button>
+              </div>
+            </div>
+            <div class="row-between">
+              <span class="quick-note">Synced with Live Studio below.</span>
+              <button type="button" class="link-btn" data-unpair>Unpair</button>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- Live Studio -->
+    <section id="studio" class="section section-alt">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <p class="eyebrow">Interactive Workbench</p>
+            <h2>Live Android, iOS &amp; Development Screen</h2>
+          </div>
+          <div class="studio-toolbar">
+            <div class="segmented" role="group" aria-label="Phone platform">
+              <button id="osAndroidBtn" type="button" class="seg-btn active">Android</button>
+              <button id="osIosBtn" type="button" class="seg-btn">iOS</button>
+            </div>
+            <div class="segmented mobile-only" role="group" aria-label="Workspace view">
+              <button id="panePhoneBtn" type="button" class="seg-btn active">Phone</button>
+              <button id="paneDevBtn" type="button" class="seg-btn">Dev Screen</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="studio-grid">
+          <!-- Phone Simulator -->
+          <div id="phonePane" class="phone-col">
+            <div id="phoneFrame" class="phone-frame is-android" aria-label="Live phone preview">
+              <div class="phone-status">
+                <span id="phoneClock" class="tabular">13:15</span>
+                <div id="phoneCutout" class="phone-cutout" aria-hidden="true"></div>
+                <span class="phone-signals"><span id="phoneOsTag">AND</span> · 94%</span>
+              </div>
+
+              <div class="phone-appbar">
+                <div class="min-w-0">
+                  <div class="phone-brand">RemoteIt</div>
+                  <div id="phoneSub" class="phone-sub">Enter code to pair</div>
+                </div>
+                <button type="button" id="phoneStatusPill" class="pill pill-warn" title="Click to pair or unpair">UNPAIRED</button>
+              </div>
+
+              <div id="phoneToast" class="phone-toast" hidden></div>
+
+              <!-- Pairing Gate inside Phone -->
+              <div id="phonePairGate" class="phone-pair-gate">
+                <div class="pair-gate-inner">
+                  <div class="pair-icon" aria-hidden="true">
+                    <svg width="26" height="26" viewBox="0 0 24 24" fill="none">
+                      <rect x="3" y="5" width="18" height="12" rx="2" stroke="currentColor" stroke-width="1.8"/>
+                      <path d="M8 20H16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                      <path d="M9 11L11 13L15 9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+                  </div>
+                  <h3>Pair with Computer</h3>
+                  <p class="muted">Type the 6-digit pairing code shown on your PC screen.</p>
+                  <form id="phonePairForm" class="stack-sm full">
+                    <div class="otp-row otp-sm" data-otp-group="phone" aria-label="Phone pairing code">
+                      <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 1" />
+                      <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 2" />
+                      <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 3" />
+                      <span class="otp-sep" aria-hidden="true">·</span>
+                      <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 4" />
+                      <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 5" />
+                      <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 6" />
+                    </div>
+                    <p id="phonePairErr" class="pair-err" hidden></p>
+                    <button type="submit" class="btn btn-primary full">Pair &amp; Unlock</button>
+                  </form>
+                  <button type="button" class="link-btn" id="phoneSwitchDemoBtn" data-switch-demo="phone">Try demo PC (<span class="mono tabular" data-demo-code>482 910</span>)</button>
+                  <button type="button" class="btn btn-ghost btn-xs" id="phoneGateConnectBtn">Switch WAN / LAN / Demo…</button>
+                </div>
+              </div>
+
+              <div id="phoneBody" class="phone-body" hidden>
+                <!-- Remote -->
+                <div id="tab-remote" class="phone-tab-panel">
+                  <div class="panel-block">
+                    <div class="row-between">
+                      <span class="label">Volume</span>
+                      <span id="volLabel" class="tabular accent strong">60%</span>
+                    </div>
+                    <input id="volSlider" type="range" min="0" max="100" value="60" aria-label="System volume" />
+                    <div class="btn-row-3">
+                      <button type="button" class="btn btn-soft" data-vol="down">Down</button>
+                      <button type="button" class="btn btn-soft" id="muteBtn" data-vol="mute">Mute</button>
+                      <button type="button" class="btn btn-primary" data-vol="up">Up</button>
+                    </div>
+                    <div class="preset-row-6">
+                      <button type="button" class="chip" data-vol-set="0">0</button>
+                      <button type="button" class="chip" data-vol-set="20">20</button>
+                      <button type="button" class="chip" data-vol-set="40">40</button>
+                      <button type="button" class="chip" data-vol-set="60">60</button>
+                      <button type="button" class="chip" data-vol-set="80">80</button>
+                      <button type="button" class="chip" data-vol-set="100">100</button>
+                    </div>
+                  </div>
+
+                  <div class="panel-block">
+                    <span class="label">Google &amp; Web</span>
+                    <button type="button" class="btn btn-primary full" id="phoneGoogleBtn">Open Google</button>
+                    <form id="searchForm" class="input-row">
+                      <input id="searchInput" type="text" placeholder="Search Google or URL..." autocomplete="off" />
+                      <button type="submit" class="btn btn-soft">Go</button>
+                    </form>
+                  </div>
+
+                  <div class="panel-block">
+                    <div class="row-between">
+                      <span class="label">Media</span>
+                      <span id="mediaTrackMini" class="muted truncate">Lo-Fi Beats</span>
+                    </div>
+                    <div class="btn-row-3">
+                      <button type="button" class="btn btn-soft" data-media="prev">Prev</button>
+                      <button type="button" class="btn btn-primary" id="playPauseBtn" data-media="play_pause">Pause</button>
+                      <button type="button" class="btn btn-soft" data-media="next">Next</button>
+                    </div>
+                  </div>
+
+                  <div class="panel-block">
+                    <span class="label">Power</span>
+                    <div class="btn-row-2">
+                      <button type="button" class="btn btn-soft" data-power="lock">Lock</button>
+                      <button type="button" class="btn btn-soft" data-power="sleep">Sleep</button>
+                      <button type="button" class="btn btn-soft text-warn" data-power="restart">Restart</button>
+                      <button type="button" class="btn btn-danger" data-power="shutdown">Shutdown</button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Apps -->
+                <div id="tab-apps" class="phone-tab-panel" hidden>
+                  <input id="appFilterInput" type="search" placeholder="Filter apps..." class="full-input" />
+                  <div id="appGrid" class="app-grid"></div>
+                </div>
+
+                <!-- Timer -->
+                <div id="tab-timer" class="phone-tab-panel" hidden>
+                  <div class="panel-block">
+                    <span class="label">Shutdown Timer</span>
+                    <div id="timerActiveView" class="timer-active" hidden>
+                      <div id="timerActionLabel" class="timer-kicker">SHUTDOWN IN</div>
+                      <div id="timerClock" class="timer-clock tabular">00:10</div>
+                      <div class="progress-track"><div id="timerBar" class="progress-fill"></div></div>
+                      <button type="button" id="cancelTimerBtn" class="btn btn-danger full">Cancel Timer</button>
+                    </div>
+                    <div id="timerSetupView" class="stack-sm">
+                      <div class="btn-row-3">
+                        <button type="button" class="btn btn-primary" data-timer-action="shutdown">Shutdown</button>
+                        <button type="button" class="btn btn-soft" data-timer-action="restart">Restart</button>
+                        <button type="button" class="btn btn-soft" data-timer-action="sleep">Sleep</button>
+                      </div>
+                      <div class="preset-grid-3">
+                        <button type="button" class="chip" data-timer="10">10s demo</button>
+                        <button type="button" class="chip" data-timer="300">5 min</button>
+                        <button type="button" class="chip" data-timer="900">15 min</button>
+                        <button type="button" class="chip" data-timer="1800">30 min</button>
+                        <button type="button" class="chip" data-timer="3600">1 hour</button>
+                        <button type="button" class="chip" data-timer="7200">2 hours</button>
+                      </div>
+                      <form id="customTimerForm" class="input-row">
+                        <input id="customMins" type="number" min="1" max="1440" value="15" aria-label="Custom minutes" />
+                        <button type="submit" class="btn btn-primary">Start min</button>
+                      </form>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Screen -->
+                <div id="tab-screen" class="phone-tab-panel" hidden>
+                  <div class="panel-block">
+                    <div class="row-between">
+                      <span class="label">Live PC Screen</span>
+                      <button type="button" id="refreshScreenBtn" class="link-btn">Refresh</button>
+                    </div>
+                    <div id="miniScreen" class="mini-screen"></div>
+                    <p class="tiny-note">GET /api/screen · JPEG snapshot</p>
+                  </div>
+                </div>
+
+                <!-- Dev -->
+                <div id="tab-dev" class="phone-tab-panel" hidden>
+                  <div class="panel-block">
+                    <span class="label">Pairing &amp; Mode</span>
+                    <div class="row-between">
+                      <span class="muted">Mode</span>
+                      <span id="phoneModeVal" class="strong">Simulated</span>
+                    </div>
+                    <div class="row-between">
+                      <span class="muted">Endpoint</span>
+                      <span id="phoneUrlVal" class="mono truncate">192.168.1.10:8765</span>
+                    </div>
+                    <div class="btn-row-2">
+                      <button type="button" id="phoneOpenConnectBtn" class="btn btn-primary">Configure</button>
+                      <button type="button" class="btn btn-outline" data-unpair>Unpair</button>
+                    </div>
+                  </div>
+                  <div class="panel-block mono-list">
+                    <span class="label sans">Telemetry</span>
+                    <div>Host: <span id="devHost">WORKSTATION-PC</span></div>
+                    <div>CPU: <span id="devCpu" class="tabular">24%</span> · RAM: <span id="devRam" class="tabular">51%</span></div>
+                    <div>Power: <span id="devPower">online</span></div>
+                  </div>
+                </div>
+              </div>
+
+              <nav id="phoneTabs" class="phone-tabs" aria-label="Mobile app tabs" hidden>
+                <button type="button" class="ptab active" data-ptab="remote">Remote</button>
+                <button type="button" class="ptab" data-ptab="apps">Apps</button>
+                <button type="button" class="ptab" data-ptab="timer">Timer</button>
+                <button type="button" class="ptab" data-ptab="screen">Screen</button>
+                <button type="button" class="ptab" data-ptab="dev">Dev</button>
+              </nav>
+              <div class="phone-home-wrap"><div class="phone-home-bar"></div></div>
+            </div>
+          </div>
+
+          <!-- Development Screen & Desktop Monitor -->
+          <div id="devPane" class="dev-col">
+            <div class="dev-shell">
+              <div class="dev-bar">
+                <div class="dev-tabs" role="tablist">
+                  <button type="button" class="dtab active" data-dtab="desktop">Live PC Screen</button>
+                  <button type="button" class="dtab" data-dtab="console">Dev Console (<span id="logCount">0</span>)</button>
+                  <button type="button" class="dtab" data-dtab="api">API Tester</button>
+                </div>
+                <div class="pair-bar-pill">
+                  <span class="muted">Code</span>
+                  <strong id="devPinReadout" class="mono tabular">482 910</strong>
+                  <button type="button" id="copyCodeBtn" class="btn btn-ghost btn-xs">Copy</button>
+                  <button type="button" id="regenCodeBtn" class="btn btn-soft btn-xs">New</button>
+                </div>
+              </div>
+
+              <!-- Desktop Monitor -->
+              <div id="dev-desktop" class="dev-panel">
+                <div class="monitor">
+                  <div id="pcOverlay" class="pc-overlay" hidden>
+                    <h3 id="pcOverlayTitle">Computer Locked</h3>
+                    <p id="pcOverlaySub" class="muted">Select below to unlock or wake the simulated computer.</p>
+                    <button type="button" id="wakePcBtn" class="btn btn-primary">Wake / Unlock</button>
+                  </div>
+
+                  <div id="pcVolHud" class="pc-hud pc-hud-right" hidden>
+                    <div class="row-between">
+                      <span>Volume</span>
+                      <span id="pcVolHudText" class="tabular strong">60%</span>
+                    </div>
+                    <div class="progress-track"><div id="pcVolHudBar" class="progress-fill"></div></div>
+                  </div>
+
+                  <div id="pcTimerBanner" class="pc-hud pc-hud-left" hidden>
+                    <span id="pcTimerText" class="text-warn strong tabular">SHUTDOWN in 00:10</span>
+                    <button type="button" id="pcCancelTimerBtn" class="btn btn-danger btn-xs">Cancel</button>
+                  </div>
+
+                  <div class="pc-workspace">
+                    <div class="pc-window">
+                      <div class="pc-win-bar">
+                        <div class="win-dots" aria-hidden="true">
+                          <span></span><span></span><span></span>
+                        </div>
+                        <span id="pcWinTitle" class="pc-win-title">Terminal — python server/main.py</span>
+                        <span id="pcWinBadge" class="mono muted">port 8765</span>
+                      </div>
+                      <div id="pcWinBody" class="pc-win-body"></div>
+                    </div>
+                  </div>
+
+                  <div class="pc-taskbar">
+                    <div id="pcTaskbarApps" class="taskbar-apps"></div>
+                    <div class="taskbar-tray tabular">
+                      <span id="pcTaskVol">Vol 60%</span>
+                      <span id="pcTaskClock">13:15</span>
+                    </div>
+                  </div>
+                </div>
+
+                <dl class="telemetry-strip">
+                  <div><dt>CPU</dt><dd id="statCpu" class="tabular">24%</dd></div>
+                  <div><dt>Memory</dt><dd id="statRam" class="tabular">51%</dd></div>
+                  <div><dt>Volume</dt><dd id="statVol" class="tabular">60%</dd></div>
+                  <div><dt>Commands</dt><dd id="statCmds" class="tabular">0</dd></div>
+                </dl>
+              </div>
+
+              <!-- Dev Console -->
+              <div id="dev-console" class="dev-panel" hidden>
+                <div class="row-between panel-note-row">
+                  <p class="muted">Real-format REST requests emitted by the phone and API tester.</p>
+                  <button type="button" id="clearLogsBtn" class="btn btn-ghost btn-xs">Clear</button>
+                </div>
+                <div id="consoleList" class="console-list"></div>
+              </div>
+
+              <!-- API Tester -->
+              <div id="dev-api" class="dev-panel" hidden>
+                <div class="input-row">
+                  <select id="apiSelect" aria-label="Select API endpoint">
+                    <option value="GET /api/status">GET /api/status</option>
+                    <option value="POST /api/volume">POST /api/volume</option>
+                    <option value="POST /api/open-google">POST /api/open-google</option>
+                    <option value="POST /api/open-url">POST /api/open-url</option>
+                    <option value="POST /api/open-app">POST /api/open-app</option>
+                    <option value="POST /api/power/timer">POST /api/power/timer</option>
+                    <option value="DELETE /api/power/timer">DELETE /api/power/timer</option>
+                  </select>
+                  <button type="button" id="runApiBtn" class="btn btn-primary">Send Request</button>
+                </div>
+                <label class="field-label" for="apiBody">Request Body (JSON)</label>
+                <textarea id="apiBody" rows="4" class="code-input">{}</textarea>
+                <label class="field-label">Response</label>
+                <pre id="apiResponse" class="code-out">Click "Send Request" to inspect the response.</pre>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Features -->
+    <section id="features" class="section">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <p class="eyebrow">Capabilities</p>
+            <h2>Everything needed to run your PC from across the room.</h2>
+          </div>
+        </div>
+
+        <ol class="feature-list">
+          <li>
+            <span class="feat-num">01</span>
+            <h3>Volume &amp; Media</h3>
+            <p>Step volume up or down, jump to exact presets, mute instantly, and control play, pause, next, and previous track.</p>
+          </li>
+          <li>
+            <span class="feat-num">02</span>
+            <h3>Open Google &amp; Web</h3>
+            <p>Launch Google in a single tap, send a search query straight from your phone keyboard, or open any direct URL.</p>
+          </li>
+          <li>
+            <span class="feat-num">03</span>
+            <h3>App Launcher</h3>
+            <p>Start Chrome, VS Code, Terminal, Spotify, Discord, Calculator, Notes, or Files across Windows, macOS, and Linux.</p>
+          </li>
+          <li>
+            <span class="feat-num">04</span>
+            <h3>Shutdown Timer</h3>
+            <p>Schedule shutdown, restart, or sleep from presets or custom minutes with a live synced countdown and instant cancel.</p>
+          </li>
+          <li>
+            <span class="feat-num">05</span>
+            <h3>Live PC Screen</h3>
+            <p>View live JPEG snapshots of your primary desktop monitor right inside the Android, iOS, or web interface.</p>
+          </li>
+          <li>
+            <span class="feat-num">06</span>
+            <h3>Development Screen</h3>
+            <p>Inspect CPU, RAM, latency, and every HTTP request/response live, backed by a 6-digit pairing PIN on every command.</p>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- Setup -->
+    <section id="setup" class="section section-alt">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <p class="eyebrow">Quick Start</p>
+            <h2>Up and running in two minutes.</h2>
+          </div>
+        </div>
+
+        <div class="steps-grid">
+          <article class="step-item">
+            <span class="step-label">Step 1 · Computer</span>
+            <h3>Start the Desktop Agent</h3>
+            <pre class="code-out">git clone https://github.com/gl1tch011/RemoteIt.git
+cd RemoteIt/server
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+python main.py</pre>
+            <p class="muted">On Windows PowerShell, activate with <code>.venv\Scripts\activate</code>. The agent prints your LAN URL and 6-digit PIN.</p>
+          </article>
+
+          <article class="step-item">
+            <span class="step-label">Step 2 · Android, iOS, or Browser</span>
+            <h3>Pair and Control</h3>
+            <pre class="code-out">cd ../mobile
+npm install
+npx expo start</pre>
+            <p class="muted">Scan the QR code in Expo Go on Android or iOS, or simply open your computer's printed URL in any browser on your Wi-Fi to load this website directly.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- API Reference -->
+    <section id="api" class="section">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <p class="eyebrow">REST API</p>
+            <h2>Simple JSON endpoints.</h2>
+          </div>
+          <p class="muted">Pass <code>X-RemoteIt-Pin</code> on protected routes.</p>
+        </div>
+
+        <div class="table-wrap">
+          <table class="api-table">
+            <thead>
+              <tr>
+                <th>Method</th>
+                <th>Endpoint</th>
+                <th>Description</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td class="mono">GET</td><td class="mono">/api/health</td><td>Public health check</td></tr>
+              <tr><td class="mono">POST</td><td class="mono">/api/pair</td><td>Verify a 6-digit pairing code and pair device</td></tr>
+              <tr><td class="mono">POST</td><td class="mono">/api/pair/regenerate</td><td>Generate a fresh 6-digit pairing code</td></tr>
+              <tr><td class="mono">GET</td><td class="mono">/api/status</td><td>Hostname, OS, CPU, RAM, volume, and active timer</td></tr>
+              <tr><td class="mono">GET</td><td class="mono">/api/apps</td><td>List configured desktop apps</td></tr>
+              <tr><td class="mono">POST</td><td class="mono">/api/volume</td><td>Up, down, mute, or set exact percentage (0–100)</td></tr>
+              <tr><td class="mono">POST</td><td class="mono">/api/media</td><td>Play/pause, next, or previous track</td></tr>
+              <tr><td class="mono">POST</td><td class="mono">/api/open-google</td><td>Open Google or run a search query</td></tr>
+              <tr><td class="mono">POST</td><td class="mono">/api/open-url</td><td>Open a URL or search query in default browser</td></tr>
+              <tr><td class="mono">POST</td><td class="mono">/api/open-app</td><td>Launch an app by <code>app_id</code></td></tr>
+              <tr><td class="mono">POST</td><td class="mono">/api/power</td><td>Immediate lock, sleep, restart, or shutdown</td></tr>
+              <tr><td class="mono">POST / DELETE</td><td class="mono">/api/power/timer</td><td>Schedule or cancel a shutdown/restart/sleep timer</td></tr>
+              <tr><td class="mono">GET</td><td class="mono">/api/screen</td><td>Capture primary monitor as JPEG</td></tr>
+              <tr><td class="mono">GET / DELETE</td><td class="mono">/api/logs</td><td>Read or clear recent HTTP command logs</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <span><strong>RemoteIt</strong> · Local-first remote for Android, iOS &amp; Web</span>
+      <a href="https://github.com/gl1tch011/RemoteIt" target="_blank" rel="noreferrer">github.com/gl1tch011/RemoteIt</a>
+    </div>
+  </footer>
+
+  <!-- Connect PC Modal -->
+  <div id="connectModal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="connectTitle">
+    <div class="modal-card">
+      <div class="row-between">
+        <h3 id="connectTitle">Connect to Your Computer</h3>
+        <button type="button" id="closeConnectBtn" class="btn btn-ghost btn-xs">Close</button>
+      </div>
+      <p class="muted">Use <strong>WAN (Live)</strong> to control your PC from anywhere via the Cloud Run relay, <strong>LAN</strong> for direct Wi-Fi, or <strong>Simulated</strong> to test without a PC.</p>
+
+      <form id="connectForm" class="stack-sm">
+        <div class="segmented cols-3" role="group" aria-label="Connection mode">
+          <button type="button" id="modeWanBtn" class="seg-btn active">WAN (Live)</button>
+          <button type="button" id="modeSimBtn" class="seg-btn">Simulated</button>
+          <button type="button" id="modeLiveBtn" class="seg-btn">LAN</button>
+        </div>
+        <label class="field-label" for="cfgUrl" id="cfgUrlLabel">WAN Relay URL</label>
+        <input id="cfgUrl" type="url" value="https://remoteit-732466503105.us-east1.run.app" class="full-input mono" />
+        <label class="field-label" for="cfgPin">6-Digit Pairing Code</label>
+        <input id="cfgPin" type="text" placeholder="482 910" class="full-input mono" />
+        <p id="connectMsg" class="tiny-note"></p>
+        <button type="submit" class="btn btn-primary full">Pair &amp; Connect</button>
+      </form>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

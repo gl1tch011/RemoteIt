@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>RemoteIt — Mobile Remote</title>
+  <meta name="description" content="Touch-first mobile remote control for your PC. Pair with a 6-digit code over WAN or LAN." />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="stylesheet" href="styles.css" />
+  <style>
+    body.m-app {
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      background: var(--bg);
+      padding-bottom: env(safe-area-inset-bottom);
+    }
+    .m-shell {
+      width: 100%;
+      max-width: 520px;
+      margin: 0 auto;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-height: 100dvh;
+      background: var(--bg);
+    }
+    .m-header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: calc(12px + env(safe-area-inset-top)) 16px 12px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+    }
+    .m-title { font-size: 17px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; }
+    .m-sub { font-size: 12px; color: var(--muted); }
+    .m-head-right { display: flex; align-items: center; gap: 8px; }
+
+    .m-toast {
+      position: fixed;
+      top: calc(68px + env(safe-area-inset-top));
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 50;
+      background: var(--accent);
+      color: var(--accent-ink);
+      padding: 9px 16px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      box-shadow: var(--shadow-md);
+      max-width: 90vw;
+      white-space: nowrap;
+    }
+    .m-toast[hidden] { display: none; }
+
+    .m-gate {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 28px 20px;
+      text-align: center;
+      gap: 16px;
+    }
+    .m-gate[hidden] { display: none; }
+    .m-gate h1 { margin: 0; font-size: 24px; letter-spacing: -0.03em; }
+    .m-gate p { margin: 0; font-size: 14px; color: var(--muted); max-width: 34ch; }
+    .m-gate-form { width: 100%; max-width: 360px; display: flex; flex-direction: column; gap: 14px; }
+    .m-otp input { width: 46px; height: 54px; font-size: 22px; }
+
+    .m-main {
+      flex: 1;
+      padding: 16px;
+      padding-bottom: 84px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .m-main[hidden] { display: none; }
+    .m-panel { display: flex; flex-direction: column; gap: 14px; }
+    .m-panel[hidden] { display: none; }
+
+    .m-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .m-btn {
+      min-height: 48px;
+      font-size: 14px;
+      border-radius: 12px;
+    }
+    .m-vol-big { font-size: 22px; font-weight: 800; color: var(--accent); letter-spacing: -0.02em; }
+    .m-app-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .m-app-tile {
+      min-height: 74px;
+      padding: 14px;
+      border-radius: 14px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      text-align: left;
+      color: var(--ink);
+      font: inherit;
+      cursor: pointer;
+    }
+    .m-app-tile strong { display: block; font-size: 15px; }
+    .m-app-tile span { font-size: 12px; color: var(--muted); }
+
+    .m-screen-box {
+      min-height: 240px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      padding: 12px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .m-screen-box img { width: 100%; height: auto; border-radius: 8px; display: block; }
+
+    .m-tabs {
+      position: fixed;
+      bottom: 0;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 100%;
+      max-width: 520px;
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      padding: 8px 4px calc(8px + env(safe-area-inset-bottom));
+      z-index: 30;
+    }
+    .m-tabs[hidden] { display: none; }
+    .m-tab {
+      background: none;
+      border: none;
+      color: var(--muted);
+      font: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 8px 2px;
+      cursor: pointer;
+    }
+    .m-tab.active { color: var(--accent); }
+  </style>
+</head>
+<body class="m-app">
+  <div class="m-shell">
+    <header class="m-header">
+      <div class="min-w-0">
+        <a href="index.html" class="m-title">RemoteIt</a>
+        <div id="mSub" class="m-sub truncate">WAN · Enter 6-digit code</div>
+      </div>
+      <div class="m-head-right">
+        <a href="desktop.html" class="btn btn-ghost btn-xs">Desktop</a>
+        <button type="button" id="mPill" class="pill pill-warn">WAN</button>
+      </div>
+    </header>
+
+    <div id="mToast" class="m-toast" hidden></div>
+
+    <!-- Pairing Gate -->
+    <section id="mGate" class="m-gate">
+      <div class="pair-icon" aria-hidden="true">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none">
+          <rect x="3" y="5" width="18" height="12" rx="2" stroke="currentColor" stroke-width="1.8"/>
+          <path d="M8 20H16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+          <path d="M9 11L11 13L15 9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </div>
+      <h1>Pair with Computer</h1>
+      <p>Open <strong>RemoteIt.exe</strong> on your PC and enter the 6-digit pairing code shown on screen.</p>
+
+      <form id="mPairForm" class="m-gate-form">
+        <div class="otp-row m-otp" id="mOtpRow" aria-label="6-digit pairing code">
+          <input type="text" inputmode="numeric" maxlength="1" autocomplete="one-time-code" aria-label="Digit 1" />
+          <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 2" />
+          <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 3" />
+          <span class="otp-sep" aria-hidden="true">·</span>
+          <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 4" />
+          <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 5" />
+          <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 6" />
+        </div>
+        <p id="mPairErr" class="pair-err" hidden></p>
+        <button type="submit" class="btn btn-primary m-btn full">Pair &amp; Connect</button>
+      </form>
+
+      <div class="segmented cols-3" style="max-width:340px">
+        <button type="button" class="seg-btn active" data-mmode="wan">WAN</button>
+        <button type="button" class="seg-btn" data-mmode="simulated">Demo</button>
+        <button type="button" class="seg-btn" data-mmode="lan">LAN</button>
+      </div>
+
+      <button type="button" id="mTryDemoBtn" class="link-btn">No PC open? Try Simulated Demo (482 910)</button>
+      <a href="desktop.html" class="tiny-note">Need <strong>RemoteIt.exe</strong> for Windows? Open Desktop →</a>
+    </section>
+
+    <!-- Main Paired App -->
+    <main id="mMain" class="m-main" hidden>
+      <!-- Remote -->
+      <section id="mp-remote" class="m-panel">
+        <div class="m-card">
+          <div class="row-between">
+            <span class="strong">Volume</span>
+            <span id="mVolVal" class="m-vol-big tabular">60%</span>
+          </div>
+          <input id="mVolSlider" type="range" min="0" max="100" value="60" aria-label="Volume" />
+          <div class="btn-row-3">
+            <button type="button" class="btn btn-soft m-btn" data-vol="down">Vol −</button>
+            <button type="button" class="btn btn-soft m-btn" id="mMuteBtn" data-vol="mute">Mute</button>
+            <button type="button" class="btn btn-primary m-btn" data-vol="up">Vol +</button>
+          </div>
+          <div class="preset-row-6">
+            <button type="button" class="chip" data-vol-set="0">0</button>
+            <button type="button" class="chip" data-vol-set="20">20</button>
+            <button type="button" class="chip" data-vol-set="40">40</button>
+            <button type="button" class="chip" data-vol-set="60">60</button>
+            <button type="button" class="chip" data-vol-set="80">80</button>
+            <button type="button" class="chip" data-vol-set="100">100</button>
+          </div>
+        </div>
+
+        <div class="m-card">
+          <span class="strong">Open Google &amp; Web</span>
+          <button type="button" id="mGoogleBtn" class="btn btn-primary m-btn full">Open Google</button>
+          <form id="mSearchForm" class="input-row">
+            <input id="mSearchInput" type="text" placeholder="Search Google or URL..." autocomplete="off" style="min-height:46px;font-size:14px" />
+            <button type="submit" class="btn btn-soft m-btn" style="padding:0 18px">Go</button>
+          </form>
+        </div>
+
+        <div class="m-card">
+          <span class="strong">Media Playback</span>
+          <div class="btn-row-3">
+            <button type="button" class="btn btn-soft m-btn" data-media="prev">Prev</button>
+            <button type="button" class="btn btn-primary m-btn" data-media="play_pause">Play / Pause</button>
+            <button type="button" class="btn btn-soft m-btn" data-media="next">Next</button>
+          </div>
+        </div>
+
+        <div class="m-card">
+          <span class="strong">Power</span>
+          <div class="btn-row-2">
+            <button type="button" class="btn btn-soft m-btn" data-power="lock">Lock</button>
+            <button type="button" class="btn btn-soft m-btn" data-power="sleep">Sleep</button>
+            <button type="button" class="btn btn-soft m-btn text-warn" data-power="restart">Restart</button>
+            <button type="button" class="btn btn-danger m-btn" data-power="shutdown">Shutdown</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Apps -->
+      <section id="mp-apps" class="m-panel" hidden>
+        <input id="mAppFilter" type="search" placeholder="Search apps..." class="full-input" style="min-height:46px;font-size:14px" />
+        <div id="mAppGrid" class="m-app-grid"></div>
+      </section>
+
+      <!-- Timer -->
+      <section id="mp-timer" class="m-panel" hidden>
+        <div class="m-card">
+          <span class="strong">Shutdown Timer</span>
+          <div id="mTimerActive" class="timer-active" hidden>
+            <div id="mTimerLabel" class="timer-kicker">SHUTDOWN IN</div>
+            <div id="mTimerClock" class="timer-clock tabular" style="font-size:48px">00:00</div>
+            <div class="progress-track"><div id="mTimerBar" class="progress-fill"></div></div>
+            <button type="button" id="mCancelTimerBtn" class="btn btn-danger m-btn full">Cancel Timer</button>
+          </div>
+          <div id="mTimerSetup" class="stack-sm">
+            <div class="btn-row-3">
+              <button type="button" class="btn btn-primary m-btn" data-tact="shutdown">Shutdown</button>
+              <button type="button" class="btn btn-soft m-btn" data-tact="restart">Restart</button>
+              <button type="button" class="btn btn-soft m-btn" data-tact="sleep">Sleep</button>
+            </div>
+            <div class="preset-grid-3">
+              <button type="button" class="chip" style="padding:12px" data-timer="10">10s demo</button>
+              <button type="button" class="chip" style="padding:12px" data-timer="300">5 min</button>
+              <button type="button" class="chip" style="padding:12px" data-timer="900">15 min</button>
+              <button type="button" class="chip" style="padding:12px" data-timer="1800">30 min</button>
+              <button type="button" class="chip" style="padding:12px" data-timer="3600">1 hour</button>
+              <button type="button" class="chip" style="padding:12px" data-timer="7200">2 hours</button>
+            </div>
+            <form id="mCustomTimerForm" class="input-row">
+              <input id="mCustomMins" type="number" min="1" max="1440" value="15" style="min-height:46px;font-size:14px" />
+              <button type="submit" class="btn btn-primary m-btn">Start min</button>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <!-- Screen -->
+      <section id="mp-screen" class="m-panel" hidden>
+        <div class="m-card">
+          <div class="row-between">
+            <span class="strong">Live PC Screen</span>
+            <button type="button" id="mRefreshScreenBtn" class="btn btn-primary btn-xs">Refresh</button>
+          </div>
+          <div id="mScreenBox" class="m-screen-box">Tap Refresh to capture your PC screen.</div>
+        </div>
+      </section>
+
+      <!-- Settings / Dev -->
+      <section id="mp-dev" class="m-panel" hidden>
+        <div class="m-card">
+          <span class="strong">Connection</span>
+          <div class="row-between"><span class="muted">Mode</span><strong id="mDevMode">WAN</strong></div>
+          <div class="row-between"><span class="muted">PC</span><strong id="mDevHost">-</strong></div>
+          <div class="row-between"><span class="muted">CPU / RAM</span><strong id="mDevStats" class="tabular">-</strong></div>
+          <button type="button" id="mUnpairBtn" class="btn btn-outline m-btn full">Unpair Device</button>
+        </div>
+        <div class="m-card">
+          <span class="strong">Install on PC</span>
+          <p class="tiny-note">On Windows, download and double-click RemoteIt.exe. No Python needed.</p>
+          <a href="https://github.com/gl1tch011/RemoteIt/releases/latest/download/RemoteIt.exe" class="btn btn-primary m-btn full">Download RemoteIt.exe</a>
+        </div>
+      </section>
+    </main>
+
+    <nav id="mTabs" class="m-tabs" hidden aria-label="Mobile tabs">
+      <button type="button" class="m-tab active" data-mtab="remote">Remote</button>
+      <button type="button" class="m-tab" data-mtab="apps">Apps</button>
+      <button type="button" class="m-tab" data-mtab="timer">Timer</button>
+      <button type="button" class="m-tab" data-mtab="screen">Screen</button>
+      <button type="button" class="m-tab" data-mtab="dev">More</button>
+    </nav>
+  </div>
+
+  <script src="mobile.js"></script>
+</body>
+</html>

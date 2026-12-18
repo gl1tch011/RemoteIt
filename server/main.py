@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import secrets
+import sys
 import time
 from collections import deque
 from pathlib import Path
@@ -223,7 +224,10 @@ def clear_logs() -> dict[str, Any]:
     return {"cleared": True}
 
 
-WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+if getattr(sys, "frozen", False):
+    WEB_DIR = Path(getattr(sys, "_MEIPASS", ".")) / "web"
+else:
+    WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 if WEB_DIR.is_dir():
     app.mount("/", StaticFiles(directory=str(WEB_DIR), html=True), name="web")
 
@@ -259,8 +263,8 @@ if __name__ == "__main__":
         print(f"  WAN Control : {relay_url}")
     print(f"  LAN Control : http://{lan_ip}:{port}")
     print(f"  Pairing Code: {_format_code(active_pin)}")
-    print(f"  Dry Run     : {controller.dry_run}")
-    print("=" * 56)
+    print("  Keep this window open while controlling your PC.")
+    print("=" * 56, flush=True)
 
     if relay_url:
         start_relay_thread(
@@ -272,4 +276,10 @@ if __name__ == "__main__":
             on_log=_on_relay_log,
         )
 
-    uvicorn.run(app, host="0.0.0.0", port=port)
+    try:
+        uvicorn.run(app, host="0.0.0.0", port=port, log_level="warning")
+    except Exception as exc:
+        print(f"\n[Error] Failed to start RemoteIt: {exc}", flush=True)
+        if getattr(sys, "frozen", False):
+            input("Press Enter to exit...")
+        raise
