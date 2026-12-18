@@ -6,7 +6,8 @@ Only the latest release of **RemoteIt** is actively maintained with security fix
 
 ## Security Architecture
 
-- **No accounts or persistent storage**: Commands and on-demand screen snapshots are relayed in memory only.
+- **End-to-end encryption (WAN)**: Paired WAN sessions negotiate ephemeral per-client **ECDH P-256** keys and encrypt command/response payloads with **AES-256-GCM** (WebCrypto on the phone, `cryptography` on the desktop agent). The relay server only forwards opaque ciphertext and never sees session keys.
+- **No accounts or persistent storage**: Commands, encrypted envelopes, and on-demand screen snapshots are relayed in memory only.
 - **Ephemeral 6-digit pairing codes**: Generated with cryptographic randomness (`secrets` / `crypto.randomInt`). Clicking **New Code** or closing `RemoteIt.exe` immediately invalidates the code and disconnects all previously paired devices.
 - **Brute-force & abuse protection**:
   - WAN relay: max 8 failed pairing attempts/minute per IP, max 5 failed attempts per WebSocket connection, max 150 messages/second per socket, max 5 paired clients and 64 in-flight commands per PC, max 10 agents per IP.

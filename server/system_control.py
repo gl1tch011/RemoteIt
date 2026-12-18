@@ -1,3 +1,4 @@
+# Copyright (c) 2026 gl1tch011 — RemoteIt (MIT License)
 """Cross-platform OS control helpers for RemoteIt (Windows, macOS, Linux)."""
 
 from __future__ import annotations
@@ -335,7 +336,7 @@ class SystemController:
     # --- Browser & Apps ---
 
     def open_url(self, url: str) -> dict[str, Any]:
-        cleaned = url.strip()
+        cleaned = str(url or "").strip()[:2048]
         if not cleaned:
             cleaned = "https://www.google.com"
         elif re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", cleaned):
@@ -625,6 +626,10 @@ class SystemController:
             u32.SendInput(len(events), arr, ctypes.sizeof(INPUT))
 
     def keyboard_control(self, text: str | None = None, key: str | None = None, press_enter: bool = False) -> dict[str, Any]:
+        if text is not None:
+            text = str(text)[:4000]
+        if key is not None:
+            key = str(key)[:64]
         if not self.dry_run:
             if SYSTEM == "Windows":
                 import ctypes
@@ -636,7 +641,7 @@ class SystemController:
                         u32.keybd_event(0x0D, 0, 0, 0)
                         u32.keybd_event(0x0D, 0, 0x0002, 0)
                 if key:
-                    parts = [p.strip().lower() for p in key.split("+") if p.strip()]
+                    parts = [p.strip().lower() for p in key.split("+") if p.strip()][:4]
                     vks = [self._WIN_VK[p] for p in parts if p in self._WIN_VK]
                     for vk in vks:
                         u32.keybd_event(vk, 0, 0, 0)
@@ -689,6 +694,7 @@ class SystemController:
         return {"text": ""}
 
     def set_clipboard(self, text: str) -> dict[str, Any]:
+        text = str(text or "")[:100_000]
         if self.dry_run:
             self._dry_clipboard = text
             return {"ok": True, "length": len(text)}
@@ -820,6 +826,8 @@ class SystemController:
     def window_action(self, hwnd: int, action: str) -> dict[str, Any]:
         if action not in {"focus", "close"}:
             raise ValueError(f"Unsupported window action: {action}")
+        if int(hwnd) <= 0:
+            raise ValueError("Invalid window handle")
         if not self.dry_run and SYSTEM == "Windows":
             import ctypes
 
@@ -1170,7 +1178,6 @@ class SystemController:
         if SYSTEM != "Windows":
             return {"ok": False, "detail": "Audio switching is supported on Windows"}
         try:
-            import ctypes
             from ctypes import HRESULT, c_uint, c_void_p, c_wchar_p
             import comtypes  # type: ignore
 

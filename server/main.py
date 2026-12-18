@@ -1,4 +1,5 @@
-"""RemoteIt Desktop Agent — FastAPI server controlled by the Android & iOS app."""
+# Copyright (c) 2026 gl1tch011 — RemoteIt (MIT License)
+"""RemoteIt Desktop Agent — FastAPI server for remote PC control."""
 
 from __future__ import annotations
 
@@ -27,19 +28,20 @@ request_logs: deque[dict[str, Any]] = deque(maxlen=150)
 _lan_fails: dict[str, tuple[int, float]] = {}
 _LAN_MAX_FAILS = 10
 _LAN_WINDOW_SEC = 60.0
+_LAN_MAX_FAIL_IPS = 1000
 
 app = FastAPI(
     title="RemoteIt Desktop Agent",
     version=APP_VERSION,
-    description="Control your computer remotely from the RemoteIt Android & iOS app.",
+    description="Control your computer remotely from your phone.",
 )
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
     allow_credentials=False,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+    allow_headers=["Content-Type", "X-RemoteIt-Pin"],
 )
 
 
@@ -65,6 +67,11 @@ def _check_lan_rate(ip: str) -> None:
 
 def _record_lan_fail(ip: str) -> None:
     now = time.time()
+    if ip not in _lan_fails and len(_lan_fails) >= _LAN_MAX_FAIL_IPS:
+        for k in [k for k, v in _lan_fails.items() if now > v[1]]:
+            _lan_fails.pop(k, None)
+        if len(_lan_fails) >= _LAN_MAX_FAIL_IPS:
+            _lan_fails.pop(next(iter(_lan_fails)))
     entry = _lan_fails.get(ip)
     if not entry or now > entry[1]:
         _lan_fails[ip] = (1, now + _LAN_WINDOW_SEC)
@@ -556,7 +563,7 @@ if __name__ == "__main__":
     print("=" * 56)
     print(f"  RemoteIt Desktop Agent v{APP_VERSION}")
     if relay_url:
-        print(f"  WAN Control : {relay_url}")
+        print("  WAN Control : https://remoteit.app")
     print(f"  LAN Control : http://{lan_ip}:{port}")
     print(f"  Pairing Code: {_format_code(active_pin)}")
     print("  Keep this window open while controlling your PC.")

@@ -1,3 +1,4 @@
+# Copyright (c) 2026 gl1tch011 — RemoteIt (MIT License)
 """Outbound WebSocket WAN relay client for the RemoteIt Desktop Agent.
 
 Allows controlling the PC from anywhere over the internet without router
@@ -258,7 +259,12 @@ async def _relay_loop(
                 watcher = asyncio.create_task(_watch_regen()) if regen_event is not None else None
                 try:
                     async for raw in ws:
-                        msg = json.loads(raw)
+                        try:
+                            msg = json.loads(raw)
+                        except Exception:
+                            continue
+                        if not isinstance(msg, dict):
+                            continue
                         mtype = msg.get("type")
                         if mtype == "registered":
                             code = str(msg.get("code", ""))
@@ -267,7 +273,7 @@ async def _relay_loop(
                             formatted = msg.get("formatted") or f"{code[:3]} {code[3:]}"
                             if on_status:
                                 on_status("online", code)
-                            print(f"[WAN Relay] Connected! Pairing Code: {formatted}  ({relay_url})", flush=True)
+                            print(f"[WAN Relay] Connected! Pairing Code: {formatted}", flush=True)
                         elif mtype == "cmd":
                             req_id = msg.get("reqId")
                             method = str(msg.get("method", "GET"))
@@ -279,8 +285,8 @@ async def _relay_loop(
                             if method.upper() == "POST" and path == "/api/e2ee/hello" and isinstance(body, dict):
                                 sid = str(body.get("sid", ""))[:64]
                                 pub = str(body.get("public_key", ""))
-                                if not sid or not pub:
-                                    await ws.send(json.dumps({"type": "res", "reqId": req_id, "status": 400, "data": {"detail": "Missing sid or public_key"}}))
+                                if not sid or not pub or len(pub) > 256:
+                                    await ws.send(json.dumps({"type": "res", "reqId": req_id, "status": 400, "data": {"detail": "Invalid sid or public_key"}}))
                                     continue
                                 if len(e2ee_sessions) >= 16 and sid not in e2ee_sessions:
                                     e2ee_sessions.pop(next(iter(e2ee_sessions)))
@@ -302,6 +308,8 @@ async def _relay_loop(
                                     continue
                                 try:
                                     inner = e2ee_sess.decrypt_json(body)
+                                    if not isinstance(inner, dict):
+                                        raise ValueError("Invalid RPC payload")
                                     method = str(inner.get("method", "GET"))
                                     path = str(inner.get("path", "/api/status"))
                                     body = inner.get("body")

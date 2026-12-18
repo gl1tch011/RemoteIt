@@ -2,6 +2,12 @@
   "name": "remoteit-relay",
   "version": "1.0.0",
   "description": "RemoteIt WAN WebSocket relay & hosted web controller",
+  "author": "gl1tch011",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/gl1tch011/RemoteIt.git"
+  },
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

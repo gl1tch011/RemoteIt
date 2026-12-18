@@ -1,3 +1,4 @@
+# Copyright (c) 2026 gl1tch011 — RemoteIt (MIT License)
 """Modern Desktop GUI for RemoteIt (replaces the raw console window).
 
 Built with CustomTkinter using the same obsidian + crisp white + mint palette

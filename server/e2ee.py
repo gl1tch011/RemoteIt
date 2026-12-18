@@ -1,3 +1,4 @@
+# Copyright (c) 2026 gl1tch011 — RemoteIt (MIT License)
 """Lightweight ephemeral ECDH P-256 + AES-256-GCM E2EE helper for RemoteIt.
 
 Encrypts WAN relay command/response payloads end-to-end between the phone

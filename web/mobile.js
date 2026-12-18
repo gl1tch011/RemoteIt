@@ -1,3 +1,4 @@
+// Copyright (c) 2026 gl1tch011 — RemoteIt (MIT License)
 (() => {
   'use strict';
 
@@ -92,7 +93,7 @@
 
   function setErr(msg) { $('mPairErr').textContent = msg || ''; }
 
-  // Mount React Bits <CodeSlots />
+  // Mount CodeSlots
   const codeSlots = window.mountCodeSlots($('mCodeSlotsMount'), {
     length: 6,
     slotSize: 44,
@@ -590,12 +591,6 @@
       macros.splice(idx, 1);
       saveMacros();
       renderMacros();
-    } else if (t.dataset.macro !== undefined) {
-      const m = macros[Number(t.dataset.macro)];
-      if (m) {
-        if (/^https?:\/\//i.test(m.value)) run(`Opened ${m.label}`, 'POST', '/api/open-url', { url: m.value });
-        else run(`Macro: ${m.label}`, 'POST', '/api/keyboard', { key: m.value });
-      }
     } else if (t.dataset.mmute) {
       const pid = Number(t.dataset.mmute);
       const next = t.dataset.muted !== '1';
@@ -1184,6 +1179,13 @@
     if (/^https?:\/\//i.test(m.value)) run(`Opened ${m.label}`, 'POST', '/api/open-url', { url: m.value });
     else run(`Macro: ${m.label}`, 'POST', '/api/keyboard', { key: m.value });
   });
+  $('mMacroGrid').addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const tile = e.target.closest('[data-macro]');
+    if (!tile) return;
+    e.preventDefault();
+    tile.click();
+  });
   $('mMacroAddToggle').addEventListener('click', () => {
     const f = $('mMacroForm');
     f.hidden = !f.hidden;
@@ -1194,6 +1196,9 @@
     const label = $('mMacroLabel').value.trim();
     const value = $('mMacroValue').value.trim();
     if (!label || !value) return;
+    if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(value) && !/^https?:\/\//i.test(value)) {
+      return toast('Only http:// or https:// URLs are allowed');
+    }
     macros.push({ label, value });
     saveMacros();
     renderMacros();

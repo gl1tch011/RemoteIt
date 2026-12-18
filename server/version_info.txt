@@ -15,11 +15,11 @@ VSVersionInfo(
         StringTable(
           '040904B0',
           [
-            StringStruct('CompanyName', 'RemoteIt'),
+            StringStruct('CompanyName', 'gl1tch011'),
             StringStruct('FileDescription', 'RemoteIt Desktop — Remote Control Agent'),
             StringStruct('FileVersion', '1.0.0.0'),
             StringStruct('InternalName', 'RemoteIt'),
-            StringStruct('LegalCopyright', 'Copyright (c) 2026 RemoteIt'),
+            StringStruct('LegalCopyright', 'Copyright (c) 2026 gl1tch011'),
             StringStruct('OriginalFilename', 'RemoteIt.exe'),
             StringStruct('ProductName', 'RemoteIt'),
             StringStruct('ProductVersion', '1.0.0.0')

@@ -1,91 +1,78 @@
 # RemoteIt
 
-Control your computer remotely from **anywhere in the world (WAN)** or over **local Wi-Fi (LAN)** — from **Android, iOS, or any browser**.
+Control your computer remotely from your phone — over **WAN** (anywhere, no port forwarding) or **local Wi-Fi (LAN)** — using a temporary **6-digit pairing code** or **QR code**.
 
 - **Website:** https://remoteit.app
-- **WAN Relay:** https://remoteit-732466503105.us-east1.run.app
+- **Windows Download:** [RemoteIt.exe (latest)](https://github.com/gl1tch011/RemoteIt/releases/latest/download/RemoteIt.exe)
+- **Author:** [@gl1tch011](https://github.com/gl1tch011)
 
-## How WAN Control Works (Zero Port-Forwarding)
+## How It Works
 
-1. Your PC runs `server/main.py` and opens an encrypted outbound WebSocket (`WSS`) to the hosted Cloud Run relay (`relay/`).
-2. The relay assigns a **6-digit pairing code** printed in your terminal.
-3. Open the live URL on your phone or browser from anywhere, enter the **6-digit pairing code**, and control your PC.
+1. Download and run **RemoteIt.exe** on your Windows PC (no installation or Python required).
+2. Open **https://remoteit.app** on your phone.
+3. Enter the **6-digit pairing code** (or scan the QR code) shown in the desktop window.
 
 ## Features
 
-- **Volume & Media Control** — Volume up/down, quick presets (0–100%), mute/unmute, play/pause, next & previous track.
-- **Open Google & Web** — One-tap **Open Google**, plus quick Google search or direct URL launch.
-- **App Launcher** — Launch Chrome, VS Code, Terminal, Spotify, Discord, Calculator, Notes, Files, YouTube, and more (Windows, macOS, Linux).
-- **Shutdown Timer & Power** — Schedule shutdown, restart, or sleep with presets (5m, 15m, 30m, 1h, 2h) or custom minutes, live countdown, and cancel; plus instant Lock, Sleep, Restart, and Shutdown.
-- **Live PC Screen** — Capture live JPEG snapshots of your primary desktop monitor over WAN or LAN.
-- **Development Screen** — Built-in **Dev** tab with pairing config, latency, CPU/RAM/uptime telemetry, and live request logs.
-- **6-Digit Pairing Code Security** — Every remote session pairs with a 6-digit code with per-IP rate limiting on the relay.
+- **End-to-End Encryption (E2EE)** — Ephemeral ECDH P-256 + AES-256-GCM encryption between your phone and PC over the WAN relay.
+- **Volume & Per-App Mixer** — Master volume slider, mute, equalizer feedback, per-app volume/mute controls (Windows), and audio output switcher.
+- **Touchpad, Keyboard & Shortcuts** — 1-finger move/tap, 2-finger scroll/right-click, Unicode text input, and common OS shortcuts.
+- **Live Screen & Multi-Monitor** — On-demand or auto-refresh screen capture, tap-to-click, snapshot saving, and monitor switching.
+- **Air Laser, Air Draw & Presenter** — On-screen click-through laser pointer, live freehand annotation overlay, and PowerPoint controls with stopwatch.
+- **Apps, Stream Deck & Task Switcher** — Quick app launcher, custom macro tiles (shortcuts or URLs), and open window focus/close.
+- **Media & Now Playing** — Play/pause, next/previous, and live track display for Spotify, YouTube, YouTube Music, SoundCloud, and VLC.
+- **Quick Drop & Reverse Drop** — Send files up to 5 MB from phone to PC (`Downloads`) or share a file from PC back to your phone.
+- **Clipboard Sync & Voice Control** — Two-way clipboard sync and voice commands (EN / AZ / TR).
+- **Power, Timers & Focus Overlay** — Lock, sleep, restart, shutdown, countdown timer, Wake-on-LAN, and on-screen Pomodoro pill.
+- **Privacy & Safety** — Screen curtain (blackout), Boss Key (with optional shake-to-trigger), quick scenes, and live activity log.
+- **Desktop Convenience** — Minimize to system tray, optional start with Windows, and automatic update notifications.
 
 ## Repository Structure
 
 ```text
 RemoteIt/
-├── relay/           # Hosted Node.js WebSocket WAN relay (Google Cloud Run)
-│   ├── server.js
-│   ├── package.json
-│   └── test_relay.js
-├── server/          # Cross-platform Python (FastAPI) desktop agent
+├── server/          # Python desktop GUI (CustomTkinter) & FastAPI agent
+│   ├── desktop_app.py
 │   ├── main.py
 │   ├── relay_client.py
 │   ├── system_control.py
-│   ├── requirements.txt
-│   └── test_server.py
-├── web/             # Website-style UI & live studio (served by relay & agent)
-│   ├── index.html
-│   ├── styles.css
-│   └── app.js
-└── mobile/          # React Native (Expo) app for Android & iOS
-    ├── App.tsx
-    ├── app.json
-    ├── package.json
-    └── src/
+│   ├── e2ee.py
+│   └── requirements.txt
+├── relay/           # Self-hostable Node.js WebSocket WAN relay
+│   ├── server.js
+│   ├── package.json
+│   └── test_relay.js
+└── web/             # Desktop landing page & mobile web controller
 ```
 
-## Quick Start
-
-### 1. Run the Desktop Agent (on your computer)
+## Running from Source
 
 ```bash
 cd server
 python3 -m venv .venv
 source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-python main.py
+python desktop_app.py
 ```
 
-The agent automatically connects to the live WAN relay (`https://remoteit-732466503105.us-east1.run.app`) and prints your **6-digit pairing code**.
+Environment options:
+- `REMOTEIT_RELAY_URL=off` — Run in LAN-only mode (no external traffic).
+- `REMOTEIT_RELAY_URL=https://your-relay.example.com` — Point to your own self-hosted relay.
+- `REMOTEIT_PIN=123456` — Use a fixed pairing code.
+- `REMOTEIT_DRY_RUN=1` — Test without triggering OS actions.
 
-> Tip: Set `REMOTEIT_RELAY_URL=off` for LAN-only mode, `REMOTEIT_PIN=123456` for a fixed PIN, or `REMOTEIT_DRY_RUN=1` to test without changing volume or shutting down your PC.
-
-### 2. Run the Mobile App (Android & iOS)
+## Self-Hosting the Relay
 
 ```bash
-cd mobile
+cd relay
 npm install
-npx expo start
+npm start
 ```
 
-- Scan the QR code with **Expo Go** on **Android** or **iOS** (or press `a` for Android emulator / `i` for iOS simulator).
-- Open the **Dev** tab in the app, enter your computer's Local URL (e.g. `http://192.168.1.10:8765`) and 6-digit PIN, and tap **Connect & Test**.
+## Security
 
-## API Endpoints
+See [SECURITY.md](SECURITY.md) for the security architecture and vulnerability reporting process.
 
-| Method | Path | Description |
-| --- | --- | --- |
-| `GET` | `/api/health` | Public health check |
-| `GET` | `/api/status` | System telemetry, volume, and active power timer |
-| `GET` | `/api/apps` | List available apps |
-| `POST` | `/api/volume` | `{ "action": "up" \| "down" \| "mute" \| "set", "value"?: 0-100 }` |
-| `POST` | `/api/media` | `{ "action": "play_pause" \| "next" \| "prev" }` |
-| `POST` | `/api/open-google` | Open Google (optional `?query=...`) |
-| `POST` | `/api/open-url` | `{ "url": "..." }` (URL or Google search term) |
-| `POST` | `/api/open-app` | `{ "app_id": "vscode" }` |
-| `POST` | `/api/power` | `{ "action": "lock" \| "sleep" \| "restart" \| "shutdown" }` |
-| `GET/POST/DELETE` | `/api/power/timer` | Read, schedule, or cancel shutdown/restart/sleep timer |
-| `GET` | `/api/screen` | JPEG snapshot of primary desktop monitor |
-| `GET/DELETE` | `/api/logs` | View or clear recent HTTP command logs |
+## License
+
+MIT © 2026 [gl1tch011](https://github.com/gl1tch011). See [LICENSE](LICENSE).

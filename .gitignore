@@ -5,16 +5,19 @@ __pycache__/
 .venv/
 venv/
 .pytest_cache/
+build/
+dist/
+*.spec
 
-# Node / Expo
-mobile/node_modules/
-mobile/.expo/
-mobile/dist/
-mobile/web-build/
+# Node / Relay
 relay/node_modules/
 relay/public/
 npm-debug.log*
 yarn-debug.log*
+
+# Local config & secrets
+.env*
+.firebaserc
 
 # OS / IDE
 .DS_Store

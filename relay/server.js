@@ -1,3 +1,4 @@
+// Copyright (c) 2026 gl1tch011 — RemoteIt (MIT License)
 'use strict';
 
 const crypto = require('crypto');
@@ -26,6 +27,7 @@ const MIME = {
 };
 
 const MAX_AGENTS = 5000;
+const MAX_CLIENTS = 10_000;
 const MAX_AGENTS_PER_IP = 10;
 const MAX_CLIENTS_PER_AGENT = 5;
 const MAX_PENDING_PER_AGENT = 64;
@@ -59,6 +61,8 @@ function applySecurityHeaders(res) {
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('Permissions-Policy', 'camera=(), geolocation=(), payment=(), microphone=(self)');
   res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
 }
 
 function createRelayServer() {
@@ -146,8 +150,7 @@ function createRelayServer() {
         JSON.stringify({
           ok: true,
           service: 'RemoteIt WAN Relay',
-          version: '1.1.0',
-          online_agents: agentsByCode.size,
+          version: '1.0.0',
         })
       );
       return;
@@ -205,7 +208,11 @@ function createRelayServer() {
       socket.destroy();
       return;
     }
-    const ip = (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || 'unknown';
+    const xff = String(req.headers['x-forwarded-for'] || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const ip = xff.length ? xff[xff.length - 1] : (req.socket.remoteAddress || 'unknown');
     if (urlPath === '/ws/agent') {
       const ipCount = agentCountByIp.get(ip) || 0;
       if (agentsByCode.size >= MAX_AGENTS || ipCount >= MAX_AGENTS_PER_IP) {
@@ -213,6 +220,10 @@ function createRelayServer() {
         socket.destroy();
         return;
       }
+    } else if (wss.clients.size >= MAX_CLIENTS) {
+      socket.write('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n');
+      socket.destroy();
+      return;
     }
     if (typeof socket.setNoDelay === 'function') socket.setNoDelay(true);
     wss.handleUpgrade(req, socket, head, (ws) => {
@@ -224,6 +235,7 @@ function createRelayServer() {
   });
 
   wss.on('connection', (ws) => {
+    ws.on('error', () => {});
     ws.on('pong', () => {
       ws._alive = true;
     });
@@ -252,6 +264,10 @@ function createRelayServer() {
         msg = JSON.parse(String(raw));
       } catch {
         safeSend(ws, { type: 'error', detail: 'Invalid JSON' });
+        return;
+      }
+      if (!msg || typeof msg !== 'object' || Array.isArray(msg)) {
+        safeSend(ws, { type: 'error', detail: 'Invalid message' });
         return;
       }
 
@@ -350,6 +366,10 @@ function createRelayServer() {
         safeSend(ws, { type: 'error', detail: 'Invalid JSON' });
         return;
       }
+      if (!msg || typeof msg !== 'object' || Array.isArray(msg)) {
+        safeSend(ws, { type: 'error', detail: 'Invalid message' });
+        return;
+      }
 
       if (msg.type === 'pair') {
         if (isRateLimited(ws._ip)) {
@@ -430,7 +450,7 @@ function createRelayServer() {
     });
   }
 
-  // Heartbeat keeps Cloud Run WebSockets alive and cleans dead peers + expired rate-limit entries
+  // Heartbeat keeps proxied WebSockets alive and cleans dead peers + expired rate-limit entries
   const heartbeat = setInterval(() => {
     const now = Date.now();
     for (const [ip, entry] of failByIp) {
@@ -455,7 +475,7 @@ function createRelayServer() {
 if (require.main === module) {
   const { server } = createRelayServer();
   server.listen(PORT, '0.0.0.0', () => {
-    console.log(`RemoteIt WAN Relay listening on 0.0.0.0:${PORT} (static: ${STATIC_DIR})`);
+    console.log(`RemoteIt WAN Relay listening on 0.0.0.0:${PORT}`);
   });
 }
 
