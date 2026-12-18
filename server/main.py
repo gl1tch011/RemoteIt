@@ -1,0 +1,206 @@
+"""RemoteIt Desktop Agent — FastAPI server controlled by the Android & iOS app."""
+
+from __future__ import annotations
+
+import os
+import secrets
+import time
+from collections import deque
+from typing import Any, Literal
+
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
+
+from system_control import SystemController, get_lan_ip
+
+APP_VERSION = "0.1.0"
+DEFAULT_PIN = os.getenv("REMOTEIT_PIN") or f"{secrets.randbelow(1_000_000):06d}"
+
+controller = SystemController()
+request_logs: deque[dict[str, Any]] = deque(maxlen=150)
+
+app = FastAPI(
+    title="RemoteIt Desktop Agent",
+    version=APP_VERSION,
+    description="Control your computer remotely from the RemoteIt Android & iOS app.",
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.middleware("http")
+async def log_requests(request: Request, call_next):
+    start = time.perf_counter()
+    response = await call_next(request)
+    elapsed_ms = round((time.perf_counter() - start) * 1000, 1)
+    if not request.url.path.startswith("/api/logs"):
+        request_logs.appendleft(
+            {
+                "id": f"{int(time.time() * 1000)}-{secrets.token_hex(2)}",
+                "timestamp": time.strftime("%H:%M:%S"),
+                "method": request.method,
+                "path": request.url.path,
+                "status": response.status_code,
+                "duration_ms": elapsed_ms,
+                "client": request.client.host if request.client else "unknown",
+            }
+        )
+    return response
+
+
+def require_pin(x_remoteit_pin: str | None = Header(default=None)) -> None:
+    expected = os.getenv("REMOTEIT_PIN", DEFAULT_PIN)
+    if expected and x_remoteit_pin != expected:
+        raise HTTPException(status_code=401, detail="Invalid or missing X-RemoteIt-Pin header")
+
+
+# --- Schemas ---
+
+
+class VolumeRequest(BaseModel):
+    action: Literal["up", "down", "mute", "set"]
+    value: int | None = Field(default=None, ge=0, le=100)
+    step: int = Field(default=10, ge=1, le=50)
+
+
+class MediaRequest(BaseModel):
+    action: Literal["play_pause", "next", "prev"]
+
+
+class OpenUrlRequest(BaseModel):
+    url: str = Field(default="https://www.google.com", max_length=2048)
+
+
+class OpenAppRequest(BaseModel):
+    app_id: str = Field(min_length=1, max_length=64)
+
+
+class PowerRequest(BaseModel):
+    action: Literal["lock", "sleep", "restart", "shutdown"]
+
+
+class PowerTimerRequest(BaseModel):
+    action: Literal["shutdown", "restart", "sleep"] = "shutdown"
+    seconds: int = Field(ge=5, le=86400)
+
+
+# --- Public Info ---
+
+
+@app.get("/api/health")
+def health() -> dict[str, Any]:
+    return {"ok": True, "service": "RemoteIt", "version": APP_VERSION}
+
+
+# --- Protected Endpoints ---
+
+
+@app.get("/api/status", dependencies=[Depends(require_pin)])
+def status() -> dict[str, Any]:
+    return controller.get_status()
+
+
+@app.get("/api/apps", dependencies=[Depends(require_pin)])
+def list_apps() -> dict[str, Any]:
+    return {"apps": controller.list_apps()}
+
+
+@app.post("/api/volume", dependencies=[Depends(require_pin)])
+def volume(body: VolumeRequest) -> dict[str, Any]:
+    try:
+        return controller.set_volume(body.action, value=body.value, step=body.step)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/media", dependencies=[Depends(require_pin)])
+def media(body: MediaRequest) -> dict[str, Any]:
+    try:
+        return controller.media_control(body.action)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/open-url", dependencies=[Depends(require_pin)])
+def open_url(body: OpenUrlRequest) -> dict[str, Any]:
+    return controller.open_url(body.url)
+
+
+@app.post("/api/open-google", dependencies=[Depends(require_pin)])
+def open_google(query: str | None = None) -> dict[str, Any]:
+    return controller.open_url(query if query else "https://www.google.com")
+
+
+@app.post("/api/open-app", dependencies=[Depends(require_pin)])
+def open_app(body: OpenAppRequest) -> dict[str, Any]:
+    try:
+        return controller.open_app(body.app_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@app.post("/api/power", dependencies=[Depends(require_pin)])
+def power(body: PowerRequest) -> dict[str, Any]:
+    return controller.execute_power(body.action)
+
+
+@app.get("/api/power/timer", dependencies=[Depends(require_pin)])
+def get_timer() -> dict[str, Any]:
+    return controller.get_power_timer()
+
+
+@app.post("/api/power/timer", dependencies=[Depends(require_pin)])
+def set_timer(body: PowerTimerRequest) -> dict[str, Any]:
+    try:
+        return controller.schedule_power_timer(body.action, body.seconds)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.delete("/api/power/timer", dependencies=[Depends(require_pin)])
+def cancel_timer() -> dict[str, Any]:
+    return controller.cancel_power_timer()
+
+
+@app.get("/api/screen", dependencies=[Depends(require_pin)])
+def screen_snapshot() -> Response:
+    frame = controller.capture_screen_jpeg()
+    if frame is None:
+        raise HTTPException(status_code=503, detail="Screen capture unavailable in this environment")
+    return Response(content=frame, media_type="image/jpeg")
+
+
+@app.get("/api/logs", dependencies=[Depends(require_pin)])
+def get_logs(limit: int = 50) -> dict[str, Any]:
+    bounded = max(1, min(150, limit))
+    return {"logs": list(request_logs)[:bounded]}
+
+
+@app.delete("/api/logs", dependencies=[Depends(require_pin)])
+def clear_logs() -> dict[str, Any]:
+    request_logs.clear()
+    return {"cleared": True}
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    port = int(os.getenv("REMOTEIT_PORT", "8765"))
+    pin = os.getenv("REMOTEIT_PIN", DEFAULT_PIN)
+    lan_ip = get_lan_ip()
+    print("=" * 52)
+    print(f"  RemoteIt Desktop Agent v{APP_VERSION}")
+    print(f"  Local URL : http://{lan_ip}:{port}")
+    print(f"  Pairing PIN: {pin}")
+    print(f"  Dry Run   : {controller.dry_run}")
+    print("=" * 52)
+    uvicorn.run(app, host="0.0.0.0", port=port)
