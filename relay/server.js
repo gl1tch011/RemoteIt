@@ -156,9 +156,12 @@ function createRelayServer() {
       return;
     }
 
-    // Serve static web UI (also handles /web/ prefix for consistency)
+    // Serve static web UI (also handles /web/ prefix and clean routes)
     let rel = urlPath.replace(/^\/web(?=\/|$)/, '') || '/';
     if (rel === '/') rel = '/index.html';
+    else if (rel === '/privacy') rel = '/privacy.html';
+    else if (rel === '/terms') rel = '/terms.html';
+    else if (rel === '/remote') rel = '/mobile.html';
     const filePath = path.resolve(STATIC_DIR, '.' + rel);
     if (filePath !== STATIC_DIR && !filePath.startsWith(STATIC_PREFIX)) {
       res.writeHead(403);

@@ -532,6 +532,20 @@ if getattr(sys, "frozen", False):
 else:
     WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 if WEB_DIR.is_dir():
+    from fastapi.responses import FileResponse
+
+    @app.get("/privacy", include_in_schema=False)
+    def _page_privacy() -> FileResponse:
+        return FileResponse(str(WEB_DIR / "privacy.html"))
+
+    @app.get("/terms", include_in_schema=False)
+    def _page_terms() -> FileResponse:
+        return FileResponse(str(WEB_DIR / "terms.html"))
+
+    @app.get("/remote", include_in_schema=False)
+    def _page_remote() -> FileResponse:
+        return FileResponse(str(WEB_DIR / "mobile.html"))
+
     app.mount("/", StaticFiles(directory=str(WEB_DIR), html=True), name="web")
 
 

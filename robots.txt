@@ -1,5 +1,7 @@
 User-agent: *
 Allow: /
+Disallow: /remote
+Disallow: /remote.html
 Disallow: /mobile.html
 Disallow: /web/mobile.html
 

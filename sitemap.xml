@@ -6,17 +6,12 @@
     <priority>1.0</priority>
   </url>
   <url>
-    <loc>https://remoteit.app/web/desktop.html</loc>
-    <lastmod>2026-12-18</lastmod>
-    <priority>0.9</priority>
-  </url>
-  <url>
-    <loc>https://remoteit.app/web/privacy.html</loc>
+    <loc>https://remoteit.app/privacy</loc>
     <lastmod>2026-12-18</lastmod>
     <priority>0.5</priority>
   </url>
   <url>
-    <loc>https://remoteit.app/web/terms.html</loc>
+    <loc>https://remoteit.app/terms</loc>
     <lastmod>2026-12-18</lastmod>
     <priority>0.5</priority>
   </url>

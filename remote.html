@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>RemoteIt</title>
+  <script>
+    var isMob = /Android|iPhone|iPad|iPod|Mobile|Opera Mini|IEMobile/i.test(navigator.userAgent) ||
+      (navigator.maxTouchPoints > 1 && window.innerWidth < 1024);
+    location.replace((isMob ? '/web/mobile.html' : '/') + location.search + location.hash);
+  </script>
+</head>
+<body style="margin:0;background:#090b10"></body>
+</html>

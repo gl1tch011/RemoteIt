@@ -2,7 +2,7 @@
   "name": "RemoteIt — Mobile Remote",
   "short_name": "RemoteIt",
   "description": "Control your computer from anywhere with a 6-digit pairing code.",
-  "start_url": "./mobile.html",
+  "start_url": "/remote",
   "display": "standalone",
   "background_color": "#090b10",
   "theme_color": "#090b10",

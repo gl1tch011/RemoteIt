@@ -7,7 +7,7 @@
     (function () {
       var isMob = /Android|iPhone|iPad|iPod|Mobile|Opera Mini|IEMobile/i.test(navigator.userAgent) ||
         (navigator.maxTouchPoints > 1 && window.innerWidth < 1024);
-      if (!isMob) location.replace('desktop.html');
+      if (!isMob) location.replace('/');
     })();
   </script>
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -1168,5 +1168,6 @@
 
   <script src="code-slots.js"></script>
   <script src="mobile.js"></script>
+  <script>try{if(location.protocol!=='file:'&&/^\/(web\/)?mobile(\.html)?$/i.test(location.pathname))history.replaceState(null,'','/remote'+location.search+location.hash);}catch(e){}</script>
 </body>
 </html>
