@@ -646,12 +646,14 @@ void main() {
     if (!el) return;
     mountDotField(el, {
       ...PRESETS.dotfield,
+      dotRadius: 1.45,
+      dotSpacing: 17,
       gradientFrom: '#76dcb4',
       gradientTo: '#5227FF',
-      baseOpacity: 0.36,
-      glowRadius: 170,
-      glowIntensity: 0.7,
-      opacity: 0.52,
+      baseOpacity: 0.56,
+      glowRadius: 210,
+      glowIntensity: 1.0,
+      opacity: 0.78,
       lightMode: false,
     });
   };
