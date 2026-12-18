@@ -72,6 +72,24 @@ function createRelayServer() {
   const agentCountByIp = new Map();
   // ip -> { count, resetAt } for failed pairing rate limiting
   const failByIp = new Map();
+  // ip -> 1..5 star rating (deduplicated per IP, capped)
+  const ratingsByIp = new Map();
+  const MAX_RATINGS = 10_000;
+
+  function getClientIp(req) {
+    const xff = String(req.headers['x-forwarded-for'] || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    return xff.length ? xff[xff.length - 1] : (req.socket.remoteAddress || 'unknown');
+  }
+
+  function getRatingSummary() {
+    let sum = 0;
+    for (const v of ratingsByIp.values()) sum += v;
+    const count = ratingsByIp.size;
+    return { count, average: count ? Math.round((sum / count) * 10) / 10 : 0 };
+  }
 
   function isRateLimited(ip) {
     const entry = failByIp.get(ip);
@@ -115,16 +133,10 @@ function createRelayServer() {
 
     if (req.method === 'OPTIONS') {
       res.setHeader('Access-Control-Allow-Origin', '*');
-      res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, HEAD, OPTIONS');
       res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
       res.writeHead(204);
       res.end();
-      return;
-    }
-
-    if (req.method !== 'GET' && req.method !== 'HEAD') {
-      res.writeHead(405);
-      res.end('Method Not Allowed');
       return;
     }
 
@@ -140,6 +152,62 @@ function createRelayServer() {
     if (urlPath.includes('\0')) {
       res.writeHead(400);
       res.end('Bad Request');
+      return;
+    }
+
+    if (urlPath === '/api/rating') {
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Cache-Control', 'no-store');
+      if (req.method === 'GET' || req.method === 'HEAD') {
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(req.method === 'HEAD' ? undefined : JSON.stringify(getRatingSummary()));
+        return;
+      }
+      if (req.method === 'POST') {
+        let raw = '';
+        let tooBig = false;
+        req.on('data', (chunk) => {
+          raw += chunk;
+          if (raw.length > 256) {
+            tooBig = true;
+            req.destroy();
+          }
+        });
+        req.on('end', () => {
+          if (tooBig) {
+            if (!res.headersSent) { res.writeHead(413); res.end('Payload Too Large'); }
+            return;
+          }
+          let body;
+          try { body = JSON.parse(raw || '{}'); } catch {
+            res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ detail: 'Invalid JSON' }));
+            return;
+          }
+          const stars = Number(body && body.stars);
+          if (!Number.isInteger(stars) || stars < 1 || stars > 5) {
+            res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ detail: 'stars must be an integer 1..5' }));
+            return;
+          }
+          const ip = getClientIp(req);
+          if (!ratingsByIp.has(ip) && ratingsByIp.size >= MAX_RATINGS) {
+            ratingsByIp.delete(ratingsByIp.keys().next().value);
+          }
+          ratingsByIp.set(ip, stars);
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ ok: true, stars, ...getRatingSummary() }));
+        });
+        return;
+      }
+      res.writeHead(405);
+      res.end('Method Not Allowed');
+      return;
+    }
+
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      res.writeHead(405);
+      res.end('Method Not Allowed');
       return;
     }
 
@@ -211,11 +279,7 @@ function createRelayServer() {
       socket.destroy();
       return;
     }
-    const xff = String(req.headers['x-forwarded-for'] || '')
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const ip = xff.length ? xff[xff.length - 1] : (req.socket.remoteAddress || 'unknown');
+    const ip = getClientIp(req);
     if (urlPath === '/ws/agent') {
       const ipCount = agentCountByIp.get(ip) || 0;
       if (agentsByCode.size >= MAX_AGENTS || ipCount >= MAX_AGENTS_PER_IP) {

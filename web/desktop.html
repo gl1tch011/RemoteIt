@@ -24,6 +24,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="pill-nav.css" />
+  <link rel="stylesheet" href="peek-rating.css" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -334,6 +335,25 @@
         </div>
       </div>
     </section>
+
+    <section class="rating-strip" aria-label="Overall rating">
+      <div class="container">
+        <div class="rating-strip-inner">
+          <div class="rating-summary">
+            <span class="rating-kicker">Overall Rating</span>
+            <div class="rating-score-row">
+              <span class="rating-avg" id="overallAvg">—</span>
+              <span class="rating-of">/ 5</span>
+              <span class="rating-count" id="overallCount">Be the first to rate</span>
+            </div>
+          </div>
+          <div class="rating-control">
+            <div id="overallRatingMount"></div>
+            <span class="rating-hint" id="overallHint">Click a star to rate RemoteIt</span>
+          </div>
+        </div>
+      </div>
+    </section>
   </main>
 
   <footer class="site-footer">
@@ -472,9 +492,35 @@
     </div>
   </div>
 
+  <!-- Post-Donate Rating Card -->
+  <div id="rateModal" class="modal-backdrop donate-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="rateTitle">
+    <div class="donate-card rate-card" id="rateCard">
+      <div class="donate-spot" aria-hidden="true"></div>
+      <div class="donate-bar">
+        <span class="donate-status">
+          <span class="status-dot"></span>
+          Quick feedback
+        </span>
+        <button type="button" class="donate-close" id="rateCloseX" aria-label="Close">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="rate-body">
+        <h3 id="rateTitle">How’s RemoteIt?</h3>
+        <p class="rate-sub">Tap a star — helps other people find it.</p>
+        <div class="rate-stage" id="modalRatingMount"></div>
+        <p class="rate-feedback" id="rateFeedback"></p>
+      </div>
+      <div class="rate-footer">
+        <button type="button" class="btn btn-ghost donate-skip" id="rateSkipBtn">Skip</button>
+      </div>
+    </div>
+  </div>
+
   <script src="pill-nav.js"></script>
   <script src="magnet.js"></script>
   <script src="dot-field.js"></script>
+  <script src="peek-rating.js"></script>
   <script>
     window.initDesktopDotField('bgDotField');
     window.mountPillNav(document.getElementById('pillNavMount'), {
@@ -498,6 +544,11 @@
       });
     }
     (() => {
+      const API_BASE = location.hostname.endsWith('.run.app')
+        ? location.origin
+        : 'https://remoteit-732466503105.us-east1.run.app';
+      const LABELS = ['Poor', 'Fair', 'Good', 'Great', 'Superb'];
+
       const modal = document.getElementById('donateModal');
       const card = document.getElementById('donateCard');
       const bar = document.getElementById('donateBar');
@@ -505,8 +556,135 @@
       const level = document.getElementById('brewLevel');
       const sub = document.getElementById('brewSub');
       const cta = document.getElementById('donateCta');
-      if (!modal) return;
 
+      const rateModal = document.getElementById('rateModal');
+      const rateCard = document.getElementById('rateCard');
+      const rateFeedback = document.getElementById('rateFeedback');
+      const overallAvg = document.getElementById('overallAvg');
+      const overallCount = document.getElementById('overallCount');
+      const overallHint = document.getElementById('overallHint');
+
+      let myRating = Number(localStorage.getItem('remoteit_rated') || 0);
+      let serverSummary = { average: 0, count: 0 };
+
+      const updateSummaryUI = (avg, count) => {
+        serverSummary = { average: Number(avg) || 0, count: Number(count) || 0 };
+        if (serverSummary.count > 0) {
+          overallAvg.textContent = serverSummary.average.toFixed(1);
+          overallCount.textContent = `${serverSummary.count} ${serverSummary.count === 1 ? 'rating' : 'ratings'}`;
+        } else if (myRating > 0) {
+          overallAvg.textContent = myRating.toFixed(1);
+          overallCount.textContent = '1 rating';
+        } else {
+          overallAvg.textContent = '—';
+          overallCount.textContent = 'Be the first to rate';
+        }
+        overallHint.textContent = myRating > 0
+          ? `You rated ${myRating}/5 (${LABELS[myRating - 1]})`
+          : 'Click a star to rate RemoteIt';
+      };
+
+      const submitRating = async (stars, fromModal) => {
+        if (!stars || stars < 1 || stars > 5) return;
+        const prev = myRating;
+        myRating = stars;
+        try { localStorage.setItem('remoteit_rated', String(stars)); } catch (e) {}
+        if (footerRating) footerRating.setValue(stars);
+        if (modalRating) modalRating.setValue(stars);
+        if (fromModal) {
+          rateFeedback.textContent = `Thanks for rating ${stars}/5 — ${LABELS[stars - 1]}`;
+        }
+        try {
+          const r = await fetch(`${API_BASE}/api/rating`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ stars }),
+          });
+          if (r.ok) {
+            const d = await r.json();
+            updateSummaryUI(d.average, d.count);
+          } else {
+            updateSummaryUI(serverSummary.count ? serverSummary.average : stars, serverSummary.count || 1);
+          }
+        } catch (e) {
+          updateSummaryUI(prev ? stars : stars, serverSummary.count || 1);
+        }
+        if (fromModal) {
+          setTimeout(() => { rateModal.hidden = true; }, 1100);
+        }
+      };
+
+      const footerRating = window.mountPeekRating(document.getElementById('overallRatingMount'), {
+        defaultValue: myRating,
+        count: 5,
+        shape: 'star',
+        labels: LABELS,
+        activeColor: '#ffb627',
+        idleColor: '#3f4656',
+        tipColor: '#1a1f2b',
+        tipTextColor: '#f4f6f9',
+        size: 26,
+        lift: 5,
+        magnify: 1.15,
+        riseDuration: 300,
+        popScale: 1.28,
+        showTip: true,
+        allowClear: false,
+        ariaLabel: 'Rate RemoteIt',
+        onChange: (v) => submitRating(v, false),
+      });
+
+      const modalRating = window.mountPeekRating(document.getElementById('modalRatingMount'), {
+        defaultValue: myRating,
+        count: 5,
+        shape: 'star',
+        labels: LABELS,
+        activeColor: '#ffb627',
+        idleColor: '#3f4656',
+        tipColor: '#1a1f2b',
+        tipTextColor: '#f4f6f9',
+        size: 36,
+        lift: 7,
+        magnify: 1.18,
+        riseDuration: 320,
+        popScale: 1.32,
+        showTip: true,
+        allowClear: false,
+        ariaLabel: 'Rate RemoteIt',
+        onChange: (v) => submitRating(v, true),
+      });
+
+      updateSummaryUI(0, 0);
+      fetch(`${API_BASE}/api/rating`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (!d) return;
+          updateSummaryUI(d.average, d.count);
+          if (!myRating && d.average > 0 && footerRating) {
+            footerRating.setValue(Math.round(d.average));
+          }
+        })
+        .catch(() => {});
+
+      const openRate = () => {
+        if (!rateModal || myRating > 0) return;
+        rateFeedback.textContent = '';
+        rateModal.hidden = false;
+      };
+      const closeRate = () => { if (rateModal) rateModal.hidden = true; };
+
+      if (rateCard) {
+        rateCard.addEventListener('pointermove', (e) => {
+          const r = rateCard.getBoundingClientRect();
+          rateCard.style.setProperty('--mx', `${e.clientX - r.left}px`);
+          rateCard.style.setProperty('--my', `${e.clientY - r.top}px`);
+        });
+      }
+      document.getElementById('rateCloseX')?.addEventListener('click', closeRate);
+      document.getElementById('rateSkipBtn')?.addEventListener('click', closeRate);
+      rateModal?.addEventListener('click', (e) => { if (e.target === rateModal) closeRate(); });
+
+      if (!modal) return;
       const presets = {
         1: { y: 72, sub: '1 coffee · survive 8 AM lecture', cta: 'Send 1 coffee · kofe.al/@gl1tch →' },
         2: { y: 56, sub: '2 coffees · late-night shipping', cta: 'Send 2 coffees · kofe.al/@gl1tch →' },
@@ -515,7 +693,9 @@
       };
 
       let statusT = 0;
+      let ratePending = false;
       const openDonate = () => {
+        ratePending = myRating === 0;
         modal.hidden = false;
         bar.style.transition = 'none';
         bar.style.width = '10%';
@@ -529,7 +709,14 @@
           status.innerHTML = '<span class="status-dot"></span>Download started';
         }, 1450);
       };
-      const closeDonate = () => { modal.hidden = true; clearTimeout(statusT); };
+      const closeDonate = () => {
+        modal.hidden = true;
+        clearTimeout(statusT);
+        if (ratePending && myRating === 0) {
+          ratePending = false;
+          setTimeout(openRate, 220);
+        }
+      };
 
       card.addEventListener('pointermove', (e) => {
         const r = card.getBoundingClientRect();
@@ -553,7 +740,11 @@
       document.getElementById('donateCloseBtn')?.addEventListener('click', closeDonate);
       document.getElementById('donateCloseX')?.addEventListener('click', closeDonate);
       modal.addEventListener('click', (e) => { if (e.target === modal) closeDonate(); });
-      document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !modal.hidden) closeDonate(); });
+      document.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape') return;
+        if (!modal.hidden) closeDonate();
+        else if (rateModal && !rateModal.hidden) closeRate();
+      });
     })();
   </script>
   <script>try{if(location.protocol!=='file:'&&/^\/(web\/)?desktop(\.html)?$/i.test(location.pathname))history.replaceState(null,'','/'+location.search+location.hash);}catch(e){}</script>
