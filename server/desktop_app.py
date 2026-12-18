@@ -183,7 +183,7 @@ class RemoteItApp(ctk.CTk):
             text_color=WARN if self.relay_url else MINT,
             padx=11,
             pady=4,
-            font=ctk.CTkFont(size=10.5, weight="bold"),
+            font=ctk.CTkFont(size=11, weight="bold"),
         )
         self.status_pill.pack()
 
@@ -195,7 +195,7 @@ class RemoteItApp(ctk.CTk):
             code_card,
             text="PAIRING CODE",
             text_color=MUTED,
-            font=ctk.CTkFont(size=10.5, weight="bold"),
+            font=ctk.CTkFont(size=11, weight="bold"),
         ).pack(pady=(20, 12))
 
         digits_row = ctk.CTkFrame(code_card, fg_color="transparent")
@@ -313,13 +313,13 @@ class RemoteItApp(ctk.CTk):
             act_head,
             text="LIVE ACTIVITY",
             text_color=MUTED,
-            font=ctk.CTkFont(size=10.5, weight="bold"),
+            font=ctk.CTkFont(size=11, weight="bold"),
         ).pack(side="left")
         ctk.CTkLabel(
             act_head,
             text="● Visible log",
             text_color=MINT,
-            font=ctk.CTkFont(size=10.5, weight="bold"),
+            font=ctk.CTkFont(size=11, weight="bold"),
         ).pack(side="right")
 
         self.log_box = ctk.CTkTextbox(
@@ -356,14 +356,14 @@ class RemoteItApp(ctk.CTk):
             border_width=1,
             border_color=ERR_BORDER,
             text_color=ERR,
-            font=ctk.CTkFont(size=11.5, weight="bold"),
+            font=ctk.CTkFont(size=12, weight="bold"),
             command=self._on_close,
         ).pack(side="right")
 
     def _info_row(self, parent: ctk.CTkFrame, label: str, value: str, top: bool = False, bottom: bool = False) -> None:
         row = ctk.CTkFrame(parent, fg_color="transparent")
         row.pack(fill="x", padx=14, pady=(12 if top else 3, 10 if bottom else 3))
-        ctk.CTkLabel(row, text=label, text_color=MUTED, font=ctk.CTkFont(size=11.5), width=54, anchor="w").pack(side="left")
+        ctk.CTkLabel(row, text=label, text_color=MUTED, font=ctk.CTkFont(size=12), width=54, anchor="w").pack(side="left")
         ctk.CTkLabel(row, text=value, text_color=TEXT, font=ctk.CTkFont(family="Consolas", size=11), anchor="e").pack(side="right")
 
     def _render_code(self, code: str, flash: bool = False) -> None:
@@ -446,7 +446,7 @@ class RemoteItApp(ctk.CTk):
             win,
             text="Point your phone camera to connect instantly",
             text_color=MUTED,
-            font=ctk.CTkFont(size=11.5),
+            font=ctk.CTkFont(size=12),
         ).pack(pady=(4, 12))
 
     def _copy_code(self) -> None:
