@@ -390,7 +390,8 @@
 
   <!-- Post-Download Support Card -->
   <div id="donateModal" class="modal-backdrop donate-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="donateTitle">
-    <div class="donate-card">
+    <div class="donate-card" id="donateCard">
+      <div class="donate-spot" aria-hidden="true"></div>
       <div class="donate-progress" aria-hidden="true"><span id="donateBar"></span></div>
 
       <div class="donate-bar">
@@ -403,22 +404,69 @@
         </button>
       </div>
 
-      <div class="donate-body">
-        <div class="donate-badge" aria-hidden="true">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-            <path class="steam s1" d="M7 2.5v2"/><path class="steam s2" d="M11 2v2.5"/><path class="steam s3" d="M15 2.5v2"/>
-            <path d="M17 8h1.5a3.5 3.5 0 1 1 0 7H17"/>
-            <path d="M3 8h14v7.5A4.5 4.5 0 0 1 12.5 20h-5A4.5 4.5 0 0 1 3 15.5V8Z"/>
+      <!-- Visual Interactive Stage -->
+      <div class="brew-stage">
+        <div class="brew-glow" aria-hidden="true"></div>
+        <div class="brew-mug-wrap" aria-hidden="true">
+          <svg class="brew-mug" viewBox="0 0 120 120" fill="none">
+            <defs>
+              <clipPath id="cupClip">
+                <rect x="22" y="34" width="60" height="66" rx="14" />
+              </clipPath>
+              <linearGradient id="liquidGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#76dcb4" />
+                <stop offset="100%" stop-color="#2b8a6e" />
+              </linearGradient>
+              <linearGradient id="glassRim" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="rgba(255,255,255,0.45)" />
+                <stop offset="100%" stop-color="rgba(255,255,255,0.08)" />
+              </linearGradient>
+            </defs>
+            <!-- Animated steam -->
+            <path class="steam s1" d="M38 25c0-4 3-4 3-8" stroke="#76dcb4" stroke-width="2.2" stroke-linecap="round" />
+            <path class="steam s2" d="M52 23c0-5 3-5 3-10" stroke="#76dcb4" stroke-width="2.2" stroke-linecap="round" />
+            <path class="steam s3" d="M66 25c0-4 3-4 3-8" stroke="#76dcb4" stroke-width="2.2" stroke-linecap="round" />
+            <!-- Handle -->
+            <path d="M82 48h10a12 12 0 0 1 0 24H82" stroke="url(#glassRim)" stroke-width="4" stroke-linecap="round" />
+            <!-- Dark glass interior -->
+            <rect x="22" y="34" width="60" height="66" rx="14" fill="#090c12" />
+            <!-- Rising animated liquid wave -->
+            <g clip-path="url(#cupClip)">
+              <g id="brewLevel" class="brew-level" style="transform:translateY(56px)">
+                <path class="brew-wave w1" d="M-120 8 Q -100 0, -80 8 T -40 8 T 0 8 T 40 8 T 80 8 T 120 8 T 160 8 T 200 8 T 240 8 L 240 120 L -120 120 Z" fill="url(#liquidGrad)" opacity="0.94" />
+                <path class="brew-wave w2" d="M-120 10 Q -100 17, -80 10 T -40 10 T 0 10 T 40 10 T 80 10 T 120 10 T 160 10 T 200 10 T 240 10 L 240 120 L -120 120 Z" fill="#a7f3d0" opacity="0.34" />
+              </g>
+            </g>
+            <!-- Glass highlight & rim -->
+            <rect x="28" y="42" width="5" height="48" rx="2.5" fill="rgba(255,255,255,0.12)" />
+            <rect x="22" y="34" width="60" height="66" rx="14" stroke="url(#glassRim)" stroke-width="2.4" />
           </svg>
         </div>
-        <h3 id="donateTitle">Built by a student.</h3>
-        <p class="donate-copy">Free, open source, zero ads. Buy me a coffee if it saves you a trip out of bed.</p>
 
+        <div class="brew-meta">
+          <div class="brew-tag-row">
+            <span class="brew-pill">INDIE · STUDENT</span>
+          </div>
+          <h3 id="donateTitle">Fuel @gl1tch</h3>
+          <p class="brew-sub" id="brewSub">2 coffees · late-night shipping</p>
+          <div class="brew-stepper" role="group" aria-label="Coffee count">
+            <button type="button" class="step-pill" data-cups="1">1×</button>
+            <button type="button" class="step-pill active" data-cups="2">2×</button>
+            <button type="button" class="step-pill" data-cups="3">3×</button>
+            <button type="button" class="step-pill" data-cups="5">5×</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="donate-footer">
         <div class="donate-actions">
-          <a href="https://kofe.al/@gl1tch" target="_blank" rel="noopener noreferrer" class="btn btn-primary full donate-cta">
-            kofe.al/@gl1tch →
+          <a href="https://kofe.al/@gl1tch" target="_blank" rel="noopener noreferrer" class="btn btn-primary full donate-cta" id="donateCta">
+            Send 2 coffees · kofe.al/@gl1tch →
           </a>
-          <button type="button" class="btn btn-ghost donate-skip" id="donateCloseBtn">Close</button>
+          <button type="button" class="btn btn-ghost donate-skip" id="donateCloseBtn">Later</button>
+        </div>
+        <div class="donate-specs mono">
+          <span>FREE</span><i>·</i><span>ZERO ADS</span><i>·</i><span>OPEN SOURCE</span>
         </div>
       </div>
     </div>
@@ -451,9 +499,21 @@
     }
     (() => {
       const modal = document.getElementById('donateModal');
+      const card = document.getElementById('donateCard');
       const bar = document.getElementById('donateBar');
       const status = document.getElementById('donateStatus');
+      const level = document.getElementById('brewLevel');
+      const sub = document.getElementById('brewSub');
+      const cta = document.getElementById('donateCta');
       if (!modal) return;
+
+      const presets = {
+        1: { y: 72, sub: '1 coffee · survive 8 AM lecture', cta: 'Send 1 coffee · kofe.al/@gl1tch →' },
+        2: { y: 56, sub: '2 coffees · late-night shipping', cta: 'Send 2 coffees · kofe.al/@gl1tch →' },
+        3: { y: 40, sub: '3 coffees · exam week armor', cta: 'Send 3 coffees · kofe.al/@gl1tch →' },
+        5: { y: 28, sub: '5 coffees · server stays alive', cta: 'Send 5 coffees · kofe.al/@gl1tch →' },
+      };
+
       let statusT = 0;
       const openDonate = () => {
         modal.hidden = false;
@@ -470,6 +530,23 @@
         }, 1450);
       };
       const closeDonate = () => { modal.hidden = true; clearTimeout(statusT); };
+
+      card.addEventListener('pointermove', (e) => {
+        const r = card.getBoundingClientRect();
+        card.style.setProperty('--mx', `${e.clientX - r.left}px`);
+        card.style.setProperty('--my', `${e.clientY - r.top}px`);
+      });
+
+      document.querySelectorAll('[data-cups]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const p = presets[Number(btn.dataset.cups)] || presets[2];
+          document.querySelectorAll('[data-cups]').forEach((b) => b.classList.toggle('active', b === btn));
+          level.style.transform = `translateY(${p.y}px)`;
+          sub.textContent = p.sub;
+          cta.textContent = p.cta;
+        });
+      });
+
       document.querySelectorAll('a[href$="RemoteIt.exe"]').forEach((link) => {
         link.addEventListener('click', () => setTimeout(openDonate, 140));
       });
