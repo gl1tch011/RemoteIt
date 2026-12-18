@@ -18,7 +18,10 @@
 
   const state = {
     mode: 'simulated', // 'simulated' | 'live'
-    baseUrl: window.location.origin.startsWith('http') ? window.location.origin : 'http://192.168.1.10:8765',
+    baseUrl:
+      window.location.origin.startsWith('http') && !window.location.hostname.endsWith('github.io')
+        ? window.location.origin
+        : 'http://192.168.1.10:8765',
     pin: '482910',
     phoneOS: 'android',
     phoneTab: 'remote',
