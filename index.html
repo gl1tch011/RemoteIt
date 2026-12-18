@@ -6,14 +6,13 @@
   <title>RemoteIt</title>
   <script>
     (function () {
-      var pref = null;
-      try { pref = localStorage.getItem('remoteit_pref'); } catch (e) {}
-      var isMob = pref ? pref === 'mobile' : (/Android|iPhone|iPad|iPod|Mobile|Opera Mini|IEMobile/i.test(navigator.userAgent) || window.innerWidth < 768);
+      var isMob = /Android|iPhone|iPad|iPod|Mobile|Opera Mini|IEMobile/i.test(navigator.userAgent) ||
+        (navigator.maxTouchPoints > 1 && window.innerWidth < 1024);
       location.replace((isMob ? './web/mobile.html' : './web/desktop.html') + location.search + location.hash);
     })();
   </script>
 </head>
-<body>
-  <p>Redirecting to <a href="./web/index.html?choose=1">RemoteIt</a>…</p>
+<body style="margin:0;background:#08090d;color:#f4f6f9;font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100vh">
+  <p>Redirecting to <a href="./web/desktop.html" style="color:#76dcb4">RemoteIt</a>…</p>
 </body>
 </html>

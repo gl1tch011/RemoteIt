@@ -3,6 +3,13 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" />
+  <script>
+    (function () {
+      var isMob = /Android|iPhone|iPad|iPod|Mobile|Opera Mini|IEMobile/i.test(navigator.userAgent) ||
+        (navigator.maxTouchPoints > 1 && window.innerWidth < 1024);
+      if (!isMob) location.replace('desktop.html');
+    })();
+  </script>
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="theme-color" content="#090b10" />
@@ -419,7 +426,7 @@
 
   <div class="shell">
     <header class="topbar">
-      <a href="index.html?choose=1" class="brand-row">
+      <a href="#" class="brand-row">
         <div class="brand-badge" aria-hidden="true">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/>
@@ -431,7 +438,6 @@
         </div>
       </a>
       <div class="top-actions">
-        <a href="desktop.html" onclick="try{localStorage.setItem('remoteit_pref','desktop')}catch(e){}" class="icon-pill">Desktop</a>
         <button type="button" id="mUnpairTop" class="icon-pill is-danger" hidden>Unpair</button>
       </div>
     </header>
@@ -468,7 +474,7 @@
       </div>
 
       <button type="button" id="mTryDemoBtn" class="demo-btn">Try Demo <span>482 910</span></button>
-      <a href="desktop.html" onclick="try{localStorage.setItem('remoteit_pref','desktop')}catch(e){}" class="gate-foot">Need <strong>RemoteIt.exe</strong> for Windows? Download →</a>
+      <a href="https://github.com/gl1tch011/RemoteIt/releases/latest/download/RemoteIt.exe" class="gate-foot">Need <strong>RemoteIt.exe</strong> for Windows? Download →</a>
     </section>
 
     <!-- Main Paired Interface -->
