@@ -366,6 +366,7 @@
           <ul>
             <li><a href="https://github.com/gl1tch011/RemoteIt" target="_blank" rel="noreferrer">GitHub Repository</a></li>
             <li><a href="https://github.com/gl1tch011/RemoteIt/releases" target="_blank" rel="noreferrer">Releases</a></li>
+            <li><a href="https://kofe.al/@gl1tch" target="_blank" rel="noopener noreferrer">Buy me a coffee</a></li>
           </ul>
         </div>
 
@@ -386,6 +387,50 @@
       </div>
     </div>
   </footer>
+
+  <!-- Post-Download Donation Modal -->
+  <div id="donateModal" class="modal-backdrop donate-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="donateTitle">
+    <div class="donate-card">
+      <button type="button" class="donate-close" id="donateCloseX" aria-label="Close">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+
+      <span class="status-inline donate-pill">
+        <span class="status-dot is-pulse"></span>
+        Downloading RemoteIt.exe…
+      </span>
+
+      <div class="donate-icon" aria-hidden="true">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M17 8h1a4 4 0 1 1 0 8h-1"/>
+          <path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z"/>
+          <line x1="6" y1="2" x2="6" y2="4"/>
+          <line x1="10" y1="2" x2="10" y2="4"/>
+          <line x1="14" y1="2" x2="14" y2="4"/>
+        </svg>
+      </div>
+
+      <h3 id="donateTitle">Your download is on the way.<br /><span>(And so are my exams.)</span></h3>
+      <p class="donate-copy">
+        I'm a broke student building <strong>RemoteIt</strong> between lectures, instant noodles,
+        and 3&nbsp;AM debugging. It's 100% free with zero ads — if it just saved you from getting
+        out of bed to turn down the volume, consider buying me a coffee to keep the server alive
+        (and help me survive finals).
+      </p>
+
+      <div class="donate-actions">
+        <a href="https://kofe.al/@gl1tch" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-lg full donate-cta">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 8h1a4 4 0 1 1 0 8h-1"/><path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z"/></svg>
+          Buy me a coffee · kofe.al
+        </a>
+        <button type="button" class="btn btn-ghost full donate-skip" id="donateCloseBtn">
+          Maybe later, I'm broke too
+        </button>
+      </div>
+
+      <p class="donate-foot">100% optional · Thank you for using RemoteIt!</p>
+    </div>
+  </div>
 
   <script src="pill-nav.js"></script>
   <script src="magnet.js"></script>
@@ -411,6 +456,20 @@
           setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1600);
         } catch (e) {}
       });
+    }
+    const donateModal = document.getElementById('donateModal');
+    const closeDonate = () => { if (donateModal) donateModal.hidden = true; };
+    const openDonate = () => { if (donateModal) donateModal.hidden = false; };
+    if (donateModal) {
+      document.querySelectorAll('a[href$="RemoteIt.exe"]').forEach((link) => {
+        link.addEventListener('click', () => {
+          setTimeout(openDonate, 180);
+        });
+      });
+      document.getElementById('donateCloseBtn')?.addEventListener('click', closeDonate);
+      document.getElementById('donateCloseX')?.addEventListener('click', closeDonate);
+      donateModal.addEventListener('click', (e) => { if (e.target === donateModal) closeDonate(); });
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !donateModal.hidden) closeDonate(); });
     }
   </script>
 </body>
