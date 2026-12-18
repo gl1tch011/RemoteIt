@@ -31,9 +31,12 @@ jobs:
 
       - name: Build standalone RemoteIt.exe
         run: |
-          pyinstaller --noconfirm --onefile --windowed --name RemoteIt `
+          pyinstaller --noconfirm --onefile --windowed --noupx --name RemoteIt `
+            --icon server/assets/remoteit.ico `
+            --version-file server/version_info.txt `
             --paths server `
             --add-data "web;web" `
+            --add-data "server/assets;assets" `
             --collect-all customtkinter `
             --hidden-import uvicorn.logging `
             --hidden-import uvicorn.loops.auto `
@@ -44,12 +47,54 @@ jobs:
             --hidden-import mss.windows `
             server/desktop_app.py
 
+      - name: Sign RemoteIt.exe (when code-signing certificate secrets are configured)
+        id: sign
+        if: ${{ secrets.WINDOWS_CERT_BASE64 != '' && secrets.WINDOWS_CERT_PASSWORD != '' }}
+        env:
+          CERT_B64: ${{ secrets.WINDOWS_CERT_BASE64 }}
+          CERT_PASS: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        shell: pwsh
+        run: |
+          $pfx = "$env:RUNNER_TEMP\remoteit-cert.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:CERT_B64))
+          $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+          if (-not $signtool) { throw "signtool.exe not found on runner" }
+          try {
+            & $signtool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /f $pfx /p $env:CERT_PASS /d "RemoteIt Desktop" /du "https://github.com/gl1tch011/RemoteIt" dist/RemoteIt.exe
+            if ($LASTEXITCODE -ne 0) { throw "signtool exited with code $LASTEXITCODE" }
+            & $signtool verify /pa /v dist/RemoteIt.exe
+            "signed=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          } finally {
+            Remove-Item -Force -ErrorAction SilentlyContinue $pfx
+          }
+
+      - name: Generate SHA-256 checksum
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash dist/RemoteIt.exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  RemoteIt.exe" | Out-File -Encoding ascii -NoNewline dist/RemoteIt.exe.sha256
+          Write-Host "SHA256: $hash"
+
       - name: Publish latest GitHub Release with RemoteIt.exe
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IS_SIGNED: ${{ steps.sign.outputs.signed }}
         shell: pwsh
         run: |
           $tag = "latest"
+          $hash = (Get-FileHash dist/RemoteIt.exe -Algorithm SHA256).Hash.ToLower()
+          $sigNote = if ($env:IS_SIGNED -eq "true") {
+            "Authenticode-signed Windows executable."
+          } else {
+            "Unsigned open-source build (no commercial code-signing certificate configured yet). If Windows SmartScreen warns, click More info → Run anyway, or verify the SHA-256 below / run server/desktop_app.py directly from source."
+          }
+          $notes = @(
+            "Standalone Windows executable (v0.3.1) — no Python or installation required."
+            "Double-click **RemoteIt.exe** and enter the 6-digit pairing code on https://remoteit-732466503105.us-east1.run.app"
+            ""
+            "- **Status:** $sigNote"
+            "- **SHA-256:** ``$hash``"
+          ) -join "`n"
           $ErrorActionPreference = "Continue"
           gh release view $tag 2>&1 | Out-Null
           if ($LASTEXITCODE -eq 0) {
@@ -58,7 +103,7 @@ jobs:
           $ErrorActionPreference = "Stop"
           git tag -f $tag
           git push -f origin $tag
-          gh release create $tag dist/RemoteIt.exe `
-            --title "RemoteIt Desktop Agent (Latest)" `
-            --notes "Standalone Windows executable — no Python or installation required. Double-click RemoteIt.exe and enter the 6-digit pairing code on https://remoteit-732466503105.us-east1.run.app" `
+          gh release create $tag dist/RemoteIt.exe dist/RemoteIt.exe.sha256 `
+            --title "RemoteIt Desktop v0.3.1" `
+            --notes $notes `
             --latest

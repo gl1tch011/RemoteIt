@@ -1,14 +1,17 @@
 """Modern Desktop GUI for RemoteIt (replaces the raw console window).
 
-Built with CustomTkinter. Starts the FastAPI LAN server and the outbound
-WAN WebSocket relay client in background daemon threads and displays the
-6-digit pairing code, live connection status, and incoming command feed.
+Built with CustomTkinter using the same obsidian + crisp white + mint palette
+as the RemoteIt website. Starts the FastAPI LAN server and the outbound WAN
+WebSocket relay client in background daemon threads and displays the 6-digit
+pairing code, live connection status, and incoming command feed.
 """
 
 from __future__ import annotations
 
+import ctypes
 import io
 import os
+from pathlib import Path
 import platform
 import secrets
 import socket
@@ -29,22 +32,58 @@ import main as agent_main
 from relay_client import start_relay_thread
 from system_control import get_lan_ip
 
-BG = "#0B0F17"
-CARD = "#131A26"
-CARD_ALT = "#192233"
-BORDER = "#243047"
-TEXT = "#F1F5F9"
-MUTED = "#94A3B8"
-ACCENT = "#5227FF"
-ACCENT_HOVER = "#431EDB"
-OK = "#22C55E"
-WARN = "#F59E0B"
-ERR = "#EF4444"
+# Exact craft obsidian hardware-utility palette matching web/styles.css
+BG = "#08090D"
+CARD = "#11141C"
+CARD_ALT = "#171B26"
+TILE = "#0A0C12"
+BORDER = "#222736"
+BORDER_STRONG = "#2F364A"
+TEXT = "#F4F6F9"
+MUTED = "#9AA3B5"
+PRIMARY = "#F4F6F9"
+PRIMARY_HOVER = "#FFFFFF"
+PRIMARY_INK = "#090B10"
+MINT = "#76DCB4"
+MINT_BG = "#10231D"
+MINT_BORDER = "#214A3D"
+WARN = "#FBBF24"
+WARN_BG = "#261E0D"
+WARN_BORDER = "#4D3B17"
+ERR = "#FF8585"
+ERR_BG = "#261417"
+ERR_BORDER = "#4D262B"
+
+
+def _asset_path(name: str) -> Path:
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+    return base / "assets" / name
+
+
+def _digits(code: str) -> list[str]:
+    d = "".join(ch for ch in str(code) if ch.isdigit())[:6]
+    return list(d.ljust(6, "•"))
 
 
 def _fmt_code(code: str) -> str:
     d = "".join(ch for ch in str(code) if ch.isdigit())[:6]
     return f"{d[:3]} {d[3:]}" if len(d) == 6 else d
+
+
+def _apply_windows_dark_titlebar(window: ctk.CTk) -> None:
+    if platform.system() != "Windows":
+        return
+    try:
+        window.update_idletasks()
+        hwnd = ctypes.windll.user32.GetParent(window.winfo_id())
+        val = ctypes.c_int(1)
+        # DWMWA_USE_IMMERSIVE_DARK_MODE (20 on Win11/Win10 20H1+, 19 on older Win10)
+        for attr in (20, 19):
+            ctypes.windll.dwmapi.DwmSetWindowAttribute(
+                hwnd, attr, ctypes.byref(val), ctypes.sizeof(val)
+            )
+    except Exception:
+        pass
 
 
 class RemoteItApp(ctk.CTk):
@@ -53,10 +92,20 @@ class RemoteItApp(ctk.CTk):
         ctk.set_appearance_mode("dark")
 
         self.title("RemoteIt")
-        self.geometry("430x610")
-        self.minsize(400, 560)
+        self.geometry("440x628")
+        self.minsize(420, 580)
         self.configure(fg_color=BG)
         self.resizable(False, False)
+
+        # Load custom obsidian + mint icon for taskbar & titlebar
+        self._brand_image = None
+        ico = _asset_path("remoteit.ico")
+        if ico.exists() and platform.system() == "Windows":
+            try:
+                self.iconbitmap(default=str(ico))
+            except Exception:
+                pass
+        _apply_windows_dark_titlebar(self)
 
         self.port = int(os.getenv("REMOTEIT_PORT", "8765"))
         self.lan_url = f"http://{get_lan_ip()}:{self.port}"
@@ -64,33 +113,46 @@ class RemoteItApp(ctk.CTk):
         self.relay_url = "" if relay_env.lower() in {"off", "none", "false", "0"} else relay_env
         self.regen_event = threading.Event()
         self.activity_lines: list[str] = []
+        self.digit_labels: list[ctk.CTkLabel] = []
+        self.digit_frames: list[ctk.CTkFrame] = []
 
         self._build_ui()
         self._start_services()
         self.protocol("WM_DELETE_WINDOW", self._on_close)
 
+    def _build_brand_badge(self, parent: ctk.CTkFrame) -> None:
+        png = _asset_path("remoteit.png")
+        if png.exists():
+            try:
+                from PIL import Image
+
+                img = Image.open(png)
+                self._brand_image = ctk.CTkImage(light_image=img, dark_image=img, size=(34, 34))
+                ctk.CTkLabel(parent, image=self._brand_image, text="", width=34, height=34).pack(
+                    side="left", padx=(0, 10)
+                )
+                return
+            except Exception:
+                pass
+
+        badge = ctk.CTkFrame(
+            parent, width=34, height=34, corner_radius=9, fg_color=CARD_ALT, border_width=1, border_color=BORDER_STRONG
+        )
+        badge.pack(side="left", padx=(0, 10))
+        badge.pack_propagate(False)
+        ctk.CTkLabel(badge, text="R", text_color=MINT, font=ctk.CTkFont(size=15, weight="bold")).pack(expand=True)
+
     def _build_ui(self) -> None:
         wrap = ctk.CTkFrame(self, fg_color="transparent")
-        wrap.pack(fill="both", expand=True, padx=20, pady=18)
+        wrap.pack(fill="both", expand=True, padx=22, pady=20)
 
         # Header
         header = ctk.CTkFrame(wrap, fg_color="transparent")
-        header.pack(fill="x", pady=(0, 14))
+        header.pack(fill="x", pady=(0, 16))
 
         left = ctk.CTkFrame(header, fg_color="transparent")
         left.pack(side="left")
-
-        badge = ctk.CTkLabel(
-            left,
-            text="R",
-            width=36,
-            height=36,
-            corner_radius=10,
-            fg_color=ACCENT,
-            text_color="#FFFFFF",
-            font=ctk.CTkFont(size=17, weight="bold"),
-        )
-        badge.pack(side="left", padx=(0, 10))
+        self._build_brand_badge(left)
 
         title_col = ctk.CTkFrame(left, fg_color="transparent")
         title_col.pack(side="left")
@@ -98,55 +160,79 @@ class RemoteItApp(ctk.CTk):
             title_col,
             text="RemoteIt",
             text_color=TEXT,
-            font=ctk.CTkFont(size=18, weight="bold"),
+            font=ctk.CTkFont(size=17, weight="bold"),
         ).pack(anchor="w")
         ctk.CTkLabel(
             title_col,
-            text=f"Desktop Agent v{agent_main.APP_VERSION}",
+            text=f"Desktop · v{agent_main.APP_VERSION}",
             text_color=MUTED,
             font=ctk.CTkFont(size=11),
         ).pack(anchor="w")
 
-        self.status_pill = ctk.CTkLabel(
+        self.status_wrap = ctk.CTkFrame(
             header,
-            text="● CONNECTING" if self.relay_url else "● LAN ONLY",
-            fg_color=CARD,
-            text_color=WARN if self.relay_url else OK,
+            fg_color=WARN_BG if self.relay_url else MINT_BG,
+            border_width=1,
+            border_color=WARN_BORDER if self.relay_url else MINT_BORDER,
             corner_radius=999,
-            padx=12,
-            pady=5,
-            font=ctk.CTkFont(size=11, weight="bold"),
         )
-        self.status_pill.pack(side="right", pady=4)
+        self.status_wrap.pack(side="right", pady=4)
+        self.status_pill = ctk.CTkLabel(
+            self.status_wrap,
+            text="● CONNECTING" if self.relay_url else "● LAN ONLY",
+            text_color=WARN if self.relay_url else MINT,
+            padx=11,
+            pady=4,
+            font=ctk.CTkFont(size=10.5, weight="bold"),
+        )
+        self.status_pill.pack()
 
-        # Hero Pairing Code Card
-        code_card = ctk.CTkFrame(wrap, fg_color=CARD, corner_radius=16, border_width=1, border_color=BORDER)
+        # Hero Pairing Code Card (6 inset digit tiles matching web/desktop.html)
+        code_card = ctk.CTkFrame(wrap, fg_color=CARD, corner_radius=18, border_width=1, border_color=BORDER_STRONG)
         code_card.pack(fill="x", pady=(0, 12))
 
         ctk.CTkLabel(
             code_card,
             text="PAIRING CODE",
             text_color=MUTED,
-            font=ctk.CTkFont(size=11, weight="bold"),
-        ).pack(pady=(18, 4))
+            font=ctk.CTkFont(size=10.5, weight="bold"),
+        ).pack(pady=(20, 12))
 
-        self.code_label = ctk.CTkLabel(
-            code_card,
-            text=_fmt_code(agent_main.active_pin),
-            text_color=TEXT,
-            font=ctk.CTkFont(family="Consolas", size=42, weight="bold"),
-        )
-        self.code_label.pack(pady=(0, 6))
+        digits_row = ctk.CTkFrame(code_card, fg_color="transparent")
+        digits_row.pack(padx=18, pady=(0, 14))
+        for i, ch in enumerate(_digits(agent_main.active_pin)):
+            if i == 3:
+                ctk.CTkFrame(digits_row, width=10, height=1, fg_color="transparent").pack(side="left")
+            box = ctk.CTkFrame(
+                digits_row,
+                width=48,
+                height=58,
+                corner_radius=12,
+                fg_color=TILE,
+                border_width=1,
+                border_color=BORDER_STRONG,
+            )
+            box.pack(side="left", padx=3)
+            box.pack_propagate(False)
+            lbl = ctk.CTkLabel(
+                box,
+                text=ch,
+                text_color="#FFFFFF",
+                font=ctk.CTkFont(family="Consolas", size=26, weight="bold"),
+            )
+            lbl.pack(expand=True)
+            self.digit_frames.append(box)
+            self.digit_labels.append(lbl)
 
         ctk.CTkLabel(
             code_card,
-            text="Enter this code on your phone or browser to connect",
+            text="Enter this code on your phone to connect",
             text_color=MUTED,
             font=ctk.CTkFont(size=12),
         ).pack(pady=(0, 16))
 
         btn_row = ctk.CTkFrame(code_card, fg_color="transparent")
-        btn_row.pack(fill="x", padx=16, pady=(0, 16))
+        btn_row.pack(fill="x", padx=18, pady=(0, 18))
         btn_row.grid_columnconfigure((0, 1), weight=1)
 
         self.copy_btn = ctk.CTkButton(
@@ -154,8 +240,9 @@ class RemoteItApp(ctk.CTk):
             text="Copy Code",
             height=40,
             corner_radius=10,
-            fg_color=ACCENT,
-            hover_color=ACCENT_HOVER,
+            fg_color=PRIMARY,
+            hover_color=PRIMARY_HOVER,
+            text_color=PRIMARY_INK,
             font=ctk.CTkFont(size=13, weight="bold"),
             command=self._copy_code,
         )
@@ -169,7 +256,7 @@ class RemoteItApp(ctk.CTk):
             fg_color=CARD_ALT,
             hover_color=BORDER,
             border_width=1,
-            border_color=BORDER,
+            border_color=BORDER_STRONG,
             text_color=TEXT,
             font=ctk.CTkFont(size=13, weight="bold"),
             command=self._regen_code,
@@ -177,7 +264,7 @@ class RemoteItApp(ctk.CTk):
         self.regen_btn.grid(row=0, column=1, sticky="ew", padx=(6, 0))
 
         # Connection Info Card
-        info_card = ctk.CTkFrame(wrap, fg_color=CARD, corner_radius=14, border_width=1, border_color=BORDER)
+        info_card = ctk.CTkFrame(wrap, fg_color=CARD, corner_radius=16, border_width=1, border_color=BORDER)
         info_card.pack(fill="x", pady=(0, 12))
 
         self._info_row(info_card, "Device", f"{socket.gethostname()} · {platform.system()}", top=True)
@@ -191,6 +278,8 @@ class RemoteItApp(ctk.CTk):
             corner_radius=9,
             fg_color=CARD_ALT,
             hover_color=BORDER,
+            border_width=1,
+            border_color=BORDER,
             text_color=TEXT,
             font=ctk.CTkFont(size=12, weight="bold"),
             command=lambda: webbrowser.open(self.relay_url or self.lan_url),
@@ -198,27 +287,27 @@ class RemoteItApp(ctk.CTk):
         open_btn.pack(fill="x", padx=14, pady=(0, 14))
 
         # Live Activity Card
-        act_card = ctk.CTkFrame(wrap, fg_color=CARD, corner_radius=14, border_width=1, border_color=BORDER)
+        act_card = ctk.CTkFrame(wrap, fg_color=CARD, corner_radius=16, border_width=1, border_color=BORDER)
         act_card.pack(fill="both", expand=True, pady=(0, 12))
 
         act_head = ctk.CTkFrame(act_card, fg_color="transparent")
         act_head.pack(fill="x", padx=14, pady=(12, 4))
         ctk.CTkLabel(
             act_head,
-            text="Live Activity",
-            text_color=TEXT,
-            font=ctk.CTkFont(size=13, weight="bold"),
+            text="LIVE ACTIVITY",
+            text_color=MUTED,
+            font=ctk.CTkFont(size=10.5, weight="bold"),
         ).pack(side="left")
         ctk.CTkLabel(
             act_head,
-            text="100% transparent",
-            text_color=MUTED,
-            font=ctk.CTkFont(size=11),
+            text="● Visible log",
+            text_color=MINT,
+            font=ctk.CTkFont(size=10.5, weight="bold"),
         ).pack(side="right")
 
         self.log_box = ctk.CTkTextbox(
             act_card,
-            fg_color=BG,
+            fg_color=TILE,
             text_color=MUTED,
             border_width=1,
             border_color=BORDER,
@@ -242,23 +331,31 @@ class RemoteItApp(ctk.CTk):
         ctk.CTkButton(
             footer,
             text="Quit",
-            width=72,
+            width=68,
             height=28,
             corner_radius=8,
-            fg_color="transparent",
-            hover_color=CARD_ALT,
+            fg_color=ERR_BG,
+            hover_color=ERR_BORDER,
             border_width=1,
-            border_color=BORDER,
+            border_color=ERR_BORDER,
             text_color=ERR,
-            font=ctk.CTkFont(size=12, weight="bold"),
+            font=ctk.CTkFont(size=11.5, weight="bold"),
             command=self._on_close,
         ).pack(side="right")
 
     def _info_row(self, parent: ctk.CTkFrame, label: str, value: str, top: bool = False, bottom: bool = False) -> None:
         row = ctk.CTkFrame(parent, fg_color="transparent")
         row.pack(fill="x", padx=14, pady=(12 if top else 3, 10 if bottom else 3))
-        ctk.CTkLabel(row, text=label, text_color=MUTED, font=ctk.CTkFont(size=12), width=56, anchor="w").pack(side="left")
+        ctk.CTkLabel(row, text=label, text_color=MUTED, font=ctk.CTkFont(size=11.5), width=54, anchor="w").pack(side="left")
         ctk.CTkLabel(row, text=value, text_color=TEXT, font=ctk.CTkFont(family="Consolas", size=11), anchor="e").pack(side="right")
+
+    def _render_code(self, code: str, flash: bool = False) -> None:
+        for lbl, ch in zip(self.digit_labels, _digits(code)):
+            lbl.configure(text=ch)
+        if flash:
+            for box in self.digit_frames:
+                box.configure(border_color=MINT)
+            self.after(700, lambda: [b.configure(border_color=BORDER_STRONG) for b in self.digit_frames])
 
     def _append_log(self, text: str) -> None:
         ts = time.strftime("%H:%M:%S")
@@ -276,13 +373,16 @@ class RemoteItApp(ctk.CTk):
     def _set_status(self, state: str, code: str | None) -> None:
         def _update() -> None:
             if state == "online":
-                self.status_pill.configure(text="● ONLINE (WAN)", text_color=OK)
+                self.status_pill.configure(text="● ONLINE · WAN", text_color=MINT)
+                self.status_wrap.configure(fg_color=MINT_BG, border_color=MINT_BORDER)
             elif state == "connecting":
                 self.status_pill.configure(text="● CONNECTING…", text_color=WARN)
+                self.status_wrap.configure(fg_color=WARN_BG, border_color=WARN_BORDER)
             else:
                 self.status_pill.configure(text="● OFFLINE", text_color=ERR)
+                self.status_wrap.configure(fg_color=ERR_BG, border_color=ERR_BORDER)
             if code:
-                self.code_label.configure(text=_fmt_code(code))
+                self._render_code(code)
 
         self.after(0, _update)
         if state == "online" and code:
@@ -291,8 +391,14 @@ class RemoteItApp(ctk.CTk):
     def _copy_code(self) -> None:
         self.clipboard_clear()
         self.clipboard_append(agent_main.active_pin)
-        self.copy_btn.configure(text="Copied!")
-        self.after(1400, lambda: self.copy_btn.configure(text="Copy Code"))
+        self.copy_btn.configure(text="Copied!", fg_color=MINT, hover_color=MINT, text_color=PRIMARY_INK)
+        self._render_code(agent_main.active_pin, flash=True)
+        self.after(
+            1400,
+            lambda: self.copy_btn.configure(
+                text="Copy Code", fg_color=PRIMARY, hover_color=PRIMARY_HOVER, text_color=PRIMARY_INK
+            ),
+        )
 
     def _regen_code(self) -> None:
         if self.relay_url:
@@ -300,13 +406,13 @@ class RemoteItApp(ctk.CTk):
             self._append_log("Requested new pairing code…")
         else:
             agent_main.active_pin = f"{secrets.randbelow(1_000_000):06d}"
-            self.code_label.configure(text=_fmt_code(agent_main.active_pin))
+            self._render_code(agent_main.active_pin, flash=True)
             self._append_log(f"New LAN code: {_fmt_code(agent_main.active_pin)}")
 
     def _start_services(self) -> None:
         def _set_pin(new_pin: str) -> None:
             agent_main.active_pin = new_pin
-            self.after(0, lambda: self.code_label.configure(text=_fmt_code(new_pin)))
+            self.after(0, lambda: self._render_code(new_pin, flash=True))
 
         def _on_relay_log(method: str, path: str, status: int, ms: float) -> None:
             agent_main.request_logs.appendleft(
