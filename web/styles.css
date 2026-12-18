@@ -373,6 +373,104 @@ input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer;
   text-align: center;
 }
 
+.status-inline.is-warn { color: var(--warn); }
+
+.otp-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.otp-row input {
+  width: 40px;
+  height: 46px;
+  padding: 0;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 20px;
+  font-weight: 700;
+  border-radius: 10px;
+  border: 1.5px solid var(--border-strong);
+  background: var(--bg);
+  color: var(--ink);
+}
+.otp-row.otp-sm input {
+  width: 34px;
+  height: 42px;
+  font-size: 18px;
+}
+.otp-row input:focus { border-color: var(--accent); }
+.otp-sep { color: var(--muted); font-weight: 700; font-size: 18px; padding: 0 2px; }
+
+.pair-err {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--danger);
+  text-align: center;
+}
+
+.phone-pair-gate {
+  height: 518px;
+  background: var(--bg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+.phone-pair-gate[hidden] { display: none; }
+.pair-gate-inner {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+}
+.pair-icon {
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent);
+}
+.pair-gate-inner h3 { margin: 0; font-size: 17px; letter-spacing: -0.02em; }
+.pair-gate-inner p { margin: 0; font-size: 12px; max-width: 28ch; }
+
+.pair-bar-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.pc-pair-box {
+  margin: 12px 0;
+  padding: 14px 18px;
+  border-radius: 12px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.pc-pair-digits {
+  font-family: var(--font-mono);
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  line-height: 1;
+}
+
+.pill { cursor: pointer; }
+.phone-tabs[hidden] { display: none; }
+
 .phone-body {
   height: 468px;
   overflow-y: auto;

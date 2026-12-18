@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 from system_control import SystemController, get_lan_ip
 
 APP_VERSION = "0.1.0"
-DEFAULT_PIN = os.getenv("REMOTEIT_PIN") or f"{secrets.randbelow(1_000_000):06d}"
+active_pin = os.getenv("REMOTEIT_PIN") or f"{secrets.randbelow(1_000_000):06d}"
 
 controller = SystemController()
 request_logs: deque[dict[str, Any]] = deque(maxlen=150)
@@ -35,6 +35,10 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+def _format_code(code: str) -> str:
+    return f"{code[:3]} {code[3:]}" if len(code) == 6 else code
 
 
 @app.middleware("http")
@@ -58,12 +62,15 @@ async def log_requests(request: Request, call_next):
 
 
 def require_pin(x_remoteit_pin: str | None = Header(default=None)) -> None:
-    expected = os.getenv("REMOTEIT_PIN", DEFAULT_PIN)
-    if expected and x_remoteit_pin != expected:
-        raise HTTPException(status_code=401, detail="Invalid or missing X-RemoteIt-Pin header")
+    if active_pin and (x_remoteit_pin or "").replace(" ", "").strip() != active_pin:
+        raise HTTPException(status_code=401, detail="Invalid or missing pairing code")
 
 
 # --- Schemas ---
+
+
+class PairRequest(BaseModel):
+    code: str = Field(min_length=4, max_length=12)
 
 
 class VolumeRequest(BaseModel):
@@ -99,6 +106,27 @@ class PowerTimerRequest(BaseModel):
 @app.get("/api/health")
 def health() -> dict[str, Any]:
     return {"ok": True, "service": "RemoteIt", "version": APP_VERSION}
+
+
+@app.post("/api/pair")
+def pair_device(body: PairRequest) -> dict[str, Any]:
+    submitted = body.code.replace(" ", "").strip()
+    if submitted != active_pin:
+        raise HTTPException(status_code=401, detail="Incorrect pairing code")
+    info = controller.get_status()
+    return {
+        "paired": True,
+        "hostname": info["hostname"],
+        "os": info["os"],
+        "version": APP_VERSION,
+    }
+
+
+@app.post("/api/pair/regenerate", dependencies=[Depends(require_pin)])
+def regenerate_pair_code() -> dict[str, Any]:
+    global active_pin
+    active_pin = f"{secrets.randbelow(1_000_000):06d}"
+    return {"code": active_pin, "formatted": _format_code(active_pin)}
 
 
 # --- Protected Endpoints ---
@@ -202,12 +230,11 @@ if __name__ == "__main__":
     import uvicorn
 
     port = int(os.getenv("REMOTEIT_PORT", "8765"))
-    pin = os.getenv("REMOTEIT_PIN", DEFAULT_PIN)
     lan_ip = get_lan_ip()
     print("=" * 52)
     print(f"  RemoteIt Desktop Agent v{APP_VERSION}")
-    print(f"  Local URL : http://{lan_ip}:{port}")
-    print(f"  Pairing PIN: {pin}")
-    print(f"  Dry Run   : {controller.dry_run}")
+    print(f"  Web / API   : http://{lan_ip}:{port}")
+    print(f"  Pairing Code: {_format_code(active_pin)}")
+    print(f"  Dry Run     : {controller.dry_run}")
     print("=" * 52)
     uvicorn.run(app, host="0.0.0.0", port=port)

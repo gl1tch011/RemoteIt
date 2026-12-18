@@ -16,6 +16,7 @@ HEADERS = {"X-RemoteIt-Pin": "123456"}
 
 class RemoteItServerTests(unittest.TestCase):
     def setUp(self) -> None:
+        main.active_pin = "123456"
         main.controller = SystemController(dry_run=True)
         main.request_logs.clear()
         self.client = TestClient(main.app)
@@ -99,6 +100,24 @@ class RemoteItServerTests(unittest.TestCase):
         res = self.client.get("/")
         self.assertEqual(res.status_code, 200)
         self.assertIn("RemoteIt", res.text)
+
+    def test_pair_and_regenerate(self) -> None:
+        bad = self.client.post("/api/pair", json={"code": "000000"})
+        self.assertEqual(bad.status_code, 401)
+
+        ok = self.client.post("/api/pair", json={"code": "123 456"})
+        self.assertEqual(ok.status_code, 200)
+        self.assertTrue(ok.json()["paired"])
+
+        regen = self.client.post("/api/pair/regenerate", headers=HEADERS)
+        self.assertEqual(regen.status_code, 200)
+        new_code = regen.json()["code"]
+        self.assertEqual(len(new_code), 6)
+        self.assertTrue(new_code.isdigit())
+
+        # New code works
+        ok2 = self.client.post("/api/pair", json={"code": new_code})
+        self.assertEqual(ok2.status_code, 200)
 
 
 if __name__ == "__main__":

@@ -18,6 +18,8 @@
 
   const state = {
     mode: 'simulated', // 'simulated' | 'live'
+    paired: false,
+    demoCode: '482910',
     baseUrl:
       window.location.origin.startsWith('http') && !window.location.hostname.endsWith('github.io')
         ? window.location.origin
@@ -42,6 +44,11 @@
     selectedTimerAction: 'shutdown',
     timer: { active: false, action: null, total: 0, remaining: 0 },
     logs: [],
+  };
+
+  const formatCode = (c) => {
+    const d = String(c || '').replace(/\D/g, '').slice(0, 6);
+    return d.length === 6 ? `${d.slice(0, 3)} ${d.slice(3)}` : d;
   };
 
   const $ = (id) => document.getElementById(id);
@@ -110,6 +117,124 @@
       return false;
     }
     return true;
+  }
+
+  function getOtpInputs(group) {
+    return Array.from(document.querySelectorAll(`[data-otp-group="${group}"] input`));
+  }
+
+  function getOtpValue(group) {
+    return getOtpInputs(group).map((i) => i.value.replace(/\D/g, '')).join('');
+  }
+
+  function setOtpValue(group, code) {
+    const digits = String(code || '').replace(/\D/g, '').slice(0, 6);
+    getOtpInputs(group).forEach((inp, idx) => { inp.value = digits[idx] || ''; });
+  }
+
+  function showPairError(msg) {
+    ['heroPairErr', 'phonePairErr'].forEach((id) => {
+      const el = $(id);
+      if (!el) return;
+      el.textContent = msg || '';
+      el.hidden = !msg;
+    });
+  }
+
+  function initOtpGroups() {
+    document.querySelectorAll('[data-otp-group]').forEach((wrap) => {
+      const inputs = Array.from(wrap.querySelectorAll('input'));
+      inputs.forEach((inp, idx) => {
+        inp.addEventListener('input', () => {
+          inp.value = inp.value.replace(/\D/g, '').slice(-1);
+          showPairError('');
+          if (inp.value && idx < inputs.length - 1) inputs[idx + 1].focus();
+        });
+        inp.addEventListener('keydown', (e) => {
+          if (e.key === 'Backspace' && !inp.value && idx > 0) {
+            inputs[idx - 1].focus();
+          }
+        });
+        inp.addEventListener('paste', (e) => {
+          const pasted = (e.clipboardData || window.clipboardData).getData('text').replace(/\D/g, '').slice(0, 6);
+          if (!pasted) return;
+          e.preventDefault();
+          pasted.split('').forEach((ch, i) => { if (inputs[i]) inputs[i].value = ch; });
+          const next = inputs[Math.min(pasted.length, inputs.length - 1)];
+          if (next) next.focus();
+          showPairError('');
+        });
+      });
+    });
+  }
+
+  async function attemptPair(rawCode) {
+    const code = String(rawCode || '').replace(/\D/g, '');
+    if (code.length !== 6) {
+      showPairError('Enter all 6 digits.');
+      return false;
+    }
+    showPairError('');
+    if (state.mode === 'live') {
+      state.pin = code;
+      try {
+        const pairRes = await callAgent('POST', '/api/pair', { code });
+        state.hostname = pairRes.hostname || 'PC';
+        const status = await callAgent('GET', '/api/status');
+        state.volume = status.volume ?? 60;
+        state.muted = Boolean(status.muted);
+        state.cpu = status.cpu_percent ?? 0;
+        state.ram = status.memory_percent ?? 0;
+        state.paired = true;
+        showToast(`Paired with ${state.hostname}`);
+        renderAll();
+        return true;
+      } catch (err) {
+        state.paired = false;
+        showPairError(err.message || 'Incorrect pairing code');
+        renderAll();
+        return false;
+      }
+    }
+    if (code !== state.demoCode) {
+      recordLog('POST', '/api/pair', { detail: 'Incorrect pairing code' }, 401);
+      showPairError(`Incorrect code. Try ${formatCode(state.demoCode)}.`);
+      return false;
+    }
+    state.pin = code;
+    state.paired = true;
+    recordLog('POST', '/api/pair', { paired: true, hostname: state.hostname, os: 'Windows', version: '0.1.0' }, 200);
+    showToast(`Paired with ${state.hostname}`);
+    renderAll();
+    return true;
+  }
+
+  function unpairDevice() {
+    state.paired = false;
+    setOtpValue('hero', '');
+    setOtpValue('phone', '');
+    showPairError('');
+    showToast('Unpaired');
+    renderAll();
+  }
+
+  async function regenerateCode() {
+    if (state.mode === 'live' && state.paired) {
+      try {
+        const data = await callAgent('POST', '/api/pair/regenerate');
+        state.pin = data.code;
+        state.demoCode = data.code;
+        showToast(`New code: ${formatCode(data.code)}`);
+        renderAll();
+      } catch (err) { showToast(err.message); }
+      return;
+    }
+    const next = String(Math.floor(100000 + Math.random() * 900000));
+    state.demoCode = next;
+    state.pin = next;
+    recordLog('POST', '/api/pair/regenerate', { code: next, formatted: formatCode(next) }, 200);
+    showToast(`New code: ${formatCode(next)}`);
+    renderAll();
   }
 
   async function handleVolume(action, value) {
@@ -262,14 +387,22 @@
 
     if (app === 'terminal') {
       title.textContent = 'Terminal — python server/main.py';
-      badge.textContent = 'port 8765';
+      badge.textContent = state.paired ? 'paired' : 'waiting to pair';
       body.innerHTML = `<div class="mono" style="display:flex;flex-direction:column;gap:4px">
         <div class="log-ok">RemoteIt Desktop Agent v0.1.0</div>
-        <div>Local URL &nbsp;: ${esc(state.baseUrl)}</div>
-        <div>Pairing PIN: <strong>${esc(state.pin)}</strong></div>
+        <div>Web / API &nbsp;&nbsp;: ${esc(state.baseUrl)}</div>
         <div class="muted">Listening on 0.0.0.0:8765</div>
-        <div style="height:6px"></div>
-        ${state.logs.slice(0, 6).map((l) => `<div class="muted">[${l.time}] <span style="color:var(--ink)">${l.method} ${esc(l.path)}</span> → ${l.status} (${l.ms}ms)</div>`).join('')}
+        <div class="pc-pair-box sans">
+          <div>
+            <div class="muted" style="font-size:11px;text-transform:uppercase;letter-spacing:0.06em;font-weight:600">Pairing Code</div>
+            <div class="pc-pair-digits tabular">${esc(formatCode(state.demoCode))}</div>
+          </div>
+          <div style="display:flex;gap:6px">
+            <button type="button" class="btn btn-soft btn-xs" data-copy-code>Copy</button>
+            <button type="button" class="btn btn-outline btn-xs" data-regen-code>New Code</button>
+          </div>
+        </div>
+        ${state.logs.slice(0, 4).map((l) => `<div class="muted">[${l.time}] <span style="color:var(--ink)">${l.method} ${esc(l.path)}</span> → ${l.status} (${l.ms}ms)</div>`).join('')}
       </div>`;
     } else if (app === 'chrome') {
       title.textContent = 'Google Chrome';
@@ -352,15 +485,38 @@
     $('mediaTrackMini').textContent = TRACKS[state.trackIdx];
     $('playPauseBtn').textContent = state.playing ? 'Pause' : 'Play';
 
-    $('heroModeText').textContent = state.mode === 'live' ? `Live · ${state.hostname}` : 'Simulated PC';
+    const formatted = formatCode(state.demoCode);
+    document.querySelectorAll('[data-demo-code]').forEach((el) => { el.textContent = formatted; });
+    $('devPinReadout').textContent = formatted;
+
+    $('heroCardTitle').textContent = state.paired ? 'Quick Remote' : 'Pair with Computer';
+    $('heroModeText').textContent = state.paired
+      ? (state.mode === 'live' ? `Live · ${state.hostname}` : 'Paired · Simulated')
+      : 'Not paired';
+    $('heroModeText').className = `status-inline ${state.paired ? '' : 'is-warn'}`;
+    $('heroPairForm').hidden = state.paired;
+    $('heroRemoteView').hidden = !state.paired;
+    $('headerCtaBtn').textContent = state.paired ? 'Live Studio' : 'Pair Now';
+
+    $('phonePairGate').hidden = state.paired;
+    $('phoneBody').hidden = !state.paired;
+    $('phoneTabs').hidden = !state.paired;
+    $('phoneSub').textContent = state.paired
+      ? `${state.hostname} · ${state.mode === 'live' ? 'LAN' : '8ms'}`
+      : 'Enter 6-digit code to pair';
+
     $('phoneModeVal').textContent = state.mode === 'live' ? 'Live Agent' : 'Simulated';
     $('phoneUrlVal').textContent = state.baseUrl.replace(/^https?:\/\//, '');
-    $('devPinReadout').textContent = `PIN ${state.pin}`;
     $('devHost').textContent = state.hostname;
 
     const pill = $('phoneStatusPill');
-    pill.textContent = state.power === 'online' ? 'LIVE' : state.power.toUpperCase();
-    pill.className = `pill ${state.power === 'online' ? 'pill-ok' : 'pill-warn'}`;
+    if (!state.paired) {
+      pill.textContent = 'UNPAIRED';
+      pill.className = 'pill pill-warn';
+    } else {
+      pill.textContent = state.power === 'online' ? 'PAIRED' : state.power.toUpperCase();
+      pill.className = `pill ${state.power === 'online' ? 'pill-ok' : 'pill-warn'}`;
+    }
 
     const overlay = $('pcOverlay');
     if (state.power === 'online') {
@@ -431,6 +587,16 @@
       state.devTab = t.dataset.dtab;
       document.querySelectorAll('.dev-panel').forEach((p) => { p.hidden = p.id !== `dev-${state.devTab}`; });
       document.querySelectorAll('.dtab').forEach((b) => { b.classList.toggle('active', b === t); });
+    } else if (t.dataset.fillDemo) {
+      setOtpValue(t.dataset.fillDemo, state.demoCode);
+      showPairError('');
+    } else if ('unpair' in t.dataset) {
+      unpairDevice();
+    } else if ('copyCode' in t.dataset) {
+      if (navigator.clipboard) navigator.clipboard.writeText(state.demoCode).catch(() => {});
+      showToast(`Copied ${formatCode(state.demoCode)}`);
+    } else if ('regenCode' in t.dataset) {
+      regenerateCode();
     }
   });
 
@@ -515,30 +681,40 @@
   $('closeConnectBtn').addEventListener('click', () => { $('connectModal').hidden = true; });
   $('modeSimBtn').addEventListener('click', () => { draftMode = 'simulated'; $('modeSimBtn').classList.add('active'); $('modeLiveBtn').classList.remove('active'); });
   $('modeLiveBtn').addEventListener('click', () => { draftMode = 'live'; $('modeLiveBtn').classList.add('active'); $('modeSimBtn').classList.remove('active'); });
+  $('heroPairForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    attemptPair(getOtpValue('hero'));
+  });
+  $('phonePairForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    attemptPair(getOtpValue('phone'));
+  });
+  $('phoneGateConnectBtn').addEventListener('click', openModal);
+  $('phoneStatusPill').addEventListener('click', () => {
+    if (state.paired) unpairDevice();
+    else getOtpInputs('phone')[0]?.focus();
+  });
+  $('copyCodeBtn').addEventListener('click', () => {
+    if (navigator.clipboard) navigator.clipboard.writeText(state.demoCode).catch(() => {});
+    showToast(`Copied ${formatCode(state.demoCode)}`);
+  });
+  $('regenCodeBtn').addEventListener('click', regenerateCode);
+
   $('connectForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     state.baseUrl = $('cfgUrl').value.trim();
-    state.pin = $('cfgPin').value.trim();
+    const enteredPin = $('cfgPin').value.replace(/\D/g, '').trim();
     state.mode = draftMode;
-    if (state.mode === 'live') {
-      $('connectMsg').textContent = 'Testing connection...';
-      try {
-        const data = await callAgent('GET', '/api/status');
-        state.hostname = data.hostname || 'PC';
-        state.volume = data.volume ?? 60;
-        state.muted = Boolean(data.muted);
-        state.cpu = data.cpu_percent ?? 0;
-        state.ram = data.memory_percent ?? 0;
-        $('connectMsg').textContent = `Connected to ${state.hostname}.`;
-        renderAll();
-        setTimeout(() => { $('connectModal').hidden = true; }, 600);
-      } catch (err) {
-        $('connectMsg').textContent = `Failed: ${err.message}`;
-      }
-    } else {
+    $('connectMsg').textContent = state.mode === 'live' ? 'Verifying pairing code...' : 'Pairing...';
+    if (state.mode === 'simulated') {
       state.hostname = 'WORKSTATION-PC';
-      renderAll();
-      $('connectModal').hidden = true;
+    }
+    const ok = await attemptPair(enteredPin || state.demoCode);
+    if (ok) {
+      $('connectMsg').textContent = `Paired with ${state.hostname}.`;
+      setTimeout(() => { $('connectModal').hidden = true; }, 450);
+    } else {
+      $('connectMsg').textContent = $('heroPairErr').textContent || 'Pairing failed.';
     }
   });
 
@@ -559,8 +735,17 @@
     renderAll();
   }, 1000);
 
+  initOtpGroups();
   $('apiBody').value = SAMPLES['GET /api/status'];
   renderAppGrid();
   renderConsole();
   renderAll();
+
+  const params = new URLSearchParams(window.location.search);
+  const urlCode = params.get('code');
+  if (urlCode) {
+    setOtpValue('hero', urlCode);
+    setOtpValue('phone', urlCode);
+    attemptPair(urlCode);
+  }
 })();
