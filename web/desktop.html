@@ -390,45 +390,74 @@
 
   <!-- Post-Download Donation Modal -->
   <div id="donateModal" class="modal-backdrop donate-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="donateTitle">
-    <div class="donate-card">
-      <button type="button" class="donate-close" id="donateCloseX" aria-label="Close">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-      </button>
+    <div class="donate-card" id="donateCard">
+      <div class="donate-glow" aria-hidden="true"></div>
+      <div class="donate-progress" aria-hidden="true"><span id="donateBar"></span></div>
 
-      <span class="status-inline donate-pill">
-        <span class="status-dot is-pulse"></span>
-        Downloading RemoteIt.exe…
-      </span>
-
-      <div class="donate-icon" aria-hidden="true">
-        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M17 8h1a4 4 0 1 1 0 8h-1"/>
-          <path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z"/>
-          <line x1="6" y1="2" x2="6" y2="4"/>
-          <line x1="10" y1="2" x2="10" y2="4"/>
-          <line x1="14" y1="2" x2="14" y2="4"/>
-        </svg>
+      <div class="donate-top">
+        <span class="status-inline donate-pill" id="donateStatus">
+          <span class="status-dot is-pulse"></span>
+          Downloading RemoteIt.exe…
+        </span>
+        <button type="button" class="donate-close" id="donateCloseX" aria-label="Close">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
       </div>
 
-      <h3 id="donateTitle">Your download is on the way.<br /><span>(And so are my exams.)</span></h3>
-      <p class="donate-copy">
-        I'm a broke student building <strong>RemoteIt</strong> between lectures, instant noodles,
-        and 3&nbsp;AM debugging. It's 100% free with zero ads — if it just saved you from getting
-        out of bed to turn down the volume, consider buying me a coffee to keep the server alive
-        (and help me survive finals).
-      </p>
+      <div class="donate-hero-row">
+        <div class="donate-cup" aria-hidden="true">
+          <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path class="steam s1" d="M6.5 2.5c0 1.4 1.2 1.4 1.2 2.8"/>
+            <path class="steam s2" d="M10.5 2c0 1.6 1.2 1.6 1.2 3.2"/>
+            <path class="steam s3" d="M14.5 2.5c0 1.4 1.2 1.4 1.2 2.8"/>
+            <path d="M17 8h1.5a3.5 3.5 0 1 1 0 7H17"/>
+            <path d="M3 8h14v7.5A4.5 4.5 0 0 1 12.5 20h-5A4.5 4.5 0 0 1 3 15.5V8Z"/>
+          </svg>
+        </div>
+        <div class="donate-heading">
+          <h3 id="donateTitle">Powered by <span>caffeine &amp; hope.</span></h3>
+          <p class="donate-copy">
+            I'm a broke student building RemoteIt between lectures and 3&nbsp;AM debugging.
+            100% free, zero ads — if it saved you from getting out of bed, toss a coffee my way.
+          </p>
+        </div>
+      </div>
+
+      <!-- Interactive Student Survival Meter -->
+      <div class="fuel-box">
+        <div class="fuel-head">
+          <span class="fuel-label">DEV SURVIVAL LEVEL</span>
+          <span class="fuel-pct mono tabular" id="fuelPct">72% · Coding</span>
+        </div>
+        <div class="fuel-track"><span id="fuelFill" style="width:72%"></span></div>
+        <div class="fuel-tiers" role="group" aria-label="Pick a fuel level">
+          <button type="button" class="tier-btn" data-tier="0">
+            <span class="tier-emoji" aria-hidden="true">☕</span>
+            <strong>1 Coffee</strong>
+            <span>Survive 8 AM</span>
+          </button>
+          <button type="button" class="tier-btn active" data-tier="1">
+            <span class="tier-emoji" aria-hidden="true">🍜</span>
+            <strong>Noodles</strong>
+            <span>3 AM update</span>
+          </button>
+          <button type="button" class="tier-btn" data-tier="2">
+            <span class="tier-emoji" aria-hidden="true">🚀</span>
+            <strong>Server Fuel</strong>
+            <span>Sleep unlocked</span>
+          </button>
+        </div>
+        <p class="fuel-quote" id="fuelQuote">“Ships the next RemoteIt feature instead of sleeping.”</p>
+      </div>
 
       <div class="donate-actions">
-        <a href="https://kofe.al/@gl1tch" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-lg full donate-cta">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 8h1a4 4 0 1 1 0 8h-1"/><path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z"/></svg>
-          Buy me a coffee · kofe.al
+        <a href="https://kofe.al/@gl1tch" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-lg full donate-cta" id="donateCta">
+          Send Noodles &amp; Coffee · kofe.al →
         </a>
         <button type="button" class="btn btn-ghost full donate-skip" id="donateCloseBtn">
           Maybe later, I'm broke too
         </button>
       </div>
-
-      <p class="donate-foot">100% optional · Thank you for using RemoteIt!</p>
     </div>
   </div>
 
@@ -457,20 +486,84 @@
         } catch (e) {}
       });
     }
-    const donateModal = document.getElementById('donateModal');
-    const closeDonate = () => { if (donateModal) donateModal.hidden = true; };
-    const openDonate = () => { if (donateModal) donateModal.hidden = false; };
-    if (donateModal) {
+    (() => {
+      const modal = document.getElementById('donateModal');
+      const card = document.getElementById('donateCard');
+      const bar = document.getElementById('donateBar');
+      const status = document.getElementById('donateStatus');
+      const pct = document.getElementById('fuelPct');
+      const fill = document.getElementById('fuelFill');
+      const quote = document.getElementById('fuelQuote');
+      const cta = document.getElementById('donateCta');
+      const skip = document.getElementById('donateCloseBtn');
+      if (!modal) return;
+
+      const tiers = [
+        { pct: 38, tag: '38% · Awake', quote: '“Enough caffeine to keep one eye open in class.”', cta: 'Buy 1 Coffee · kofe.al →' },
+        { pct: 72, tag: '72% · Coding', quote: '“Ships the next RemoteIt feature instead of sleeping.”', cta: 'Send Noodles & Coffee · kofe.al →' },
+        { pct: 100, tag: '100% · God Mode', quote: '“Keeps the cloud relay online & unlocks 8 hours of sleep.”', cta: 'Fuel the Server · kofe.al →' },
+      ];
+
+      function burst(el) {
+        const colors = ['#76dcb4', '#ffffff', '#fbbf24', '#a78bfa'];
+        const rect = el.getBoundingClientRect();
+        const cr = card.getBoundingClientRect();
+        const cx = rect.left - cr.left + rect.width / 2;
+        const cy = rect.top - cr.top + rect.height / 2;
+        for (let i = 0; i < 14; i++) {
+          const p = document.createElement('span');
+          p.className = 'spark';
+          const angle = (Math.PI * 2 * i) / 14 + (Math.random() - 0.5) * 0.4;
+          const dist = 34 + Math.random() * 44;
+          p.style.left = `${cx}px`;
+          p.style.top = `${cy}px`;
+          p.style.background = colors[i % colors.length];
+          p.style.setProperty('--dx', `${Math.cos(angle) * dist}px`);
+          p.style.setProperty('--dy', `${Math.sin(angle) * dist}px`);
+          card.appendChild(p);
+          setTimeout(() => p.remove(), 620);
+        }
+      }
+
+      let statusT = 0;
+      const openDonate = () => {
+        modal.hidden = false;
+        bar.style.transition = 'none';
+        bar.style.width = '12%';
+        status.innerHTML = '<span class="status-dot is-pulse"></span>Downloading RemoteIt.exe…';
+        requestAnimationFrame(() => {
+          bar.style.transition = 'width 1.6s cubic-bezier(0.22, 1, 0.36, 1)';
+          bar.style.width = '100%';
+        });
+        clearTimeout(statusT);
+        statusT = setTimeout(() => {
+          status.innerHTML = '<span class="status-dot"></span>Started · check your Downloads';
+        }, 1650);
+      };
+      const closeDonate = () => { modal.hidden = true; clearTimeout(statusT); };
+
       document.querySelectorAll('a[href$="RemoteIt.exe"]').forEach((link) => {
-        link.addEventListener('click', () => {
-          setTimeout(openDonate, 180);
+        link.addEventListener('click', () => setTimeout(openDonate, 140));
+      });
+      document.querySelectorAll('[data-tier]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const t = tiers[Number(btn.dataset.tier)] || tiers[1];
+          document.querySelectorAll('[data-tier]').forEach((b) => b.classList.toggle('active', b === btn));
+          pct.textContent = t.tag;
+          fill.style.width = `${t.pct}%`;
+          quote.textContent = t.quote;
+          cta.textContent = t.cta;
+          if (t.pct === 100) burst(btn);
         });
       });
-      document.getElementById('donateCloseBtn')?.addEventListener('click', closeDonate);
+      cta.addEventListener('click', () => burst(cta));
+      skip.addEventListener('mouseenter', () => { skip.textContent = 'Totally fair — enjoy RemoteIt!'; });
+      skip.addEventListener('mouseleave', () => { skip.textContent = "Maybe later, I'm broke too"; });
+      skip.addEventListener('click', closeDonate);
       document.getElementById('donateCloseX')?.addEventListener('click', closeDonate);
-      donateModal.addEventListener('click', (e) => { if (e.target === donateModal) closeDonate(); });
-      document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !donateModal.hidden) closeDonate(); });
-    }
+      modal.addEventListener('click', (e) => { if (e.target === modal) closeDonate(); });
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !modal.hidden) closeDonate(); });
+    })();
   </script>
 </body>
 </html>
