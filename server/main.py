@@ -274,6 +274,8 @@ if __name__ == "__main__":
             set_pin=_set_pin,
             version=APP_VERSION,
             on_log=_on_relay_log,
+            get_logs=lambda: list(request_logs),
+            clear_logs=request_logs.clear,
         )
 
     try:

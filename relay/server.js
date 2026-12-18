@@ -121,7 +121,11 @@ function createRelayServer() {
         return;
       }
       const ext = path.extname(filePath).toLowerCase();
-      res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
+      const headers = { 'Content-Type': MIME[ext] || 'application/octet-stream' };
+      if (ext === '.html' || ext === '.js' || ext === '.css') {
+        headers['Cache-Control'] = 'no-cache, must-revalidate';
+      }
+      res.writeHead(200, headers);
       res.end(content);
     });
   });
@@ -173,7 +177,13 @@ function createRelayServer() {
           agentsByCode.delete(currentCode);
         }
         const requested = String(msg.code || '').replace(/\D/g, '').slice(0, 6);
-        const code = requested.length === 6 && !agentsByCode.has(requested)
+        const existing = requested.length === 6 ? agentsByCode.get(requested) : null;
+        const canReclaim = !existing || existing.ws.readyState !== WebSocket.OPEN || !existing.ws._alive;
+        if (existing && canReclaim) {
+          try { existing.ws.terminate(); } catch {}
+          agentsByCode.delete(requested);
+        }
+        const code = requested.length === 6 && canReclaim
           ? requested
           : generateCode(agentsByCode);
         currentCode = code;

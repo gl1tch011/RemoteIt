@@ -18,6 +18,8 @@
       padding-bottom: env(safe-area-inset-bottom);
     }
     .m-shell {
+      position: relative;
+      z-index: 1;
       width: 100%;
       max-width: 520px;
       margin: 0 auto;
@@ -25,7 +27,7 @@
       display: flex;
       flex-direction: column;
       min-height: 100dvh;
-      background: var(--bg);
+      background: transparent;
     }
     .m-header {
       position: sticky;
@@ -164,6 +166,7 @@
   </style>
 </head>
 <body class="m-app">
+  <div id="mBgDots" class="bg-layer" aria-hidden="true"></div>
   <div class="m-shell">
     <header class="m-header">
       <div class="min-w-0">
@@ -171,6 +174,11 @@
         <div id="mSub" class="m-sub truncate">WAN · Enter 6-digit code</div>
       </div>
       <div class="m-head-right">
+        <select id="mBgSelect" class="bg-select" aria-label="Background effect">
+          <option value="glow">Dots</option>
+          <option value="hex">Hex</option>
+          <option value="off">Off</option>
+        </select>
         <a href="desktop.html" class="btn btn-ghost btn-xs">Desktop</a>
         <button type="button" id="mPill" class="pill pill-warn">WAN</button>
       </div>
@@ -191,6 +199,10 @@
       <p>Open <strong>RemoteIt.exe</strong> on your PC and enter the 6-digit pairing code shown on screen.</p>
 
       <form id="mPairForm" class="m-gate-form">
+        <div id="mLanUrlWrap" hidden style="text-align:left">
+          <label class="field-label" for="mLanUrlInput" style="margin-bottom:4px">LAN PC URL</label>
+          <input id="mLanUrlInput" type="url" value="http://192.168.1.10:8765" class="full-input mono" style="min-height:44px" />
+        </div>
         <div class="otp-row m-otp" id="mOtpRow" aria-label="6-digit pairing code">
           <input type="text" inputmode="numeric" maxlength="1" autocomplete="one-time-code" aria-label="Digit 1" />
           <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 2" />
@@ -343,6 +355,8 @@
     </nav>
   </div>
 
+  <script src="mobile-dots.js"></script>
+  <script>window.initMobileDotBg('mBgDots', 'mBgSelect');</script>
   <script src="mobile.js"></script>
 </body>
 </html>

@@ -102,6 +102,7 @@
   </style>
 </head>
 <body>
+  <div id="bgDotField" class="bg-layer" aria-hidden="true"></div>
   <header class="site-header">
     <div class="container header-inner">
       <a href="index.html" class="brand">
@@ -121,6 +122,12 @@
       </nav>
 
       <div class="header-actions">
+        <select id="bgSelect" class="bg-select" aria-label="Background effect">
+          <option value="dotfield">BG: DotField</option>
+          <option value="hex">BG: Hex Wave</option>
+          <option value="sparkle">BG: Sparkle</option>
+          <option value="off">BG: Off</option>
+        </select>
         <a href="https://github.com/gl1tch011/RemoteIt/releases/latest/download/RemoteIt.exe" class="btn btn-outline">Download .exe</a>
         <a href="mobile.html" class="btn btn-primary" id="quickOpenBtn">Open Remote</a>
       </div>
@@ -235,8 +242,10 @@
     </div>
   </footer>
 
+  <script src="dot-field.js"></script>
   <script>
     (() => {
+      window.initDesktopDotField('bgDotField', 'bgSelect');
       const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || window.innerWidth < 760;
       document.getElementById(isMobile ? 'cardMobile' : 'cardDesktop').classList.add('is-recommended');
       const quick = document.getElementById('quickOpenBtn');

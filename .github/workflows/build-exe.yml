@@ -40,14 +40,21 @@ jobs:
             --hidden-import uvicorn.protocols.websockets.auto `
             --hidden-import uvicorn.lifespan.on `
             --hidden-import websockets `
+            --hidden-import mss.windows `
             server/main.py
 
       - name: Publish latest GitHub Release with RemoteIt.exe
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
         run: |
           $tag = "latest"
-          gh release delete $tag --yes 2>$null
+          $ErrorActionPreference = "Continue"
+          gh release view $tag 2>&1 | Out-Null
+          if ($LASTEXITCODE -eq 0) {
+            gh release delete $tag --yes
+          }
+          $ErrorActionPreference = "Stop"
           git tag -f $tag
           git push -f origin $tag
           gh release create $tag dist/RemoteIt.exe `

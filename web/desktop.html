@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
+  <div id="bgDotField" class="bg-layer" aria-hidden="true"></div>
   <!-- Sticky Navigation -->
   <header class="site-header">
     <div class="container header-inner">
@@ -31,6 +32,12 @@
       </nav>
 
       <div class="header-actions">
+        <select id="bgSelect" class="bg-select" aria-label="Background effect">
+          <option value="dotfield">BG: DotField</option>
+          <option value="hex">BG: Hex Wave</option>
+          <option value="sparkle">BG: Sparkle</option>
+          <option value="off">BG: Off</option>
+        </select>
         <a href="mobile.html" class="btn btn-ghost">Mobile</a>
         <button id="openConnectBtn" type="button" class="btn btn-outline">Connect PC</button>
         <a href="https://github.com/gl1tch011/RemoteIt/releases/latest/download/RemoteIt.exe" class="btn btn-primary" id="headerDownloadBtn">Download .exe</a>
@@ -595,6 +602,8 @@ npx expo start</pre>
     </div>
   </div>
 
+  <script src="dot-field.js"></script>
+  <script>window.initDesktopDotField('bgDotField', 'bgSelect');</script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -105,6 +105,8 @@ async def _relay_loop(
     set_pin: Callable[[str], None],
     version: str,
     on_log: Callable[[str, str, int, float], None] | None = None,
+    get_logs: Callable[[], list[dict[str, Any]]] | None = None,
+    clear_logs: Callable[[], None] | None = None,
 ) -> None:
     import websockets  # type: ignore
 
@@ -151,7 +153,7 @@ async def _relay_loop(
                             continue
 
                         status, data = await asyncio.to_thread(
-                            dispatch_command, controller, method, path, body
+                            dispatch_command, controller, method, path, body, get_logs, clear_logs
                         )
                         elapsed_ms = round((time.perf_counter() - start) * 1000, 1)
                         if on_log is not None:
@@ -172,6 +174,8 @@ def start_relay_thread(
     set_pin: Callable[[str], None],
     version: str,
     on_log: Callable[[str, str, int, float], None] | None = None,
+    get_logs: Callable[[], list[dict[str, Any]]] | None = None,
+    clear_logs: Callable[[], None] | None = None,
 ) -> threading.Thread | None:
     if not relay_url.strip():
         return None
@@ -182,7 +186,7 @@ def start_relay_thread(
         return None
 
     def _runner() -> None:
-        asyncio.run(_relay_loop(relay_url, controller, get_pin, set_pin, version, on_log))
+        asyncio.run(_relay_loop(relay_url, controller, get_pin, set_pin, version, on_log, get_logs, clear_logs))
 
     t = threading.Thread(target=_runner, name="remoteit-wan-relay", daemon=True)
     t.start()

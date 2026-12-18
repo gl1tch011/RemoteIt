@@ -159,6 +159,9 @@
       st.pin = code; st.hostname = 'DEMO-PC'; st.paired = true; toast('Paired (Demo)'); render(); return;
     }
     st.pin = code;
+    if (st.mode === 'lan' && $('mLanUrlInput')) {
+      st.lanUrl = $('mLanUrlInput').value.trim().replace(/\/+$/, '') || st.lanUrl;
+    }
     try {
       if (st.mode === 'wan') {
         const sock = await openWs();
@@ -278,6 +281,7 @@
     $('mDevHost').textContent = st.hostname;
     $('mDevStats').textContent = `${st.cpu}% / ${st.ram}%`;
 
+    if ($('mLanUrlWrap')) $('mLanUrlWrap').hidden = st.mode !== 'lan';
     document.querySelectorAll('[data-mmode]').forEach((b) => b.classList.toggle('active', b.dataset.mmode === st.mode));
   }
 
@@ -332,13 +336,22 @@
     }
     try {
       toast('Capturing...');
-      const d = await sendCmd('GET', '/api/screen');
-      if (d.image_base64) $('mScreenBox').innerHTML = `<img src="data:image/jpeg;base64,${d.image_base64}" alt="Live PC screen" />`;
+      if (st.mode === 'lan') {
+        const r = await fetch(`${st.lanUrl}/api/screen?t=${Date.now()}`, { headers: { 'X-RemoteIt-Pin': st.pin } });
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        const blobUrl = URL.createObjectURL(await r.blob());
+        $('mScreenBox').innerHTML = `<img src="${blobUrl}" alt="Live PC screen" />`;
+      } else {
+        const d = await sendCmd('GET', '/api/screen');
+        if (d.image_base64) $('mScreenBox').innerHTML = `<img src="data:image/jpeg;base64,${d.image_base64}" alt="Live PC screen" />`;
+      }
       toast('Screen updated');
     } catch (e) { toast(e.message); }
   });
 
+  let tick = 0;
   setInterval(() => {
+    tick += 1;
     if (st.timer.active) {
       st.timer.remaining -= 1;
       if (st.timer.remaining <= 0) {
@@ -347,6 +360,18 @@
         if (st.mode === 'simulated') toast(`Simulated ${act}`);
       }
       render();
+    }
+    if (st.mode === 'wan' && ws && ws.readyState === WebSocket.OPEN && tick % 20 === 0) {
+      try { ws.send(JSON.stringify({ type: 'ping' })); } catch {}
+    }
+    if (st.paired && st.mode !== 'simulated' && tick % 5 === 0) {
+      sendCmd('GET', '/api/status').then((s) => {
+        st.volume = s.volume ?? st.volume;
+        st.muted = Boolean(s.muted);
+        st.cpu = s.cpu_percent ?? st.cpu;
+        st.ram = s.memory_percent ?? st.ram;
+        render();
+      }).catch(() => {});
     }
   }, 1000);
 

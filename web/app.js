@@ -554,6 +554,13 @@
     const body = $('pcWinBody');
     const app = state.activeApp;
 
+    if (isRemote() && state.paired && state.lastScreenDataUrl) {
+      title.textContent = `${state.hostname} — Live Screen`;
+      badge.textContent = state.mode === 'wan' ? 'WAN' : 'LAN';
+      body.innerHTML = `<img src="${state.lastScreenDataUrl}" alt="Live PC screen" style="width:100%;height:100%;object-fit:contain;display:block;border-radius:6px" />`;
+      return;
+    }
+
     if (app === 'terminal') {
       title.textContent = 'Terminal — python server/main.py';
       badge.textContent = state.paired ? 'paired' : 'waiting to pair';
@@ -608,7 +615,7 @@
   }
 
   function renderMiniScreen() {
-    if (state.mode === 'wan' && state.paired && state.lastScreenDataUrl) {
+    if (isRemote() && state.paired && state.lastScreenDataUrl) {
       $('miniScreen').innerHTML = `<img src="${state.lastScreenDataUrl}" alt="Live PC screen" style="width:100%;height:170px;object-fit:contain;border-radius:6px" />`;
       return;
     }
@@ -798,14 +805,26 @@
   $('pcCancelTimerBtn').addEventListener('click', handleCancelTimer);
   $('wakePcBtn').addEventListener('click', () => { state.power = 'online'; showToast('PC online'); renderAll(); });
   $('refreshScreenBtn').addEventListener('click', async () => {
-    if (state.mode === 'wan' && state.paired) {
+    if (isRemote() && state.paired) {
       try {
         showToast('Capturing screen...');
-        const data = await callAgent('GET', '/api/screen');
-        if (data.image_base64) {
-          state.lastScreenDataUrl = `data:image/jpeg;base64,${data.image_base64}`;
+        if (state.mode === 'live') {
+          const r = await fetch(`${state.baseUrl.replace(/\/+$/, '')}/api/screen?t=${Date.now()}`, {
+            headers: { 'X-RemoteIt-Pin': state.pin },
+          });
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          state.lastScreenDataUrl = URL.createObjectURL(await r.blob());
           renderMiniScreen();
+          renderPCWindow();
           showToast('Screen updated');
+        } else {
+          const data = await callAgent('GET', '/api/screen');
+          if (data.image_base64) {
+            state.lastScreenDataUrl = `data:image/jpeg;base64,${data.image_base64}`;
+            renderMiniScreen();
+            renderPCWindow();
+            showToast('Screen updated');
+          }
         }
       } catch (err) { showToast(err.message); }
       return;
@@ -944,7 +963,9 @@
   });
 
   // 1s tick
+  let appTick = 0;
   setInterval(() => {
+    appTick += 1;
     if (state.mode === 'simulated' && state.power === 'online') {
       state.cpu = Math.max(8, Math.min(86, state.cpu + Math.floor(Math.random() * 5) - 2));
     }
@@ -956,6 +977,18 @@
         if (state.mode === 'simulated') handlePower(act);
         return;
       }
+    }
+    if (state.mode === 'wan' && wanWs && wanWs.readyState === WebSocket.OPEN && appTick % 20 === 0) {
+      try { wanWs.send(JSON.stringify({ type: 'ping' })); } catch {}
+    }
+    if (state.paired && isRemote() && appTick % 5 === 0) {
+      callAgent('GET', '/api/status').then((s) => {
+        state.volume = s.volume ?? state.volume;
+        state.muted = Boolean(s.muted);
+        state.cpu = s.cpu_percent ?? state.cpu;
+        state.ram = s.memory_percent ?? state.ram;
+        renderAll();
+      }).catch(() => {});
     }
     renderAll();
   }, 1000);
