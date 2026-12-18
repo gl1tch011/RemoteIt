@@ -95,6 +95,11 @@ class RemoteItServerTests(unittest.TestCase):
         logs = self.client.get("/api/logs", headers=HEADERS).json()["logs"]
         self.assertTrue(any(entry["path"] == "/api/status" for entry in logs))
 
+    def test_serves_web_ui(self) -> None:
+        res = self.client.get("/")
+        self.assertEqual(res.status_code, 200)
+        self.assertIn("RemoteIt", res.text)
+
 
 if __name__ == "__main__":
     unittest.main()

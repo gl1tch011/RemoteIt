@@ -6,10 +6,12 @@ import os
 import secrets
 import time
 from collections import deque
+from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from system_control import SystemController, get_lan_ip
@@ -189,6 +191,11 @@ def get_logs(limit: int = 50) -> dict[str, Any]:
 def clear_logs() -> dict[str, Any]:
     request_logs.clear()
     return {"cleared": True}
+
+
+WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+if WEB_DIR.is_dir():
+    app.mount("/", StaticFiles(directory=str(WEB_DIR), html=True), name="web")
 
 
 if __name__ == "__main__":

@@ -21,6 +21,10 @@ RemoteIt/
 │   ├── system_control.py
 │   ├── requirements.txt
 │   └── test_server.py
+├── web/             # Website-style UI & live studio (served at / by the agent)
+│   ├── index.html
+│   ├── styles.css
+│   └── app.js
 └── mobile/          # React Native (Expo) app for Android & iOS
     ├── App.tsx
     ├── app.json
