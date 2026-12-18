@@ -1,6 +1,15 @@
 # RemoteIt
 
-Control your computer remotely from **Android & iOS** over your local Wi-Fi network.
+Control your computer remotely from **anywhere in the world (WAN)** or over **local Wi-Fi (LAN)** — from **Android, iOS, or any browser**.
+
+- **Live WAN Control & Relay:** https://remoteit-732466503105.us-east1.run.app
+- **GitHub Pages Mirror:** https://gl1tch011.github.io/RemoteIt/
+
+## How WAN Control Works (Zero Port-Forwarding)
+
+1. Your PC runs `server/main.py` and opens an encrypted outbound WebSocket (`WSS`) to the hosted Cloud Run relay (`relay/`).
+2. The relay assigns a **6-digit pairing code** printed in your terminal.
+3. Open the live URL on your phone or browser from anywhere, enter the **6-digit pairing code**, and control your PC.
 
 ## Features
 
@@ -8,20 +17,25 @@ Control your computer remotely from **Android & iOS** over your local Wi-Fi netw
 - **Open Google & Web** — One-tap **Open Google**, plus quick Google search or direct URL launch.
 - **App Launcher** — Launch Chrome, VS Code, Terminal, Spotify, Discord, Calculator, Notes, Files, YouTube, and more (Windows, macOS, Linux).
 - **Shutdown Timer & Power** — Schedule shutdown, restart, or sleep with presets (5m, 15m, 30m, 1h, 2h) or custom minutes, live countdown, and cancel; plus instant Lock, Sleep, Restart, and Shutdown.
-- **Live PC Screen** — View a live snapshot stream of your computer screen directly from your phone.
-- **Development Screen** — Built-in **Dev** tab with pairing PIN config, latency check, CPU/RAM/uptime telemetry, and live HTTP request logs.
-- **6-Digit PIN Security** — Every protected endpoint requires the `X-RemoteIt-Pin` header printed when the desktop agent starts.
+- **Live PC Screen** — Capture live JPEG snapshots of your primary desktop monitor over WAN or LAN.
+- **Development Screen** — Built-in **Dev** tab with pairing config, latency, CPU/RAM/uptime telemetry, and live request logs.
+- **6-Digit Pairing Code Security** — Every remote session pairs with a 6-digit code with per-IP rate limiting on the relay.
 
 ## Repository Structure
 
 ```text
 RemoteIt/
+├── relay/           # Hosted Node.js WebSocket WAN relay (Google Cloud Run)
+│   ├── server.js
+│   ├── package.json
+│   └── test_relay.js
 ├── server/          # Cross-platform Python (FastAPI) desktop agent
 │   ├── main.py
+│   ├── relay_client.py
 │   ├── system_control.py
 │   ├── requirements.txt
 │   └── test_server.py
-├── web/             # Website-style UI & live studio (served at / by the agent)
+├── web/             # Website-style UI & live studio (served by relay & agent)
 │   ├── index.html
 │   ├── styles.css
 │   └── app.js
@@ -44,14 +58,9 @@ pip install -r requirements.txt
 python main.py
 ```
 
-The terminal prints your local URL and 6-digit pairing PIN, for example:
+The agent automatically connects to the live WAN relay (`https://remoteit-732466503105.us-east1.run.app`) and prints your **6-digit pairing code**.
 
-```text
-Local URL  : http://192.168.1.10:8765
-Pairing PIN: 482910
-```
-
-> Tip: Set `REMOTEIT_PIN=123456` to use a fixed PIN, or `REMOTEIT_DRY_RUN=1` to test without changing volume or shutting down your PC.
+> Tip: Set `REMOTEIT_RELAY_URL=off` for LAN-only mode, `REMOTEIT_PIN=123456` for a fixed PIN, or `REMOTEIT_DRY_RUN=1` to test without changing volume or shutting down your PC.
 
 ### 2. Run the Mobile App (Android & iOS)
 

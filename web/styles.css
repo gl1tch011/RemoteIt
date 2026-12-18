@@ -196,6 +196,7 @@ input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer;
   gap: 2px;
 }
 .segmented.full { display: grid; grid-template-columns: 1fr 1fr; }
+.segmented.cols-3 { display: grid; grid-template-columns: repeat(3, 1fr); width: 100%; }
 .seg-btn {
   background: transparent;
   border: none;

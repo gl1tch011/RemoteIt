@@ -45,24 +45,24 @@
           <h1>Your computer, controlled from your pocket.</h1>
           <p class="hero-lead">
             Enter the 6-digit pairing code shown on your computer to adjust volume, open Google,
-            launch apps, set a shutdown timer, and inspect your desktop live over Wi-Fi.
+            launch apps, set a shutdown timer, and inspect your desktop live—from anywhere over the internet (WAN) or LAN.
           </p>
           <div class="hero-cta">
             <a href="#studio" class="btn btn-primary btn-lg">Open Live Studio</a>
-            <a href="#setup" class="btn btn-outline btn-lg">Get Started</a>
+            <a href="#setup" class="btn btn-outline btn-lg">Run on Your PC</a>
           </div>
           <dl class="hero-meta">
             <div>
               <dt>Connection</dt>
-              <dd>Local Wi-Fi · Zero cloud</dd>
+              <dd>WAN Relay &amp; LAN</dd>
             </div>
             <div>
               <dt>Security</dt>
               <dd>6-digit pairing code</dd>
             </div>
             <div>
-              <dt>Latency</dt>
-              <dd class="tabular">~8 ms LAN response</dd>
+              <dt>Setup</dt>
+              <dd>Zero port-forwarding</dd>
             </div>
           </dl>
         </div>
@@ -70,12 +70,12 @@
         <aside class="hero-quick" aria-label="Quick pairing and remote controls">
           <div class="quick-head">
             <span class="quick-title" id="heroCardTitle">Pair with Computer</span>
-            <span id="heroModeText" class="status-inline is-warn">Not paired</span>
+            <span id="heroModeText" class="status-inline is-warn">WAN · Not paired</span>
           </div>
 
           <!-- Unpaired: 6-digit OTP entry -->
           <form id="heroPairForm" class="stack-sm">
-            <p class="quick-note">Enter the 6-digit code displayed on the PC screen below.</p>
+            <p class="quick-note" id="heroPairHint">Run <code>python server/main.py</code> on your PC and enter its 6-digit code.</p>
             <div class="otp-row" data-otp-group="hero" aria-label="6-digit pairing code">
               <input type="text" inputmode="numeric" maxlength="1" autocomplete="one-time-code" aria-label="Digit 1" />
               <input type="text" inputmode="numeric" maxlength="1" aria-label="Digit 2" />
@@ -88,8 +88,8 @@
             <p id="heroPairErr" class="pair-err" hidden></p>
             <button type="submit" class="btn btn-primary full">Pair Device</button>
             <div class="row-between">
-              <span class="tiny-note">Demo PC code: <strong class="mono tabular" data-demo-code>482 910</strong></span>
-              <button type="button" class="link-btn" data-fill-demo="hero">Auto-fill</button>
+              <span class="tiny-note" id="heroDemoLabel">Demo PC code: <strong class="mono tabular" data-demo-code>482 910</strong></span>
+              <button type="button" class="link-btn" id="heroSwitchDemoBtn" data-switch-demo="hero">Try Demo</button>
             </div>
           </form>
 
@@ -188,8 +188,8 @@
                     <p id="phonePairErr" class="pair-err" hidden></p>
                     <button type="submit" class="btn btn-primary full">Pair &amp; Unlock</button>
                   </form>
-                  <button type="button" class="link-btn" data-fill-demo="phone">Fill demo code (<span class="mono tabular" data-demo-code>482 910</span>)</button>
-                  <button type="button" class="btn btn-ghost btn-xs" id="phoneGateConnectBtn">Connect to real LAN PC…</button>
+                  <button type="button" class="link-btn" id="phoneSwitchDemoBtn" data-switch-demo="phone">Try demo PC (<span class="mono tabular" data-demo-code>482 910</span>)</button>
+                  <button type="button" class="btn btn-ghost btn-xs" id="phoneGateConnectBtn">Switch WAN / LAN / Demo…</button>
                 </div>
               </div>
 
@@ -575,19 +575,20 @@ npx expo start</pre>
         <h3 id="connectTitle">Connect to Your Computer</h3>
         <button type="button" id="closeConnectBtn" class="btn btn-ghost btn-xs">Close</button>
       </div>
-      <p class="muted">Use <strong>Simulated</strong> mode to test right here, or switch to <strong>Live Agent</strong> to control a PC running <code>server/main.py</code> on your Wi-Fi.</p>
+      <p class="muted">Use <strong>WAN (Live)</strong> to control your PC from anywhere via the Cloud Run relay, <strong>LAN</strong> for direct Wi-Fi, or <strong>Simulated</strong> to test without a PC.</p>
 
       <form id="connectForm" class="stack-sm">
-        <div class="segmented full" role="group" aria-label="Connection mode">
-          <button type="button" id="modeSimBtn" class="seg-btn active">Simulated</button>
-          <button type="button" id="modeLiveBtn" class="seg-btn">Live Agent</button>
+        <div class="segmented cols-3" role="group" aria-label="Connection mode">
+          <button type="button" id="modeWanBtn" class="seg-btn active">WAN (Live)</button>
+          <button type="button" id="modeSimBtn" class="seg-btn">Simulated</button>
+          <button type="button" id="modeLiveBtn" class="seg-btn">LAN</button>
         </div>
-        <label class="field-label" for="cfgUrl">Desktop Agent URL</label>
-        <input id="cfgUrl" type="url" value="http://192.168.1.10:8765" class="full-input mono" />
-        <label class="field-label" for="cfgPin">6-Digit Pairing PIN</label>
-        <input id="cfgPin" type="text" value="482910" class="full-input mono" />
+        <label class="field-label" for="cfgUrl" id="cfgUrlLabel">WAN Relay URL</label>
+        <input id="cfgUrl" type="url" value="https://remoteit-732466503105.us-east1.run.app" class="full-input mono" />
+        <label class="field-label" for="cfgPin">6-Digit Pairing Code</label>
+        <input id="cfgPin" type="text" placeholder="482 910" class="full-input mono" />
         <p id="connectMsg" class="tiny-note"></p>
-        <button type="submit" class="btn btn-primary full">Save &amp; Test Connection</button>
+        <button type="submit" class="btn btn-primary full">Pair &amp; Connect</button>
       </form>
     </div>
   </div>

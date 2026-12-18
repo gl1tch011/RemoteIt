@@ -1,0 +1,189 @@
+"""Outbound WebSocket WAN relay client for the RemoteIt Desktop Agent.
+
+Allows controlling the PC from anywhere over the internet without router
+port forwarding by holding an encrypted outbound WSS connection to the
+hosted RemoteIt relay server.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import json
+import platform
+import socket
+import threading
+import time
+import urllib.parse
+from typing import Any, Callable
+
+from system_control import SystemController
+
+
+def to_ws_url(http_or_ws_url: str) -> str:
+    url = http_or_ws_url.strip().rstrip("/")
+    if url.startswith("https://"):
+        url = "wss://" + url[len("https://") :]
+    elif url.startswith("http://"):
+        url = "ws://" + url[len("http://") :]
+    if not url.endswith("/ws/agent"):
+        url = f"{url}/ws/agent"
+    return url
+
+
+def dispatch_command(
+    controller: SystemController,
+    method: str,
+    raw_path: str,
+    body: dict[str, Any] | None,
+    logs_fn: Callable[[], list[dict[str, Any]]] | None = None,
+    clear_logs_fn: Callable[[], None] | None = None,
+) -> tuple[int, dict[str, Any]]:
+    parsed = urllib.parse.urlsplit(raw_path)
+    path = parsed.path
+    qs = urllib.parse.parse_qs(parsed.query)
+    payload = body if isinstance(body, dict) else {}
+    m = method.upper()
+
+    try:
+        if m == "GET" and path == "/api/status":
+            return 200, controller.get_status()
+        if m == "GET" and path == "/api/apps":
+            return 200, {"apps": controller.list_apps()}
+        if m == "POST" and path == "/api/volume":
+            return 200, controller.set_volume(
+                str(payload.get("action", "up")),
+                value=payload.get("value"),
+                step=int(payload.get("step", 10)),
+            )
+        if m == "POST" and path == "/api/media":
+            return 200, controller.media_control(str(payload.get("action", "play_pause")))
+        if m == "POST" and path == "/api/open-url":
+            return 200, controller.open_url(str(payload.get("url", "https://www.google.com")))
+        if m == "POST" and path == "/api/open-google":
+            query = qs.get("query", [None])[0] or payload.get("query")
+            return 200, controller.open_url(str(query) if query else "https://www.google.com")
+        if m == "POST" and path == "/api/open-app":
+            return 200, controller.open_app(str(payload.get("app_id", "")))
+        if m == "POST" and path == "/api/power":
+            return 200, controller.execute_power(str(payload.get("action", "lock")))
+        if m == "GET" and path == "/api/power/timer":
+            return 200, controller.get_power_timer()
+        if m == "POST" and path == "/api/power/timer":
+            return 200, controller.schedule_power_timer(
+                str(payload.get("action", "shutdown")),
+                int(payload.get("seconds", 900)),
+            )
+        if m == "DELETE" and path == "/api/power/timer":
+            return 200, controller.cancel_power_timer()
+        if m == "GET" and path == "/api/screen":
+            frame = controller.capture_screen_jpeg(max_width=1280, quality=60)
+            if frame is None:
+                return 503, {"detail": "Screen capture unavailable on this machine"}
+            return 200, {
+                "content_type": "image/jpeg",
+                "image_base64": base64.b64encode(frame).decode("ascii"),
+            }
+        if m == "GET" and path == "/api/logs" and logs_fn is not None:
+            return 200, {"logs": logs_fn()[:50]}
+        if m == "DELETE" and path == "/api/logs" and clear_logs_fn is not None:
+            clear_logs_fn()
+            return 200, {"cleared": True}
+        return 404, {"detail": f"Unknown endpoint {m} {path}"}
+    except KeyError as exc:
+        return 404, {"detail": str(exc)}
+    except ValueError as exc:
+        return 400, {"detail": str(exc)}
+    except Exception as exc:
+        return 500, {"detail": str(exc)}
+
+
+async def _relay_loop(
+    relay_url: str,
+    controller: SystemController,
+    get_pin: Callable[[], str],
+    set_pin: Callable[[str], None],
+    version: str,
+    on_log: Callable[[str, str, int, float], None] | None = None,
+) -> None:
+    import websockets  # type: ignore
+
+    ws_url = to_ws_url(relay_url)
+    backoff = 2
+
+    while True:
+        try:
+            async with websockets.connect(ws_url, ping_interval=20, ping_timeout=15) as ws:
+                backoff = 2
+                await ws.send(
+                    json.dumps(
+                        {
+                            "type": "register",
+                            "code": get_pin(),
+                            "hostname": socket.gethostname(),
+                            "os": platform.system(),
+                            "version": version,
+                        }
+                    )
+                )
+
+                async for raw in ws:
+                    msg = json.loads(raw)
+                    mtype = msg.get("type")
+                    if mtype == "registered":
+                        code = str(msg.get("code", ""))
+                        if len(code) == 6:
+                            set_pin(code)
+                        formatted = msg.get("formatted") or f"{code[:3]} {code[3:]}"
+                        print(f"[WAN Relay] Connected! Pairing Code: {formatted}  ({relay_url})", flush=True)
+                    elif mtype == "cmd":
+                        req_id = msg.get("reqId")
+                        method = str(msg.get("method", "GET"))
+                        path = str(msg.get("path", "/api/status"))
+                        body = msg.get("body")
+                        start = time.perf_counter()
+
+                        if method.upper() == "POST" and path == "/api/pair/regenerate":
+                            await ws.send(json.dumps({"type": "regenerate"}))
+                            await ws.send(
+                                json.dumps({"type": "res", "reqId": req_id, "status": 200, "data": {"rotating": True}})
+                            )
+                            continue
+
+                        status, data = await asyncio.to_thread(
+                            dispatch_command, controller, method, path, body
+                        )
+                        elapsed_ms = round((time.perf_counter() - start) * 1000, 1)
+                        if on_log is not None:
+                            on_log(method, path, status, elapsed_ms)
+                        await ws.send(
+                            json.dumps({"type": "res", "reqId": req_id, "status": status, "data": data})
+                        )
+        except Exception as exc:
+            print(f"[WAN Relay] Disconnected ({exc}). Reconnecting in {backoff}s...", flush=True)
+            await asyncio.sleep(backoff)
+            backoff = min(20, backoff * 2)
+
+
+def start_relay_thread(
+    relay_url: str,
+    controller: SystemController,
+    get_pin: Callable[[], str],
+    set_pin: Callable[[str], None],
+    version: str,
+    on_log: Callable[[str, str, int, float], None] | None = None,
+) -> threading.Thread | None:
+    if not relay_url.strip():
+        return None
+    try:
+        import websockets  # noqa: F401
+    except ImportError:
+        print("[WAN Relay] 'websockets' not installed. Run: pip install websockets", flush=True)
+        return None
+
+    def _runner() -> None:
+        asyncio.run(_relay_loop(relay_url, controller, get_pin, set_pin, version, on_log))
+
+    t = threading.Thread(target=_runner, name="remoteit-wan-relay", daemon=True)
+    t.start()
+    return t

@@ -16,15 +16,20 @@
 
   const TRACKS = ['Lo-Fi Beats — Chillhop', 'Night Drive — Synthwave', 'Deep Focus — Instrumental'];
 
+  const DEFAULT_RELAY_URL = 'https://remoteit-732466503105.us-east1.run.app';
+  const isLanHost =
+    window.location.hostname === 'localhost' ||
+    window.location.hostname === '127.0.0.1' ||
+    /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(window.location.hostname);
+
   const state = {
-    mode: 'simulated', // 'simulated' | 'live'
+    mode: isLanHost ? 'live' : 'wan', // 'wan' | 'live' | 'simulated'
     paired: false,
     demoCode: '482910',
-    baseUrl:
-      window.location.origin.startsWith('http') && !window.location.hostname.endsWith('github.io')
-        ? window.location.origin
-        : 'http://192.168.1.10:8765',
-    pin: '482910',
+    relayUrl: window.location.hostname.endsWith('.run.app') ? window.location.origin : DEFAULT_RELAY_URL,
+    baseUrl: isLanHost ? window.location.origin : 'http://192.168.1.10:8765',
+    pin: '',
+    lastScreenDataUrl: null,
     phoneOS: 'android',
     phoneTab: 'remote',
     devTab: 'desktop',
@@ -45,6 +50,8 @@
     timer: { active: false, action: null, total: 0, remaining: 0 },
     logs: [],
   };
+
+  const isRemote = () => state.mode === 'wan' || state.mode === 'live';
 
   const formatCode = (c) => {
     const d = String(c || '').replace(/\D/g, '').slice(0, 6);
@@ -73,7 +80,7 @@
     el.textContent = msg;
     el.hidden = false;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { el.hidden = true; }, 2000);
+    toastTimer = setTimeout(() => { el.hidden = true; }, 2200);
   }
 
   function showVolHud() {
@@ -87,15 +94,142 @@
 
   function recordLog(method, path, res, status = 200, ms = Math.floor(5 + Math.random() * 12)) {
     state.cmdCount += 1;
-    state.logs.unshift({ time: nowTime(), method, path, res, status, ms });
+    const safeRes = res && res.image_base64 ? { content_type: 'image/jpeg', bytes: res.image_base64.length } : res;
+    state.logs.unshift({ time: nowTime(), method, path, res: safeRes, status, ms });
     if (state.logs.length > 60) state.logs.pop();
     $('statCmds').textContent = String(state.cmdCount);
     $('logCount').textContent = String(state.logs.length);
     renderConsole();
   }
 
+  // --- WAN WebSocket Relay Transport ---
+  let wanWs = null;
+  let wanPending = new Map();
+  let wanPairWaiter = null;
+
+  function toClientWsUrl(url) {
+    let u = String(url || DEFAULT_RELAY_URL).trim().replace(/\/+$/, '');
+    if (u.startsWith('https://')) u = 'wss://' + u.slice(8);
+    else if (u.startsWith('http://')) u = 'ws://' + u.slice(7);
+    if (!u.endsWith('/ws/client')) u += '/ws/client';
+    return u;
+  }
+
+  function closeWanWs() {
+    if (wanWs) {
+      try { wanWs.close(); } catch {}
+      wanWs = null;
+    }
+    for (const { reject } of wanPending.values()) reject(new Error('Disconnected'));
+    wanPending.clear();
+    if (wanPairWaiter) {
+      wanPairWaiter.reject(new Error('Disconnected'));
+      wanPairWaiter = null;
+    }
+  }
+
+  function ensureWanWs() {
+    return new Promise((resolve, reject) => {
+      if (wanWs && wanWs.readyState === WebSocket.OPEN) {
+        resolve(wanWs);
+        return;
+      }
+      closeWanWs();
+      const ws = new WebSocket(toClientWsUrl(state.relayUrl));
+      wanWs = ws;
+      const timer = setTimeout(() => {
+        if (ws.readyState !== WebSocket.OPEN) {
+          ws.close();
+          reject(new Error('WAN relay connection timed out'));
+        }
+      }, 10000);
+
+      ws.addEventListener('open', () => {
+        clearTimeout(timer);
+        resolve(ws);
+      });
+      ws.addEventListener('error', () => {
+        clearTimeout(timer);
+        reject(new Error('Unable to reach WAN relay'));
+      });
+      ws.addEventListener('close', () => {
+        if (wanWs === ws) wanWs = null;
+        if (state.mode === 'wan' && state.paired) {
+          state.paired = false;
+          showToast('WAN connection closed');
+          renderAll();
+        }
+      });
+      ws.addEventListener('message', (ev) => {
+        let msg;
+        try { msg = JSON.parse(ev.data); } catch { return; }
+        if (msg.type === 'paired' && wanPairWaiter) {
+          const w = wanPairWaiter; wanPairWaiter = null; w.resolve(msg);
+        } else if (msg.type === 'pair_error' && wanPairWaiter) {
+          const w = wanPairWaiter; wanPairWaiter = null; w.reject(new Error(msg.detail || 'Pairing failed'));
+        } else if (msg.type === 'res' && msg.reqId && wanPending.has(msg.reqId)) {
+          const p = wanPending.get(msg.reqId);
+          wanPending.delete(msg.reqId);
+          p.resolve(msg);
+        } else if (msg.type === 'agent_offline') {
+          state.paired = false;
+          showToast('PC went offline');
+          renderAll();
+        } else if (msg.type === 'code_rotated' && msg.code) {
+          state.pin = msg.code;
+          showToast(`New code: ${formatCode(msg.code)}`);
+          renderAll();
+        }
+      });
+    });
+  }
+
+  async function pairOverWan(code) {
+    const start = performance.now();
+    const ws = await ensureWanWs();
+    return new Promise((resolve, reject) => {
+      const t = setTimeout(() => {
+        if (wanPairWaiter) { wanPairWaiter = null; reject(new Error('Pairing timed out')); }
+      }, 10000);
+      wanPairWaiter = {
+        resolve: (msg) => {
+          clearTimeout(t);
+          recordLog('WS', '/ws/client (pair)', msg, 200, Math.round(performance.now() - start));
+          resolve(msg);
+        },
+        reject: (err) => {
+          clearTimeout(t);
+          recordLog('WS', '/ws/client (pair)', { detail: err.message }, 404, Math.round(performance.now() - start));
+          reject(err);
+        },
+      };
+      ws.send(JSON.stringify({ type: 'pair', code }));
+    });
+  }
+
   async function callAgent(method, path, body) {
     const start = performance.now();
+    if (state.mode === 'wan') {
+      if (!wanWs || wanWs.readyState !== WebSocket.OPEN) {
+        throw new Error('Not connected to WAN relay');
+      }
+      const reqId = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random()));
+      const msg = await new Promise((resolve, reject) => {
+        const t = setTimeout(() => {
+          if (wanPending.has(reqId)) { wanPending.delete(reqId); reject(new Error('PC timed out')); }
+        }, 15000);
+        wanPending.set(reqId, {
+          resolve: (m) => { clearTimeout(t); resolve(m); },
+          reject: (e) => { clearTimeout(t); reject(e); },
+        });
+        wanWs.send(JSON.stringify({ type: 'cmd', reqId, method, path, body }));
+      });
+      const ms = Math.round(performance.now() - start);
+      recordLog(method, path, msg.data, msg.status, ms);
+      if (msg.status >= 400) throw new Error(msg.data?.detail || `HTTP ${msg.status}`);
+      return msg.data;
+    }
+
     const res = await fetch(`${state.baseUrl.replace(/\/+$/, '')}${path}`, {
       method,
       headers: {
@@ -175,6 +309,36 @@
       return false;
     }
     showPairError('');
+    if (state.mode === 'wan') {
+      state.pin = code;
+      try {
+        const pairRes = await pairOverWan(code);
+        state.hostname = pairRes.hostname || 'PC';
+        const status = await callAgent('GET', '/api/status');
+        state.volume = status.volume ?? 60;
+        state.muted = Boolean(status.muted);
+        state.cpu = status.cpu_percent ?? 0;
+        state.ram = status.memory_percent ?? 0;
+        if (status.power_timer?.active) {
+          state.timer = {
+            active: true,
+            action: status.power_timer.action,
+            total: status.power_timer.total_seconds,
+            remaining: status.power_timer.remaining_seconds,
+          };
+        }
+        state.paired = true;
+        state.power = 'online';
+        showToast(`Paired (WAN) with ${state.hostname}`);
+        renderAll();
+        return true;
+      } catch (err) {
+        state.paired = false;
+        showPairError(err.message || 'No online PC with that code');
+        renderAll();
+        return false;
+      }
+    }
     if (state.mode === 'live') {
       state.pin = code;
       try {
@@ -186,7 +350,7 @@
         state.cpu = status.cpu_percent ?? 0;
         state.ram = status.memory_percent ?? 0;
         state.paired = true;
-        showToast(`Paired with ${state.hostname}`);
+        showToast(`Paired (LAN) with ${state.hostname}`);
         renderAll();
         return true;
       } catch (err) {
@@ -203,14 +367,18 @@
     }
     state.pin = code;
     state.paired = true;
-    recordLog('POST', '/api/pair', { paired: true, hostname: state.hostname, os: 'Windows', version: '0.1.0' }, 200);
+    recordLog('POST', '/api/pair', { paired: true, hostname: state.hostname, os: 'Windows', version: '0.2.0' }, 200);
     showToast(`Paired with ${state.hostname}`);
     renderAll();
     return true;
   }
 
   function unpairDevice() {
+    if (state.mode === 'wan' && wanWs && wanWs.readyState === WebSocket.OPEN) {
+      try { wanWs.send(JSON.stringify({ type: 'unpair' })); } catch {}
+    }
     state.paired = false;
+    state.lastScreenDataUrl = null;
     setOtpValue('hero', '');
     setOtpValue('phone', '');
     showPairError('');
@@ -219,12 +387,13 @@
   }
 
   async function regenerateCode() {
-    if (state.mode === 'live' && state.paired) {
+    if (isRemote() && state.paired) {
       try {
         const data = await callAgent('POST', '/api/pair/regenerate');
-        state.pin = data.code;
-        state.demoCode = data.code;
-        showToast(`New code: ${formatCode(data.code)}`);
+        if (data.code) {
+          state.pin = data.code;
+          showToast(`New code: ${formatCode(data.code)}`);
+        }
         renderAll();
       } catch (err) { showToast(err.message); }
       return;
@@ -239,7 +408,7 @@
 
   async function handleVolume(action, value) {
     if (!ensureOnline()) return;
-    if (state.mode === 'live') {
+    if (isRemote()) {
       try {
         const data = await callAgent('POST', '/api/volume', action === 'set' ? { action, value } : { action });
         state.volume = data.volume;
@@ -264,7 +433,7 @@
     if (!ensureOnline()) return;
     const q = query.trim();
     const url = q ? `https://www.google.com/search?q=${encodeURIComponent(q)}` : 'https://www.google.com';
-    if (state.mode === 'live') {
+    if (isRemote()) {
       try {
         if (q) await callAgent('POST', '/api/open-url', { url: q });
         else await callAgent('POST', '/api/open-google');
@@ -286,7 +455,7 @@
     if (appId === 'google') return handleOpenGoogle();
     const app = APPS.find((a) => a.id === appId);
     if (!app) return;
-    if (state.mode === 'live') {
+    if (isRemote()) {
       try {
         await callAgent('POST', '/api/open-app', { app_id: appId });
         showToast(`Opened ${app.name}`);
@@ -302,7 +471,7 @@
 
   async function handleMedia(action) {
     if (!ensureOnline()) return;
-    if (state.mode === 'live') {
+    if (isRemote()) {
       try {
         await callAgent('POST', '/api/media', { action });
         showToast(`Media: ${action}`);
@@ -319,7 +488,7 @@
 
   async function handlePower(action) {
     if (!ensureOnline()) return;
-    if (state.mode === 'live') {
+    if (isRemote()) {
       try {
         await callAgent('POST', '/api/power', { action });
         showToast(`Sent ${action}`);
@@ -342,7 +511,7 @@
 
   async function handleStartTimer(seconds) {
     if (!ensureOnline()) return;
-    if (state.mode === 'live') {
+    if (isRemote()) {
       try {
         const data = await callAgent('POST', '/api/power/timer', { action: state.selectedTimerAction, seconds });
         state.timer = { active: data.active, action: data.action, total: data.total_seconds, remaining: data.remaining_seconds };
@@ -359,7 +528,7 @@
 
   async function handleCancelTimer() {
     if (!state.timer.active && state.mode === 'simulated') return;
-    if (state.mode === 'live') {
+    if (isRemote()) {
       try {
         await callAgent('DELETE', '/api/power/timer');
       } catch (err) { showToast(err.message); return; }
@@ -439,12 +608,16 @@
   }
 
   function renderMiniScreen() {
+    if (state.mode === 'wan' && state.paired && state.lastScreenDataUrl) {
+      $('miniScreen').innerHTML = `<img src="${state.lastScreenDataUrl}" alt="Live PC screen" style="width:100%;height:170px;object-fit:contain;border-radius:6px" />`;
+      return;
+    }
     const app = APPS.find((a) => a.id === state.activeApp)?.name || state.activeApp;
     $('miniScreen').innerHTML = `
-      <div class="row-between"><strong>${esc(app)}</strong><span class="muted">${state.power.toUpperCase()}</span></div>
+      <div class="row-between"><strong>${esc(state.mode === 'wan' ? state.hostname : app)}</strong><span class="muted">${state.power.toUpperCase()}</span></div>
       <div class="mini-screen-center">
-        <strong>${state.power === 'online' ? esc(app) : 'PC ' + esc(state.power)}</strong>
-        <div class="muted truncate">${state.activeApp === 'chrome' ? esc(state.browserUrl) : 'Mirrored live from desktop'}</div>
+        <strong>${state.mode === 'wan' ? 'Tap Refresh for live screen' : (state.power === 'online' ? esc(app) : 'PC ' + esc(state.power))}</strong>
+        <div class="muted truncate">${state.activeApp === 'chrome' && state.mode === 'simulated' ? esc(state.browserUrl) : (state.mode === 'wan' ? 'Streams over WAN WebSocket' : 'Mirrored live from desktop')}</div>
         ${state.timer.active ? `<div class="text-warn strong" style="margin-top:6px">${esc(state.timer.action)} in ${formatDur(state.timer.remaining)}</div>` : ''}
       </div>
       <div class="row-between muted"><span>Vol ${state.muted ? 'Muted' : state.volume + '%'}</span><span>${nowTime()}</span></div>
@@ -454,7 +627,7 @@
   function renderConsole() {
     const el = $('consoleList');
     if (state.logs.length === 0) {
-      el.innerHTML = `<div class="log-row muted">No requests yet. Tap Volume, Open Google, or Timer on the phone.</div>`;
+      el.innerHTML = `<div class="log-row muted">No requests yet. Pair with a PC or try the simulated demo.</div>`;
       return;
     }
     el.innerHTML = state.logs.map((l) => `
@@ -485,33 +658,38 @@
     $('mediaTrackMini').textContent = TRACKS[state.trackIdx];
     $('playPauseBtn').textContent = state.playing ? 'Pause' : 'Play';
 
-    const formatted = formatCode(state.demoCode);
-    document.querySelectorAll('[data-demo-code]').forEach((el) => { el.textContent = formatted; });
+    const shownCode = isRemote() && state.paired && state.pin ? state.pin : state.demoCode;
+    const formatted = formatCode(shownCode);
+    document.querySelectorAll('[data-demo-code]').forEach((el) => { el.textContent = formatCode(state.demoCode); });
     $('devPinReadout').textContent = formatted;
 
+    const modeTag = state.mode === 'wan' ? 'WAN' : state.mode === 'live' ? 'LAN' : 'Demo';
     $('heroCardTitle').textContent = state.paired ? 'Quick Remote' : 'Pair with Computer';
     $('heroModeText').textContent = state.paired
-      ? (state.mode === 'live' ? `Live · ${state.hostname}` : 'Paired · Simulated')
-      : 'Not paired';
+      ? `${modeTag} · ${state.hostname}`
+      : `${modeTag} · Not paired`;
     $('heroModeText').className = `status-inline ${state.paired ? '' : 'is-warn'}`;
     $('heroPairForm').hidden = state.paired;
     $('heroRemoteView').hidden = !state.paired;
     $('headerCtaBtn').textContent = state.paired ? 'Live Studio' : 'Pair Now';
+    if ($('heroSwitchDemoBtn')) {
+      $('heroSwitchDemoBtn').textContent = state.mode === 'simulated' ? 'Auto-fill' : 'Try Demo';
+    }
 
     $('phonePairGate').hidden = state.paired;
     $('phoneBody').hidden = !state.paired;
     $('phoneTabs').hidden = !state.paired;
     $('phoneSub').textContent = state.paired
-      ? `${state.hostname} · ${state.mode === 'live' ? 'LAN' : '8ms'}`
-      : 'Enter 6-digit code to pair';
+      ? `${state.hostname} · ${modeTag}`
+      : `${modeTag} · Enter 6-digit code`;
 
-    $('phoneModeVal').textContent = state.mode === 'live' ? 'Live Agent' : 'Simulated';
-    $('phoneUrlVal').textContent = state.baseUrl.replace(/^https?:\/\//, '');
+    $('phoneModeVal').textContent = state.mode === 'wan' ? 'WAN Relay' : state.mode === 'live' ? 'LAN HTTP' : 'Simulated';
+    $('phoneUrlVal').textContent = (state.mode === 'wan' ? state.relayUrl : state.baseUrl).replace(/^https?:\/\//, '');
     $('devHost').textContent = state.hostname;
 
     const pill = $('phoneStatusPill');
     if (!state.paired) {
-      pill.textContent = 'UNPAIRED';
+      pill.textContent = modeTag.toUpperCase();
       pill.className = 'pill pill-warn';
     } else {
       pill.textContent = state.power === 'online' ? 'PAIRED' : state.power.toUpperCase();
@@ -590,11 +768,20 @@
     } else if (t.dataset.fillDemo) {
       setOtpValue(t.dataset.fillDemo, state.demoCode);
       showPairError('');
+    } else if (t.dataset.switchDemo) {
+      closeWanWs();
+      state.mode = 'simulated';
+      state.hostname = 'WORKSTATION-PC';
+      setOtpValue(t.dataset.switchDemo, state.demoCode);
+      showPairError('');
+      renderAll();
+      attemptPair(state.demoCode);
     } else if ('unpair' in t.dataset) {
       unpairDevice();
     } else if ('copyCode' in t.dataset) {
-      if (navigator.clipboard) navigator.clipboard.writeText(state.demoCode).catch(() => {});
-      showToast(`Copied ${formatCode(state.demoCode)}`);
+      const c = isRemote() && state.paired && state.pin ? state.pin : state.demoCode;
+      if (navigator.clipboard) navigator.clipboard.writeText(c).catch(() => {});
+      showToast(`Copied ${formatCode(c)}`);
     } else if ('regenCode' in t.dataset) {
       regenerateCode();
     }
@@ -610,7 +797,23 @@
   $('cancelTimerBtn').addEventListener('click', handleCancelTimer);
   $('pcCancelTimerBtn').addEventListener('click', handleCancelTimer);
   $('wakePcBtn').addEventListener('click', () => { state.power = 'online'; showToast('PC online'); renderAll(); });
-  $('refreshScreenBtn').addEventListener('click', () => { recordLog('GET', '/api/screen', { content_type: 'image/jpeg' }); renderMiniScreen(); showToast('Screen refreshed'); });
+  $('refreshScreenBtn').addEventListener('click', async () => {
+    if (state.mode === 'wan' && state.paired) {
+      try {
+        showToast('Capturing screen...');
+        const data = await callAgent('GET', '/api/screen');
+        if (data.image_base64) {
+          state.lastScreenDataUrl = `data:image/jpeg;base64,${data.image_base64}`;
+          renderMiniScreen();
+          showToast('Screen updated');
+        }
+      } catch (err) { showToast(err.message); }
+      return;
+    }
+    recordLog('GET', '/api/screen', { content_type: 'image/jpeg' });
+    renderMiniScreen();
+    showToast('Screen refreshed');
+  });
   $('clearLogsBtn').addEventListener('click', () => { state.logs = []; $('logCount').textContent = '0'; renderConsole(); });
 
   $('osAndroidBtn').addEventListener('click', () => {
@@ -646,7 +849,7 @@
     try { body = JSON.parse($('apiBody').value || '{}'); }
     catch (err) { $('apiResponse').textContent = `Invalid JSON: ${err.message}`; return; }
     if (key === 'GET /api/status') {
-      if (state.mode === 'live') {
+      if (isRemote()) {
         try { $('apiResponse').textContent = JSON.stringify(await callAgent('GET', '/api/status'), null, 2); }
         catch (err) { $('apiResponse').textContent = err.message; }
         return;
@@ -665,22 +868,41 @@
     $('apiResponse').textContent = JSON.stringify(state.logs[0]?.res ?? { ok: true }, null, 2);
   });
 
-  // Connect Modal
-  let draftMode = 'simulated';
+  // Connect Modal (WAN / Simulated / LAN)
+  let draftMode = state.mode;
+  function syncModalMode(m) {
+    draftMode = m;
+    $('modeWanBtn').classList.toggle('active', m === 'wan');
+    $('modeSimBtn').classList.toggle('active', m === 'simulated');
+    $('modeLiveBtn').classList.toggle('active', m === 'live');
+    if (m === 'wan') {
+      $('cfgUrlLabel').textContent = 'WAN Relay URL';
+      $('cfgUrl').value = state.relayUrl;
+      $('cfgUrl').disabled = false;
+      $('cfgPin').value = state.pin;
+    } else if (m === 'live') {
+      $('cfgUrlLabel').textContent = 'LAN Desktop Agent URL';
+      $('cfgUrl').value = state.baseUrl;
+      $('cfgUrl').disabled = false;
+      $('cfgPin').value = state.pin;
+    } else {
+      $('cfgUrlLabel').textContent = 'Simulated Demo (no PC required)';
+      $('cfgUrl').value = state.relayUrl;
+      $('cfgUrl').disabled = true;
+      $('cfgPin').value = state.demoCode;
+    }
+  }
   function openModal() {
-    draftMode = state.mode;
-    $('cfgUrl').value = state.baseUrl;
-    $('cfgPin').value = state.pin;
     $('connectMsg').textContent = '';
-    $('modeSimBtn').classList.toggle('active', draftMode === 'simulated');
-    $('modeLiveBtn').classList.toggle('active', draftMode === 'live');
+    syncModalMode(state.mode);
     $('connectModal').hidden = false;
   }
   $('openConnectBtn').addEventListener('click', openModal);
   $('phoneOpenConnectBtn').addEventListener('click', openModal);
   $('closeConnectBtn').addEventListener('click', () => { $('connectModal').hidden = true; });
-  $('modeSimBtn').addEventListener('click', () => { draftMode = 'simulated'; $('modeSimBtn').classList.add('active'); $('modeLiveBtn').classList.remove('active'); });
-  $('modeLiveBtn').addEventListener('click', () => { draftMode = 'live'; $('modeLiveBtn').classList.add('active'); $('modeSimBtn').classList.remove('active'); });
+  $('modeWanBtn').addEventListener('click', () => syncModalMode('wan'));
+  $('modeSimBtn').addEventListener('click', () => syncModalMode('simulated'));
+  $('modeLiveBtn').addEventListener('click', () => syncModalMode('live'));
   $('heroPairForm').addEventListener('submit', (e) => {
     e.preventDefault();
     attemptPair(getOtpValue('hero'));
@@ -695,21 +917,24 @@
     else getOtpInputs('phone')[0]?.focus();
   });
   $('copyCodeBtn').addEventListener('click', () => {
-    if (navigator.clipboard) navigator.clipboard.writeText(state.demoCode).catch(() => {});
-    showToast(`Copied ${formatCode(state.demoCode)}`);
+    const c = isRemote() && state.paired && state.pin ? state.pin : state.demoCode;
+    if (navigator.clipboard) navigator.clipboard.writeText(c).catch(() => {});
+    showToast(`Copied ${formatCode(c)}`);
   });
   $('regenCodeBtn').addEventListener('click', regenerateCode);
 
   $('connectForm').addEventListener('submit', async (e) => {
     e.preventDefault();
-    state.baseUrl = $('cfgUrl').value.trim();
     const enteredPin = $('cfgPin').value.replace(/\D/g, '').trim();
+    if (draftMode === 'wan') state.relayUrl = $('cfgUrl').value.trim() || DEFAULT_RELAY_URL;
+    else if (draftMode === 'live') state.baseUrl = $('cfgUrl').value.trim();
+    if (state.mode === 'wan' && draftMode !== 'wan') closeWanWs();
     state.mode = draftMode;
-    $('connectMsg').textContent = state.mode === 'live' ? 'Verifying pairing code...' : 'Pairing...';
+    $('connectMsg').textContent = state.mode === 'wan' ? 'Connecting via WAN relay...' : state.mode === 'live' ? 'Verifying pairing code...' : 'Pairing...';
     if (state.mode === 'simulated') {
       state.hostname = 'WORKSTATION-PC';
     }
-    const ok = await attemptPair(enteredPin || state.demoCode);
+    const ok = await attemptPair(enteredPin || (state.mode === 'simulated' ? state.demoCode : ''));
     if (ok) {
       $('connectMsg').textContent = `Paired with ${state.hostname}.`;
       setTimeout(() => { $('connectModal').hidden = true; }, 450);

@@ -14,9 +14,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from relay_client import start_relay_thread
 from system_control import SystemController, get_lan_ip
 
-APP_VERSION = "0.1.0"
+APP_VERSION = "0.2.0"
+DEFAULT_RELAY_URL = "https://remoteit-732466503105.us-east1.run.app"
 active_pin = os.getenv("REMOTEIT_PIN") or f"{secrets.randbelow(1_000_000):06d}"
 
 controller = SystemController()
@@ -231,10 +233,43 @@ if __name__ == "__main__":
 
     port = int(os.getenv("REMOTEIT_PORT", "8765"))
     lan_ip = get_lan_ip()
-    print("=" * 52)
+    relay_env = os.getenv("REMOTEIT_RELAY_URL", DEFAULT_RELAY_URL).strip()
+    relay_url = "" if relay_env.lower() in {"off", "none", "false", "0"} else relay_env
+
+    def _set_pin(new_pin: str) -> None:
+        global active_pin
+        active_pin = new_pin
+
+    def _on_relay_log(method: str, path: str, status: int, ms: float) -> None:
+        request_logs.appendleft(
+            {
+                "id": f"{int(time.time() * 1000)}-{secrets.token_hex(2)}",
+                "timestamp": time.strftime("%H:%M:%S"),
+                "method": method,
+                "path": path,
+                "status": status,
+                "duration_ms": ms,
+                "client": "wan-relay",
+            }
+        )
+
+    print("=" * 56)
     print(f"  RemoteIt Desktop Agent v{APP_VERSION}")
-    print(f"  Web / API   : http://{lan_ip}:{port}")
+    if relay_url:
+        print(f"  WAN Control : {relay_url}")
+    print(f"  LAN Control : http://{lan_ip}:{port}")
     print(f"  Pairing Code: {_format_code(active_pin)}")
     print(f"  Dry Run     : {controller.dry_run}")
-    print("=" * 52)
+    print("=" * 56)
+
+    if relay_url:
+        start_relay_thread(
+            relay_url=relay_url,
+            controller=controller,
+            get_pin=lambda: active_pin,
+            set_pin=_set_pin,
+            version=APP_VERSION,
+            on_log=_on_relay_log,
+        )
+
     uvicorn.run(app, host="0.0.0.0", port=port)

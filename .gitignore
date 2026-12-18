@@ -11,6 +11,8 @@ mobile/node_modules/
 mobile/.expo/
 mobile/dist/
 mobile/web-build/
+relay/node_modules/
+relay/public/
 npm-debug.log*
 yarn-debug.log*
 
