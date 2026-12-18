@@ -1364,6 +1364,117 @@ section[id] { scroll-margin-top: 84px; }
 }
 .donate-specs i { font-style: normal; opacity: 0.5; }
 
+/* macOS & Linux Section */
+.os-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 18px;
+}
+.os-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 22px;
+  border-radius: 18px;
+  background: rgba(17, 20, 28, 0.72);
+  border: 1px solid var(--border);
+  backdrop-filter: blur(14px);
+}
+.os-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.os-card-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.os-card-title h3 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+.os-badge {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  font-family: var(--mono);
+}
+.os-card > p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+.cmd-box {
+  position: relative;
+  border-radius: 12px;
+  background: #090c12;
+  border: 1px solid var(--border);
+  padding: 13px 68px 13px 14px;
+  overflow-x: auto;
+}
+.cmd-box pre {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.65;
+  color: #e6ebf5;
+  white-space: pre;
+}
+.cmd-copy {
+  position: absolute;
+  top: 9px;
+  right: 9px;
+}
+.os-tip {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: rgba(154, 163, 181, 0.85);
+}
+.os-tip code {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.06);
+  padding: 1px 5px;
+  border-radius: 5px;
+}
+.os-disclaimer {
+  margin-top: 16px;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 18px;
+  border-radius: 14px;
+  background: rgba(251, 191, 36, 0.07);
+  border: 1px solid rgba(251, 191, 36, 0.24);
+  font-size: 13px;
+  line-height: 1.55;
+  color: #d8dee9;
+}
+.os-disclaimer svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: #fbbf24;
+}
+.os-disclaimer strong { color: #fde68a; }
+.os-disclaimer a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+@media (min-width: 820px) {
+  .os-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
 /* Post-donate Rating Modal & Overall Rating Strip */
 .rate-card {
   max-width: 390px;

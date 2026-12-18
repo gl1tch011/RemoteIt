@@ -561,6 +561,12 @@ class SystemController:
             elif SYSTEM == "Linux" and shutil.which("xdotool"):
                 if action == "move":
                     self._run_quiet(["xdotool", "mousemove_relative", "--", str(int(dx)), str(int(dy))])
+                elif action == "click_abs" and x is not None and y is not None:
+                    left, top, sw, sh = self._get_monitor_rect(self._monitor_index)
+                    if sw > 0 and sh > 0:
+                        px = left + max(0, min(sw - 1, int(float(x) * sw)))
+                        py = top + max(0, min(sh - 1, int(float(y) * sh)))
+                        self._run_quiet(["xdotool", "mousemove", str(px), str(py), "click", "1"])
                 elif action == "click":
                     btn = {"left": "1", "middle": "2", "right": "3"}[button]
                     self._run_quiet(["xdotool", "click", btn])
@@ -650,8 +656,33 @@ class SystemController:
             elif SYSTEM == "Linux" and shutil.which("xdotool"):
                 if text:
                     self._run_quiet(["xdotool", "type", "--clearmodifiers", "--", text])
+                    if press_enter:
+                        self._run_quiet(["xdotool", "key", "Return"])
                 if key:
-                    self._run_quiet(["xdotool", "key", key.replace("enter", "Return").replace("esc", "Escape")])
+                    xmap = {
+                        "enter": "Return", "esc": "Escape", "backspace": "BackSpace",
+                        "tab": "Tab", "space": "space", "delete": "Delete",
+                        "up": "Up", "down": "Down", "left": "Left", "right": "Right",
+                        "home": "Home", "end": "End", "pageup": "Prior", "pagedown": "Next",
+                        "win": "Super_L", "f5": "F5", "f11": "F11", "f12": "F12",
+                    }
+                    mapped = "+".join(xmap.get(p.strip().lower(), p.strip()) for p in key.split("+") if p.strip())
+                    if mapped:
+                        self._run_quiet(["xdotool", "key", mapped])
+            elif SYSTEM == "Darwin":
+                if text:
+                    script = 'on run argv\ntell application "System Events" to keystroke (item 1 of argv)\nend run'
+                    self._run_quiet(["osascript", "-e", script, "--", text])
+                    if press_enter:
+                        self._run_quiet(["osascript", "-e", 'tell application "System Events" to key code 36'])
+                if key:
+                    mac_codes = {
+                        "enter": 36, "esc": 53, "backspace": 51, "tab": 48, "space": 49,
+                        "delete": 117, "left": 123, "right": 124, "down": 125, "up": 126,
+                    }
+                    low = key.strip().lower()
+                    if low in mac_codes:
+                        self._run_quiet(["osascript", "-e", f'tell application "System Events" to key code {mac_codes[low]}'])
         return {"text_len": len(text or ""), "key": key, "executed": True}
 
     # --- Clipboard Sync ---

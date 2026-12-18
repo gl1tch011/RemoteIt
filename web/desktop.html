@@ -208,13 +208,87 @@
           </li>
         </ol>
 
-        <details class="os-note">
-          <summary>Using macOS or Linux?</summary>
-          <p>
-            You can run the same desktop app from source on macOS or Linux. Follow the short setup
-            instructions in the <a href="https://github.com/gl1tch011/RemoteIt#quick-start" target="_blank" rel="noreferrer">GitHub repository →</a>.
+      </div>
+    </section>
+
+    <!-- macOS & Linux (Source / Experimental) -->
+    <section id="platforms" class="section">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <p class="eyebrow">Other Platforms</p>
+            <h2>macOS &amp; Linux</h2>
+          </div>
+          <p class="section-lead">
+            No <code>.exe</code> needed — run the cross-platform Python agent directly from source with one script.
           </p>
-        </details>
+        </div>
+
+        <div class="os-grid">
+          <div class="os-card">
+            <div class="os-card-head">
+              <div class="os-card-title">
+                <span class="step-icon" aria-hidden="true">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M13 3.5c.73-.83 1.94-1.46 2.94-1.5.13 1.17-.34 2.35-1.04 3.19-.69.85-1.83 1.51-2.95 1.42-.15-1.15.41-2.35 1.05-3.11z"/></svg>
+                </span>
+                <h3>macOS</h3>
+              </div>
+              <span class="os-badge">Python 3.10+</span>
+            </div>
+            <p>
+              Open <strong>Terminal</strong> and run the commands below. The script sets up an isolated
+              <code>.venv</code>, installs dependencies, and launches the app automatically.
+            </p>
+            <div class="cmd-box">
+              <pre id="cmdMac">git clone https://github.com/gl1tch011/RemoteIt.git
+cd RemoteIt
+bash server/run.sh</pre>
+              <button type="button" class="btn btn-soft btn-xs cmd-copy" data-copy-target="cmdMac">Copy</button>
+            </div>
+            <p class="os-tip">
+              Grant <strong>Accessibility</strong> and <strong>Screen Recording</strong> to Terminal in
+              System Settings → Privacy &amp; Security for keyboard and live screen. If the GUI doesn't open,
+              run <code>brew install python-tk</code> (otherwise terminal mode starts automatically).
+            </p>
+          </div>
+
+          <div class="os-card">
+            <div class="os-card-head">
+              <div class="os-card-title">
+                <span class="step-icon" aria-hidden="true">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+                </span>
+                <h3>Linux</h3>
+              </div>
+              <span class="os-badge">Python 3.10+</span>
+            </div>
+            <p>
+              Clone the repo and run the launcher script. Works with the desktop GUI (if Tk is installed)
+              or falls back cleanly to terminal mode printing your 6-digit code.
+            </p>
+            <div class="cmd-box">
+              <pre id="cmdLinux">git clone https://github.com/gl1tch011/RemoteIt.git
+cd RemoteIt
+bash server/run.sh</pre>
+              <button type="button" class="btn btn-soft btn-xs cmd-copy" data-copy-target="cmdLinux">Copy</button>
+            </div>
+            <p class="os-tip">
+              Optional packages (Ubuntu/Debian): <code>sudo apt install python3-venv python3-tk xdotool xclip playerctl</code>
+              for the GUI window, touchpad/keyboard (X11), clipboard sync, and media keys.
+            </p>
+          </div>
+        </div>
+
+        <div class="os-disclaimer" role="note">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          <div>
+            <strong>Untested on real hardware</strong> — The developer doesn’t own a macOS or Linux machine yet,
+            so these builds have not been tested directly. Core controls (volume, media, apps, clipboard, power,
+            screen capture, and keyboard) are written with cross-platform commands, while Windows-only features
+            (per-app audio mixer, output switcher, auto-start) are skipped automatically. If you run into a bug,
+            please <a href="https://github.com/gl1tch011/RemoteIt/issues" target="_blank" rel="noreferrer">report it on GitHub</a>.
+          </div>
+        </div>
       </div>
     </section>
 
@@ -377,6 +451,7 @@
           <h4>Product</h4>
           <ul>
             <li><a href="https://github.com/gl1tch011/RemoteIt/releases/latest/download/RemoteIt.exe">Download .exe</a></li>
+            <li><a href="#platforms">macOS &amp; Linux</a></li>
             <li><a href="#tutorial">Tutorial</a></li>
           </ul>
         </div>
@@ -543,6 +618,17 @@
         } catch (e) {}
       });
     }
+    document.querySelectorAll('[data-copy-target]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const el = document.getElementById(btn.dataset.copyTarget);
+        if (!el) return;
+        try {
+          await navigator.clipboard.writeText(el.textContent.trim());
+          btn.textContent = 'Copied';
+          setTimeout(() => { btn.textContent = 'Copy'; }, 1600);
+        } catch (e) {}
+      });
+    });
     (() => {
       const API_BASE = location.hostname.endsWith('.run.app')
         ? location.origin
