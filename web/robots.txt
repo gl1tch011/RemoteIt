@@ -1,5 +1,6 @@
 User-agent: *
 Allow: /
 Disallow: /mobile.html
+Disallow: /web/mobile.html
 
-Sitemap: https://remoteit-732466503105.us-east1.run.app/sitemap.xml
+Sitemap: https://remoteit.app/sitemap.xml

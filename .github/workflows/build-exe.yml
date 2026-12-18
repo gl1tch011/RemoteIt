@@ -95,7 +95,7 @@ jobs:
           }
           $notes = @(
             "Standalone Windows executable (v0.6.0) — no Python or installation required."
-            "Double-click **RemoteIt.exe** and enter the 6-digit pairing code on https://remoteit-732466503105.us-east1.run.app"
+            "Double-click **RemoteIt.exe** and enter the 6-digit pairing code on https://remoteit.app"
             ""
             "- **Status:** $sigNote"
             "- **SHA-256:** ``$hash``"

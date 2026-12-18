@@ -658,7 +658,7 @@
     run('Sent to PC clipboard', 'POST', '/api/clipboard', { text: txt });
   });
   $('mClipPullBtn').addEventListener('click', async () => {
-    if (st.mode === 'simulated') { $('mClipInput').value = 'https://remoteit-732466503105.us-east1.run.app'; return toast('Copied from PC (Demo)'); }
+    if (st.mode === 'simulated') { $('mClipInput').value = 'https://remoteit.app'; return toast('Copied from PC (Demo)'); }
     try {
       const d = await sendCmd('GET', '/api/clipboard');
       $('mClipInput').value = d.text || '';

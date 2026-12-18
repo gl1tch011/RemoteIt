@@ -2,8 +2,8 @@
 
 Control your computer remotely from **anywhere in the world (WAN)** or over **local Wi-Fi (LAN)** — from **Android, iOS, or any browser**.
 
-- **Live WAN Control & Relay:** https://remoteit-732466503105.us-east1.run.app
-- **GitHub Pages Mirror:** https://gl1tch011.github.io/RemoteIt/
+- **Website:** https://remoteit.app
+- **WAN Relay:** https://remoteit-732466503105.us-east1.run.app
 
 ## How WAN Control Works (Zero Port-Forwarding)
 

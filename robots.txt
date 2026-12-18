@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /
+Disallow: /mobile.html
+Disallow: /web/mobile.html
+
+Sitemap: https://remoteit.app/sitemap.xml

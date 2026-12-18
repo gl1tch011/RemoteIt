@@ -33,6 +33,8 @@ import main as agent_main
 from relay_client import start_relay_thread
 from system_control import get_lan_ip
 
+PUBLIC_SITE_URL = os.getenv("REMOTEIT_SITE_URL", "https://remoteit.app").strip().rstrip("/")
+
 # Exact craft obsidian hardware-utility palette matching web/styles.css
 BG = "#08090D"
 CARD = "#11141C"
@@ -341,7 +343,7 @@ class RemoteItApp(ctk.CTk):
         info_card.pack(fill="x", pady=(0, 12))
 
         self._info_row(info_card, "Device", f"{socket.gethostname()} · {platform.system()}", top=True)
-        self._info_row(info_card, "WAN", self.relay_url.replace("https://", "") if self.relay_url else "Disabled")
+        self._info_row(info_card, "Site", PUBLIC_SITE_URL.replace("https://", "") if self.relay_url else "LAN only")
         self._info_row(info_card, "LAN", self.lan_url.replace("http://", ""), bottom=True)
 
         link_row = ctk.CTkFrame(info_card, fg_color="transparent")
@@ -359,7 +361,7 @@ class RemoteItApp(ctk.CTk):
             border_color=BORDER,
             text_color=TEXT,
             font=ctk.CTkFont(size=12, weight="bold"),
-            command=lambda: webbrowser.open(self.relay_url or self.lan_url),
+            command=lambda: webbrowser.open(PUBLIC_SITE_URL if self.relay_url else self.lan_url),
         ).grid(row=0, column=0, sticky="ew", padx=(0, 5))
 
         ctk.CTkButton(
@@ -479,7 +481,7 @@ class RemoteItApp(ctk.CTk):
             self._append_log(f"Connected to WAN relay (code {_fmt_code(code)})")
 
     def _show_qr(self) -> None:
-        base = (self.relay_url or self.lan_url).rstrip("/")
+        base = PUBLIC_SITE_URL if self.relay_url else self.lan_url.rstrip("/")
         url = f"{base}/?code={agent_main.active_pin}"
         try:
             import qrcode  # type: ignore
