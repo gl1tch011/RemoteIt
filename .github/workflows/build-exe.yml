@@ -45,6 +45,8 @@ jobs:
             --hidden-import uvicorn.lifespan.on `
             --hidden-import websockets `
             --hidden-import mss.windows `
+            --hidden-import qrcode `
+            --hidden-import qrcode.image.pil `
             server/desktop_app.py
 
       - name: Sign RemoteIt.exe (when code-signing certificate secrets are configured)
@@ -92,7 +94,7 @@ jobs:
             "Unsigned open-source build (no commercial code-signing certificate configured yet). If Windows SmartScreen warns, click More info → Run anyway, or verify the SHA-256 below / run server/desktop_app.py directly from source."
           }
           $notes = @(
-            "Standalone Windows executable (v0.3.1) — no Python or installation required."
+            "Standalone Windows executable (v0.4.0) — no Python or installation required."
             "Double-click **RemoteIt.exe** and enter the 6-digit pairing code on https://remoteit-732466503105.us-east1.run.app"
             ""
             "- **Status:** $sigNote"
@@ -107,6 +109,6 @@ jobs:
           git tag -f $tag
           git push -f origin $tag
           gh release create $tag dist/RemoteIt.exe dist/RemoteIt.exe.sha256 `
-            --title "RemoteIt Desktop v0.3.1" `
+            --title "RemoteIt Desktop v0.4.0" `
             --notes $notes `
             --latest

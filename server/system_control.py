@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import base64
 import io
 import os
 import platform
+import re
 import shutil
 import socket
 import subprocess
@@ -13,6 +15,7 @@ import time
 import urllib.parse
 import webbrowser
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 SYSTEM = platform.system()  # "Windows", "Darwin", "Linux"
@@ -488,3 +491,331 @@ class SystemController:
                 return buf.getvalue()
         except Exception:
             return None
+
+    # --- Mouse & Touchpad ---
+
+    def mouse_control(
+        self,
+        action: str,
+        dx: int = 0,
+        dy: int = 0,
+        x: float | None = None,
+        y: float | None = None,
+        button: str = "left",
+        delta: int = 0,
+    ) -> dict[str, Any]:
+        valid = {"move", "click", "double_click", "click_abs", "scroll"}
+        if action not in valid:
+            raise ValueError(f"Unsupported mouse action: {action}")
+        if button not in {"left", "right", "middle"}:
+            raise ValueError(f"Unsupported mouse button: {button}")
+        if not self.dry_run:
+            if SYSTEM == "Windows":
+                import ctypes
+
+                u32 = ctypes.windll.user32
+                if action == "move":
+                    # MOUSEEVENTF_MOVE = 0x0001
+                    u32.mouse_event(0x0001, int(dx), int(dy), 0, 0)
+                elif action == "click_abs" and x is not None and y is not None:
+                    sw = u32.GetSystemMetrics(0)
+                    sh = u32.GetSystemMetrics(1)
+                    px = max(0, min(sw - 1, int(float(x) * sw)))
+                    py = max(0, min(sh - 1, int(float(y) * sh)))
+                    u32.SetCursorPos(px, py)
+                    u32.mouse_event(0x0002, 0, 0, 0, 0)
+                    u32.mouse_event(0x0004, 0, 0, 0, 0)
+                elif action in {"click", "double_click"}:
+                    flags = {
+                        "left": (0x0002, 0x0004),
+                        "right": (0x0008, 0x0010),
+                        "middle": (0x0020, 0x0040),
+                    }[button]
+                    count = 2 if action == "double_click" else 1
+                    for _ in range(count):
+                        u32.mouse_event(flags[0], 0, 0, 0, 0)
+                        u32.mouse_event(flags[1], 0, 0, 0, 0)
+                elif action == "scroll":
+                    # MOUSEEVENTF_WHEEL = 0x0800; +120 = up, -120 = down
+                    u32.mouse_event(0x0800, 0, 0, int(delta) * 120, 0)
+            elif SYSTEM == "Linux" and shutil.which("xdotool"):
+                if action == "move":
+                    self._run_quiet(["xdotool", "mousemove_relative", "--", str(int(dx)), str(int(dy))])
+                elif action == "click":
+                    btn = {"left": "1", "middle": "2", "right": "3"}[button]
+                    self._run_quiet(["xdotool", "click", btn])
+                elif action == "double_click":
+                    self._run_quiet(["xdotool", "click", "--repeat", "2", "1"])
+                elif action == "scroll":
+                    btn = "4" if int(delta) > 0 else "5"
+                    self._run_quiet(["xdotool", "click", "--repeat", str(max(1, abs(int(delta)))), btn])
+        return {"action": action, "executed": True}
+
+    # --- Keyboard (Unicode text & shortcuts) ---
+
+    _WIN_VK: dict[str, int] = {
+        "backspace": 0x08, "tab": 0x09, "enter": 0x0D, "shift": 0x10, "ctrl": 0x11,
+        "alt": 0x12, "esc": 0x1B, "space": 0x20, "pageup": 0x21, "pagedown": 0x22,
+        "end": 0x23, "home": 0x24, "left": 0x25, "up": 0x26, "right": 0x27, "down": 0x28,
+        "delete": 0x2E, "win": 0x5B, "f1": 0x70, "f2": 0x71, "f3": 0x72, "f4": 0x73,
+        "f5": 0x74, "f11": 0x7A, "f12": 0x7B,
+        "a": 0x41, "c": 0x43, "d": 0x44, "f": 0x46, "l": 0x4C, "r": 0x52,
+        "s": 0x53, "t": 0x54, "v": 0x56, "w": 0x57, "x": 0x58, "y": 0x59, "z": 0x5A,
+    }
+
+    @staticmethod
+    def _win_send_unicode(text: str) -> None:
+        import ctypes
+        from ctypes import wintypes
+
+        class KEYBDINPUT(ctypes.Structure):
+            _fields_ = [
+                ("wVk", wintypes.WORD),
+                ("wScan", wintypes.WORD),
+                ("dwFlags", wintypes.DWORD),
+                ("time", wintypes.DWORD),
+                ("dwExtraInfo", ctypes.c_size_t),
+            ]
+
+        class _INPUTunion(ctypes.Union):
+            _fields_ = [("ki", KEYBDINPUT), ("_pad", ctypes.c_ubyte * 32)]
+
+        class INPUT(ctypes.Structure):
+            _fields_ = [("type", wintypes.DWORD), ("union", _INPUTunion)]
+
+        KEYEVENTF_KEYUP = 0x0002
+        KEYEVENTF_UNICODE = 0x0004
+        INPUT_KEYBOARD = 1
+        u32 = ctypes.windll.user32
+        events: list[INPUT] = []
+        for ch in text:
+            if ch == "\n":
+                for fl in (0, KEYEVENTF_KEYUP):
+                    ev = INPUT(type=INPUT_KEYBOARD)
+                    ev.union.ki = KEYBDINPUT(wVk=0x0D, wScan=0, dwFlags=fl, time=0, dwExtraInfo=0)
+                    events.append(ev)
+                continue
+            code = ord(ch)
+            for fl in (KEYEVENTF_UNICODE, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP):
+                ev = INPUT(type=INPUT_KEYBOARD)
+                ev.union.ki = KEYBDINPUT(wVk=0, wScan=code, dwFlags=fl, time=0, dwExtraInfo=0)
+                events.append(ev)
+        if events:
+            arr = (INPUT * len(events))(*events)
+            u32.SendInput(len(events), arr, ctypes.sizeof(INPUT))
+
+    def keyboard_control(self, text: str | None = None, key: str | None = None, press_enter: bool = False) -> dict[str, Any]:
+        if not self.dry_run:
+            if SYSTEM == "Windows":
+                import ctypes
+
+                u32 = ctypes.windll.user32
+                if text:
+                    self._win_send_unicode(text)
+                    if press_enter:
+                        u32.keybd_event(0x0D, 0, 0, 0)
+                        u32.keybd_event(0x0D, 0, 0x0002, 0)
+                if key:
+                    parts = [p.strip().lower() for p in key.split("+") if p.strip()]
+                    vks = [self._WIN_VK[p] for p in parts if p in self._WIN_VK]
+                    for vk in vks:
+                        u32.keybd_event(vk, 0, 0, 0)
+                    for vk in reversed(vks):
+                        u32.keybd_event(vk, 0, 0x0002, 0)
+            elif SYSTEM == "Linux" and shutil.which("xdotool"):
+                if text:
+                    self._run_quiet(["xdotool", "type", "--clearmodifiers", "--", text])
+                if key:
+                    self._run_quiet(["xdotool", "key", key.replace("enter", "Return").replace("esc", "Escape")])
+        return {"text_len": len(text or ""), "key": key, "executed": True}
+
+    # --- Clipboard Sync ---
+
+    def get_clipboard(self) -> dict[str, Any]:
+        if self.dry_run:
+            return {"text": getattr(self, "_dry_clipboard", "")}
+        if SYSTEM == "Windows":
+            import ctypes
+
+            u32 = ctypes.windll.user32
+            k32 = ctypes.windll.kernel32
+            k32.GlobalLock.restype = ctypes.c_void_p
+            k32.GlobalLock.argtypes = [ctypes.c_void_p]
+            k32.GlobalUnlock.argtypes = [ctypes.c_void_p]
+            u32.GetClipboardData.restype = ctypes.c_void_p
+            text = ""
+            if u32.OpenClipboard(0):
+                try:
+                    handle = u32.GetClipboardData(13)  # CF_UNICODETEXT
+                    if handle:
+                        ptr = k32.GlobalLock(handle)
+                        if ptr:
+                            try:
+                                text = ctypes.wstring_at(ptr)
+                            finally:
+                                k32.GlobalUnlock(handle)
+                finally:
+                    u32.CloseClipboard()
+            return {"text": text}
+        if SYSTEM == "Darwin":
+            res = subprocess.run(["pbpaste"], capture_output=True, text=True, timeout=3)
+            return {"text": res.stdout}
+        if shutil.which("wl-paste"):
+            res = subprocess.run(["wl-paste", "-n"], capture_output=True, text=True, timeout=3)
+            return {"text": res.stdout}
+        if shutil.which("xclip"):
+            res = subprocess.run(["xclip", "-o", "-selection", "clipboard"], capture_output=True, text=True, timeout=3)
+            return {"text": res.stdout}
+        return {"text": ""}
+
+    def set_clipboard(self, text: str) -> dict[str, Any]:
+        if self.dry_run:
+            self._dry_clipboard = text
+            return {"ok": True, "length": len(text)}
+        if SYSTEM == "Windows":
+            import ctypes
+
+            u32 = ctypes.windll.user32
+            k32 = ctypes.windll.kernel32
+            k32.GlobalAlloc.restype = ctypes.c_void_p
+            k32.GlobalAlloc.argtypes = [ctypes.c_uint, ctypes.c_size_t]
+            k32.GlobalLock.restype = ctypes.c_void_p
+            k32.GlobalLock.argtypes = [ctypes.c_void_p]
+            k32.GlobalUnlock.argtypes = [ctypes.c_void_p]
+            u32.SetClipboardData.argtypes = [ctypes.c_uint, ctypes.c_void_p]
+            data = (text + "\0").encode("utf-16-le")
+            if u32.OpenClipboard(0):
+                try:
+                    u32.EmptyClipboard()
+                    hmem = k32.GlobalAlloc(0x0002, len(data))  # GMEM_MOVEABLE
+                    ptr = k32.GlobalLock(hmem)
+                    ctypes.memmove(ptr, data, len(data))
+                    k32.GlobalUnlock(hmem)
+                    u32.SetClipboardData(13, hmem)  # CF_UNICODETEXT
+                finally:
+                    u32.CloseClipboard()
+        elif SYSTEM == "Darwin":
+            subprocess.run(["pbcopy"], input=text, text=True, timeout=3)
+        elif shutil.which("wl-copy"):
+            subprocess.run(["wl-copy"], input=text, text=True, timeout=3)
+        elif shutil.which("xclip"):
+            subprocess.run(["xclip", "-i", "-selection", "clipboard"], input=text, text=True, timeout=3)
+        return {"ok": True, "length": len(text)}
+
+    # --- Quick Drop (File Upload Phone -> PC) ---
+
+    def save_uploaded_file(self, filename: str, data_base64: str, open_after: bool = False) -> dict[str, Any]:
+        raw = base64.b64decode(data_base64, validate=False)
+        if len(raw) > 5 * 1024 * 1024:
+            raise ValueError("File exceeds 5 MB limit")
+        base = Path(filename or "file.bin").name
+        safe = re.sub(r"[^A-Za-z0-9._ -]", "_", base).strip(" .") or "remoteit_file.bin"
+        if self.dry_run:
+            return {"ok": True, "filename": safe, "size": len(raw), "path": f"Downloads/{safe}"}
+        downloads = Path.home() / "Downloads"
+        downloads.mkdir(parents=True, exist_ok=True)
+        dest = downloads / safe
+        stem, suffix = dest.stem, dest.suffix
+        idx = 1
+        while dest.exists():
+            dest = downloads / f"{stem} ({idx}){suffix}"
+            idx += 1
+        dest.write_bytes(raw)
+        if open_after:
+            try:
+                if SYSTEM == "Windows":
+                    os.startfile(str(dest))  # type: ignore[attr-defined]
+                elif SYSTEM == "Darwin":
+                    self._run_quiet(["open", str(dest)])
+                else:
+                    self._run_quiet(["xdg-open", str(dest)])
+            except Exception:
+                pass
+        return {"ok": True, "filename": dest.name, "size": len(raw), "path": str(dest)}
+
+    # --- Screen Brightness ---
+
+    def set_brightness(self, level: int) -> dict[str, Any]:
+        lvl = max(5, min(100, int(level)))
+        if self.dry_run:
+            return {"brightness": lvl, "supported": True}
+        supported = False
+        if SYSTEM == "Windows":
+            cmd = [
+                "powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command",
+                f"(Get-WmiObject -Namespace root/WMI -Class WmiMonitorBrightnessMethods).WmiSetBrightness(1,{lvl})",
+            ]
+            supported = self._run_quiet(cmd)
+        elif SYSTEM == "Linux" and shutil.which("brightnessctl"):
+            supported = self._run_quiet(["brightnessctl", "set", f"{lvl}%"])
+        return {"brightness": lvl, "supported": supported}
+
+    # --- Open Windows / Task Switcher ---
+
+    def list_windows(self) -> list[dict[str, Any]]:
+        if self.dry_run:
+            return [
+                {"hwnd": 1001, "title": "Google Chrome"},
+                {"hwnd": 1002, "title": "Visual Studio Code"},
+                {"hwnd": 1003, "title": "Spotify"},
+            ]
+        if SYSTEM != "Windows":
+            return []
+        import ctypes
+        from ctypes import wintypes
+
+        u32 = ctypes.windll.user32
+        results: list[dict[str, Any]] = []
+        skip = {"", "Program Manager", "Settings", "Windows Input Experience", "RemoteIt"}
+
+        @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        def _cb(hwnd: int, _lparam: int) -> bool:
+            if not u32.IsWindowVisible(hwnd):
+                return True
+            length = u32.GetWindowTextLengthW(hwnd)
+            if length <= 0 or length > 200:
+                return True
+            buf = ctypes.create_unicode_buffer(length + 1)
+            u32.GetWindowTextW(hwnd, buf, length + 1)
+            title = buf.value.strip()
+            if title and title not in skip:
+                results.append({"hwnd": int(hwnd), "title": title})
+            return len(results) < 20
+
+        u32.EnumWindows(_cb, 0)
+        return results
+
+    def window_action(self, hwnd: int, action: str) -> dict[str, Any]:
+        if action not in {"focus", "close"}:
+            raise ValueError(f"Unsupported window action: {action}")
+        if not self.dry_run and SYSTEM == "Windows":
+            import ctypes
+
+            u32 = ctypes.windll.user32
+            if action == "focus":
+                u32.ShowWindow(int(hwnd), 9)  # SW_RESTORE
+                u32.SetForegroundWindow(int(hwnd))
+            elif action == "close":
+                u32.PostMessageW(int(hwnd), 0x0010, 0, 0)  # WM_CLOSE
+        return {"hwnd": hwnd, "action": action, "executed": True}
+
+    # --- 1-Click Scenes ---
+
+    def run_scene(self, scene: str) -> dict[str, Any]:
+        if scene == "cinema":
+            self.set_volume("set", value=75)
+            self.set_brightness(35)
+            self.open_url("https://www.youtube.com")
+            return {"scene": "cinema", "label": "Cinema mode active"}
+        if scene == "sleep":
+            self.set_volume("set", value=20)
+            self.set_brightness(15)
+            self.schedule_power_timer("shutdown", 1800)
+            return {"scene": "sleep", "label": "Sleep mode: 30m timer"}
+        if scene == "panic":
+            with self._lock:
+                self._muted = True
+            self._apply_os_volume(self._volume, True, action="mute", prev_level=self._volume)
+            self.keyboard_control(key="win+d")
+            return {"scene": "panic", "label": "Muted & desktop shown"}
+        raise ValueError(f"Unknown scene: {scene}")

@@ -89,6 +89,43 @@ def dispatch_command(
         if m == "DELETE" and path == "/api/logs" and clear_logs_fn is not None:
             clear_logs_fn()
             return 200, {"cleared": True}
+        if m == "POST" and path == "/api/mouse":
+            return 200, controller.mouse_control(
+                str(payload.get("action", "click")),
+                dx=int(payload.get("dx", 0)),
+                dy=int(payload.get("dy", 0)),
+                x=payload.get("x"),
+                y=payload.get("y"),
+                button=str(payload.get("button", "left")),
+                delta=int(payload.get("delta", 0)),
+            )
+        if m == "POST" and path == "/api/keyboard":
+            return 200, controller.keyboard_control(
+                text=payload.get("text"),
+                key=payload.get("key"),
+                press_enter=bool(payload.get("press_enter", False)),
+            )
+        if m == "GET" and path == "/api/clipboard":
+            return 200, controller.get_clipboard()
+        if m == "POST" and path == "/api/clipboard":
+            return 200, controller.set_clipboard(str(payload.get("text", "")))
+        if m == "POST" and path == "/api/upload":
+            return 200, controller.save_uploaded_file(
+                str(payload.get("filename", "file.bin")),
+                str(payload.get("data_base64", "")),
+                open_after=bool(payload.get("open_after", False)),
+            )
+        if m == "POST" and path == "/api/brightness":
+            return 200, controller.set_brightness(int(payload.get("level", 70)))
+        if m == "GET" and path == "/api/windows":
+            return 200, {"windows": controller.list_windows()}
+        if m == "POST" and path == "/api/windows/action":
+            return 200, controller.window_action(
+                int(payload.get("hwnd", 0)),
+                str(payload.get("action", "focus")),
+            )
+        if m == "POST" and path == "/api/scene":
+            return 200, controller.run_scene(str(payload.get("scene", "")))
         return 404, {"detail": f"Unknown endpoint {m} {path}"}
     except KeyError as exc:
         return 404, {"detail": str(exc)}
@@ -124,6 +161,7 @@ async def _relay_loop(
                 ping_interval=20,
                 ping_timeout=15,
                 compression=None,
+                max_size=8 * 1024 * 1024,
             ) as ws:
                 try:
                     sock = ws.transport.get_extra_info("socket") if ws.transport else None
@@ -183,7 +221,8 @@ async def _relay_loop(
                                 dispatch_command, controller, method, path, body, get_logs, clear_logs
                             )
                             elapsed_ms = round((time.perf_counter() - start) * 1000, 1)
-                            if on_log is not None:
+                            is_mouse_move = path == "/api/mouse" and isinstance(body, dict) and body.get("action") == "move"
+                            if on_log is not None and not is_mouse_move:
                                 on_log(method, path, status, elapsed_ms)
                             await ws.send(
                                 json.dumps({"type": "res", "reqId": req_id, "status": status, "data": data})

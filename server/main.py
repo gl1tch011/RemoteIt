@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 from relay_client import start_relay_thread
 from system_control import SystemController, get_lan_ip
 
-APP_VERSION = "0.3.1"
+APP_VERSION = "0.4.0"
 DEFAULT_RELAY_URL = "https://remoteit-732466503105.us-east1.run.app"
 active_pin = os.getenv("REMOTEIT_PIN") or f"{secrets.randbelow(1_000_000):06d}"
 
@@ -222,6 +222,95 @@ def get_logs(limit: int = 50) -> dict[str, Any]:
 def clear_logs() -> dict[str, Any]:
     request_logs.clear()
     return {"cleared": True}
+
+
+class MouseRequest(BaseModel):
+    action: Literal["move", "click", "double_click", "click_abs", "scroll"]
+    dx: int = 0
+    dy: int = 0
+    x: float | None = Field(default=None, ge=0.0, le=1.0)
+    y: float | None = Field(default=None, ge=0.0, le=1.0)
+    button: Literal["left", "right", "middle"] = "left"
+    delta: int = 0
+
+
+class KeyboardRequest(BaseModel):
+    text: str | None = Field(default=None, max_length=4000)
+    key: str | None = Field(default=None, max_length=64)
+    press_enter: bool = False
+
+
+class ClipboardRequest(BaseModel):
+    text: str = Field(default="", max_length=100000)
+
+
+class UploadRequest(BaseModel):
+    filename: str = Field(min_length=1, max_length=255)
+    data_base64: str = Field(min_length=1)
+    open_after: bool = False
+
+
+class BrightnessRequest(BaseModel):
+    level: int = Field(ge=5, le=100)
+
+
+class WindowActionRequest(BaseModel):
+    hwnd: int
+    action: Literal["focus", "close"]
+
+
+class SceneRequest(BaseModel):
+    scene: Literal["cinema", "sleep", "panic"]
+
+
+@app.post("/api/mouse", dependencies=[Depends(require_pin)])
+def mouse(body: MouseRequest) -> dict[str, Any]:
+    return controller.mouse_control(
+        body.action, dx=body.dx, dy=body.dy, x=body.x, y=body.y, button=body.button, delta=body.delta
+    )
+
+
+@app.post("/api/keyboard", dependencies=[Depends(require_pin)])
+def keyboard(body: KeyboardRequest) -> dict[str, Any]:
+    return controller.keyboard_control(text=body.text, key=body.key, press_enter=body.press_enter)
+
+
+@app.get("/api/clipboard", dependencies=[Depends(require_pin)])
+def clipboard_get() -> dict[str, Any]:
+    return controller.get_clipboard()
+
+
+@app.post("/api/clipboard", dependencies=[Depends(require_pin)])
+def clipboard_set(body: ClipboardRequest) -> dict[str, Any]:
+    return controller.set_clipboard(body.text)
+
+
+@app.post("/api/upload", dependencies=[Depends(require_pin)])
+def upload_file(body: UploadRequest) -> dict[str, Any]:
+    try:
+        return controller.save_uploaded_file(body.filename, body.data_base64, open_after=body.open_after)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/brightness", dependencies=[Depends(require_pin)])
+def brightness(body: BrightnessRequest) -> dict[str, Any]:
+    return controller.set_brightness(body.level)
+
+
+@app.get("/api/windows", dependencies=[Depends(require_pin)])
+def windows_list() -> dict[str, Any]:
+    return {"windows": controller.list_windows()}
+
+
+@app.post("/api/windows/action", dependencies=[Depends(require_pin)])
+def windows_action(body: WindowActionRequest) -> dict[str, Any]:
+    return controller.window_action(body.hwnd, body.action)
+
+
+@app.post("/api/scene", dependencies=[Depends(require_pin)])
+def scene(body: SceneRequest) -> dict[str, Any]:
+    return controller.run_scene(body.scene)
 
 
 if getattr(sys, "frozen", False):

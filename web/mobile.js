@@ -34,6 +34,11 @@
     muted: false,
     cpu: 22,
     ram: 48,
+    battery: null,
+    brightness: 70,
+    cpuAlert: false,
+    cpuLowStreak: 0,
+    lastScreenUrl: null,
     timerAction: 'shutdown',
     timer: { active: false, action: null, total: 0, remaining: 0 },
     autoScreen: false,
@@ -264,23 +269,34 @@
     try { await sendCmd('DELETE', '/api/power/timer'); } catch (e) { toast(e.message); }
   }
 
+  let screenBusy = false;
   async function captureScreen(silent = false) {
+    if (screenBusy) return;
     if (st.mode === 'simulated') {
       $('mScreenBox').innerHTML = `<div><strong style="color:var(--ink)">${esc(st.hostname)}</strong><div style="margin-top:4px">Simulated demo · Vol ${st.muted ? 'Muted' : st.volume + '%'}</div></div>`;
       return;
     }
+    screenBusy = true;
     try {
       if (!silent) toast('Capturing…');
+      let src = null;
       if (st.mode === 'lan') {
         const r = await fetch(`${st.lanUrl}/api/screen?t=${Date.now()}`, { headers: { 'X-RemoteIt-Pin': st.pin } });
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        $('mScreenBox').innerHTML = `<img src="${URL.createObjectURL(await r.blob())}" alt="Live PC screen" />`;
+        if (st.lastScreenUrl && st.lastScreenUrl.startsWith('blob:')) URL.revokeObjectURL(st.lastScreenUrl);
+        src = URL.createObjectURL(await r.blob());
       } else {
         const d = await sendCmd('GET', '/api/screen');
-        if (d.image_base64) $('mScreenBox').innerHTML = `<img src="data:image/jpeg;base64,${d.image_base64}" alt="Live PC screen" />`;
+        if (d.image_base64) src = `data:image/jpeg;base64,${d.image_base64}`;
+      }
+      if (src) {
+        st.lastScreenUrl = src;
+        $('mScreenBox').innerHTML = `<img id="mScreenImg" src="${src}" alt="Live PC screen" draggable="false" />`;
+        $('mSaveScreenBtn').hidden = false;
       }
       if (!silent) toast('Screen updated');
     } catch (e) { if (!silent) toast(e.message); }
+    finally { screenBusy = false; }
   }
 
   function renderApps() {
@@ -340,9 +356,62 @@
     $('mRamTxt').textContent = `${st.ram}%`;
     $('mCpuBar').style.width = `${Math.min(100, st.cpu)}%`;
     $('mRamBar').style.width = `${Math.min(100, st.ram)}%`;
+    if (st.battery !== null && st.battery !== undefined) {
+      $('mBattRow').hidden = false;
+      $('mBattTxt').textContent = `${st.battery}%`;
+    } else {
+      $('mBattRow').hidden = true;
+    }
 
     $('mLanUrlWrap').hidden = st.mode !== 'lan';
     document.querySelectorAll('[data-mmode]').forEach((b) => b.classList.toggle('active', b.dataset.mmode === st.mode));
+  }
+
+  function fireMouse(payload) {
+    if (st.mode === 'simulated') return;
+    sendCmd('POST', '/api/mouse', payload).catch(() => {});
+  }
+
+  async function runScene(name) {
+    vibe([10, 30, 10]);
+    const labels = { cinema: 'Cinema mode', sleep: 'Sleep mode (30m)', panic: 'Boss key: muted & hidden' };
+    toast(labels[name] || name);
+    if (name === 'cinema') { st.volume = 75; st.muted = false; }
+    else if (name === 'sleep') { st.volume = 20; st.muted = false; st.timer = { active: true, action: 'shutdown', total: 1800, remaining: 1800 }; }
+    else if (name === 'panic') { st.muted = true; }
+    render();
+    if (st.mode === 'simulated') return;
+    try { await sendCmd('POST', '/api/scene', { scene: name }); } catch (e) { toast(e.message); }
+  }
+
+  async function loadWindows() {
+    const list = $('mWinList');
+    if (st.mode === 'simulated') {
+      renderWindows([{ hwnd: 1, title: 'Google Chrome' }, { hwnd: 2, title: 'VS Code' }, { hwnd: 3, title: 'Spotify' }]);
+      return;
+    }
+    list.innerHTML = '<span class="muted" style="font-size:12.5px">Loading…</span>';
+    try {
+      const d = await sendCmd('GET', '/api/windows');
+      renderWindows(d.windows || []);
+    } catch (e) {
+      list.innerHTML = `<span class="muted" style="font-size:12.5px">${esc(e.message)}</span>`;
+    }
+  }
+
+  function renderWindows(wins) {
+    const list = $('mWinList');
+    if (!wins.length) {
+      list.innerHTML = '<span class="muted" style="font-size:12.5px">No open windows found.</span>';
+      return;
+    }
+    list.innerHTML = wins.map((w) =>
+      `<div class="win-row">
+        <span class="win-title">${esc(w.title)}</span>
+        <button type="button" class="win-btn" data-wact="focus" data-hwnd="${w.hwnd}">Focus</button>
+        <button type="button" class="win-btn is-close" data-wact="close" data-hwnd="${w.hwnd}">✕</button>
+      </div>`
+    ).join('');
   }
 
   document.addEventListener('click', (e) => {
@@ -350,7 +419,15 @@
     if (t.dataset.vol) vol(t.dataset.vol);
     else if (t.dataset.media) run(`Media: ${t.dataset.media.replace('_', ' ')}`, 'POST', '/api/media', { action: t.dataset.media });
     else if (t.dataset.power) run(`Sent ${t.dataset.power}`, 'POST', '/api/power', { action: t.dataset.power });
-    else if (t.dataset.timer) startTimer(Number(t.dataset.timer));
+    else if (t.dataset.scene) runScene(t.dataset.scene);
+    else if (t.dataset.mclick) { vibe(8); fireMouse({ action: 'click', button: t.dataset.mclick }); }
+    else if (t.dataset.mdbl) { vibe([8, 25, 8]); fireMouse({ action: 'double_click', button: 'left' }); }
+    else if (t.dataset.key) { vibe(6); run(`Key: ${t.dataset.key}`, 'POST', '/api/keyboard', { key: t.dataset.key }); }
+    else if (t.dataset.wact) {
+      const hwnd = Number(t.dataset.hwnd);
+      run(t.dataset.wact === 'close' ? 'Closed window' : 'Focused window', 'POST', '/api/windows/action', { hwnd, action: t.dataset.wact });
+      if (t.dataset.wact === 'close') setTimeout(loadWindows, 450);
+    } else if (t.dataset.timer) startTimer(Number(t.dataset.timer));
     else if (t.dataset.url) run(`Opened ${t.textContent.trim()}`, 'POST', '/api/open-url', { url: t.dataset.url });
     else if (t.dataset.app) {
       const a = APPS.find((x) => x.id === t.dataset.app);
@@ -371,6 +448,225 @@
       if (st.mode === 'simulated') codeSlots.setValue(st.demoCode, false);
       render();
     }
+  });
+
+  // Touchpad gestures (1-finger drag/tap, 2-finger scroll/right-click)
+  (() => {
+    const pad = $('mTouchpad');
+    if (!pad) return;
+    let lastX = 0, lastY = 0, startTime = 0, moved = 0, maxFingers = 0;
+    let accX = 0, accY = 0, accScroll = 0, flushT = 0;
+    const SENS = 2.1;
+
+    function flush() {
+      flushT = 0;
+      const dx = Math.round(accX), dy = Math.round(accY);
+      accX -= dx; accY -= dy;
+      if (dx || dy) fireMouse({ action: 'move', dx, dy });
+      if (Math.abs(accScroll) >= 18) {
+        const delta = accScroll > 0 ? -1 : 1;
+        accScroll = 0;
+        fireMouse({ action: 'scroll', delta });
+      }
+    }
+    function schedule() { if (!flushT) flushT = setTimeout(flush, 32); }
+
+    pad.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      maxFingers = Math.max(maxFingers, e.touches.length);
+      if (e.touches.length === 1) {
+        lastX = e.touches[0].clientX;
+        lastY = e.touches[0].clientY;
+        startTime = Date.now();
+        moved = 0;
+      } else if (e.touches.length === 2) {
+        lastY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+      }
+    }, { passive: false });
+
+    pad.addEventListener('touchmove', (e) => {
+      e.preventDefault();
+      if (e.touches.length === 1) {
+        const dx = e.touches[0].clientX - lastX;
+        const dy = e.touches[0].clientY - lastY;
+        lastX = e.touches[0].clientX;
+        lastY = e.touches[0].clientY;
+        moved += Math.hypot(dx, dy);
+        accX += dx * SENS;
+        accY += dy * SENS;
+        schedule();
+      } else if (e.touches.length >= 2) {
+        const cy = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+        const dy = cy - lastY;
+        lastY = cy;
+        moved += Math.abs(dy);
+        accScroll += dy;
+        schedule();
+      }
+    }, { passive: false });
+
+    pad.addEventListener('touchend', (e) => {
+      if (e.touches.length === 0) {
+        if (flushT) { clearTimeout(flushT); flush(); }
+        if (moved < 10 && Date.now() - startTime < 280) {
+          vibe(8);
+          fireMouse({ action: 'click', button: maxFingers >= 2 ? 'right' : 'left' });
+        }
+        maxFingers = 0;
+      }
+    });
+  })();
+
+  // Keyboard text form
+  $('mTypeForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const txt = $('mTypeInput').value;
+    if (!txt) return;
+    run('Typed text on PC', 'POST', '/api/keyboard', { text: txt, press_enter: false });
+    $('mTypeInput').value = '';
+  });
+
+  // Tap-to-click on live PC screenshot
+  $('mScreenBox').addEventListener('click', (e) => {
+    const img = $('mScreenImg');
+    if (!img || e.target !== img) return;
+    const rect = img.getBoundingClientRect();
+    const x = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    const y = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+    const boxRect = $('mScreenBox').getBoundingClientRect();
+    const dot = document.createElement('span');
+    dot.className = 'tap-ripple';
+    dot.style.left = `${e.clientX - boxRect.left}px`;
+    dot.style.top = `${e.clientY - boxRect.top}px`;
+    $('mScreenBox').appendChild(dot);
+    setTimeout(() => dot.remove(), 480);
+    vibe(8);
+    fireMouse({ action: 'click_abs', x, y });
+    if (st.mode !== 'simulated') setTimeout(() => captureScreen(true), 360);
+  });
+
+  // Save screenshot snapshot
+  $('mSaveScreenBtn').addEventListener('click', () => {
+    if (!st.lastScreenUrl) return;
+    const a = document.createElement('a');
+    a.href = st.lastScreenUrl;
+    a.download = `remoteit-${Date.now()}.jpg`;
+    a.click();
+    toast('Snapshot saved');
+  });
+
+  // Voice Control (Web Speech API — EN / AZ / TR)
+  (() => {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const btn = $('mVoiceBtn');
+    if (!SR) { btn.style.display = 'none'; return; }
+    let rec = null, listening = false;
+    function handleVoice(raw) {
+      const s = raw.toLowerCase().trim();
+      if (!s) return;
+      const num = s.match(/\d+/);
+      if (/(mute|səssiz|sessiz|susdur)/.test(s)) return vol('mute');
+      if (/(volume up|səsi artır|sesi artir|ses artir)/.test(s)) return vol('up');
+      if (/(volume down|səsi azalt|sesi azalt|ses azalt)/.test(s)) return vol('down');
+      if (/(volume|səs|ses)/.test(s) && num) return vol('set', Number(num[0]));
+      if (/(pause|play|dayandır|dayandir|davam)/.test(s)) return run('Play / Pause', 'POST', '/api/media', { action: 'play_pause' });
+      if (/(next|növbəti|novbeti|sonrakı)/.test(s)) return run('Next track', 'POST', '/api/media', { action: 'next' });
+      if (/(shutdown|söndür|sondur|kapat)/.test(s) && num) return startTimer(Number(num[0]) * 60);
+      if (/(lock|kilidlə|kilidle)/.test(s)) return run('Locked PC', 'POST', '/api/power', { action: 'lock' });
+      if (/(youtube)/.test(s)) {
+        const q = s.replace(/youtube(-da|da)?/g, '').replace(/(aç|ac|open|play)/g, '').trim();
+        return run('Opened YouTube', 'POST', '/api/open-url', { url: q ? `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}` : 'https://www.youtube.com' });
+      }
+      run(`Search: "${raw}"`, 'POST', '/api/open-url', { url: raw });
+    }
+    btn.addEventListener('click', () => {
+      if (listening && rec) { rec.stop(); return; }
+      rec = new SR();
+      rec.lang = navigator.language || 'en-US';
+      rec.interimResults = false;
+      rec.maxAlternatives = 1;
+      listening = true;
+      btn.classList.add('is-listening');
+      toast('Listening…');
+      rec.onresult = (ev) => {
+        const text = ev.results?.[0]?.[0]?.transcript || '';
+        $('mSearchInput').value = text;
+        handleVoice(text);
+      };
+      rec.onerror = () => toast('Voice failed');
+      rec.onend = () => { listening = false; btn.classList.remove('is-listening'); };
+      rec.start();
+    });
+  })();
+
+  // Clipboard Sync
+  $('mClipPushBtn').addEventListener('click', async () => {
+    let txt = $('mClipInput').value;
+    if (!txt && navigator.clipboard?.readText) {
+      try { txt = await navigator.clipboard.readText(); $('mClipInput').value = txt; } catch {}
+    }
+    if (!txt) return toast('Nothing to send');
+    run('Sent to PC clipboard', 'POST', '/api/clipboard', { text: txt });
+  });
+  $('mClipPullBtn').addEventListener('click', async () => {
+    if (st.mode === 'simulated') { $('mClipInput').value = 'https://remoteit-732466503105.us-east1.run.app'; return toast('Copied from PC (Demo)'); }
+    try {
+      const d = await sendCmd('GET', '/api/clipboard');
+      $('mClipInput').value = d.text || '';
+      if (d.text && navigator.clipboard?.writeText) try { await navigator.clipboard.writeText(d.text); } catch {}
+      toast(d.text ? 'Copied from PC' : 'PC clipboard is empty');
+    } catch (e) { toast(e.message); }
+  });
+
+  // Quick Drop File Upload
+  $('mFileInput').addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) return toast('Max file size is 5 MB');
+    $('mDropLabel').textContent = `Sending ${file.name}…`;
+    if (st.mode === 'simulated') {
+      setTimeout(() => { $('mDropLabel').textContent = 'Choose Photo or File'; toast(`Sent ${file.name} (Demo)`); }, 500);
+      return;
+    }
+    try {
+      const b64 = await new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => resolve(String(r.result).split(',')[1] || '');
+        r.onerror = reject;
+        r.readAsDataURL(file);
+      });
+      const res = await sendCmd('POST', '/api/upload', {
+        filename: file.name,
+        data_base64: b64,
+        open_after: $('mDropOpenChk').checked,
+      });
+      vibe([10, 30, 10]);
+      toast(`Saved ${res.filename} to Downloads`);
+    } catch (err) { toast(err.message); }
+    finally { $('mDropLabel').textContent = 'Choose Photo or File'; }
+  });
+
+  // Brightness
+  $('mBrightSlider').addEventListener('input', (e) => {
+    st.brightness = Number(e.target.value);
+    $('mBrightVal').textContent = `${st.brightness}%`;
+  });
+  $('mBrightSlider').addEventListener('change', (e) => {
+    run(`Brightness ${e.target.value}%`, 'POST', '/api/brightness', { level: Number(e.target.value) });
+  });
+
+  // Open Windows refresh
+  $('mRefreshWinBtn').addEventListener('click', loadWindows);
+
+  // CPU idle alert toggle
+  $('mCpuAlertChk').addEventListener('change', (e) => {
+    st.cpuAlert = e.target.checked;
+    st.cpuLowStreak = 0;
+    if (st.cpuAlert && 'Notification' in window && Notification.permission === 'default') {
+      Notification.requestPermission().catch(() => {});
+    }
+    toast(st.cpuAlert ? 'Will notify when CPU < 10%' : 'CPU alert off');
   });
 
   $('mTryDemoBtn').addEventListener('click', () => {
@@ -408,6 +704,13 @@
     if (st.autoScreen) captureScreen(true);
   });
 
+  // Fast auto-screen loop (~850ms with in-flight guard)
+  setInterval(() => {
+    if (st.paired && st.mode !== 'simulated' && st.autoScreen && st.activeTab === 'screen') {
+      captureScreen(true);
+    }
+  }, 850);
+
   let tick = 0;
   setInterval(() => {
     tick += 1;
@@ -429,9 +732,25 @@
         st.muted = Boolean(s.muted);
         st.cpu = Math.round(s.cpu_percent ?? st.cpu);
         st.ram = Math.round(s.memory_percent ?? st.ram);
+        st.battery = s.battery_percent ?? null;
+        if (st.cpuAlert) {
+          if (st.cpu < 10) {
+            st.cpuLowStreak += 1;
+            if (st.cpuLowStreak >= 2) {
+              st.cpuAlert = false;
+              $('mCpuAlertChk').checked = false;
+              vibe([140, 80, 140]);
+              toast(`${st.hostname} is idle (CPU ${st.cpu}%)`);
+              if ('Notification' in window && Notification.permission === 'granted') {
+                new Notification('RemoteIt', { body: `${st.hostname} CPU dropped to ${st.cpu}%` });
+              }
+            }
+          } else {
+            st.cpuLowStreak = 0;
+          }
+        }
         render();
       }).catch(() => {});
-      if (st.autoScreen && st.activeTab === 'screen') captureScreen(true);
     }
   }, 1000);
 

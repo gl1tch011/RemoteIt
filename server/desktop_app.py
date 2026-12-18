@@ -271,9 +271,13 @@ class RemoteItApp(ctk.CTk):
         self._info_row(info_card, "WAN", self.relay_url.replace("https://", "") if self.relay_url else "Disabled")
         self._info_row(info_card, "LAN", self.lan_url.replace("http://", ""), bottom=True)
 
-        open_btn = ctk.CTkButton(
-            info_card,
-            text="Open RemoteIt Website",
+        link_row = ctk.CTkFrame(info_card, fg_color="transparent")
+        link_row.pack(fill="x", padx=14, pady=(0, 14))
+        link_row.grid_columnconfigure((0, 1), weight=1)
+
+        ctk.CTkButton(
+            link_row,
+            text="Open Website",
             height=34,
             corner_radius=9,
             fg_color=CARD_ALT,
@@ -283,8 +287,21 @@ class RemoteItApp(ctk.CTk):
             text_color=TEXT,
             font=ctk.CTkFont(size=12, weight="bold"),
             command=lambda: webbrowser.open(self.relay_url or self.lan_url),
-        )
-        open_btn.pack(fill="x", padx=14, pady=(0, 14))
+        ).grid(row=0, column=0, sticky="ew", padx=(0, 5))
+
+        ctk.CTkButton(
+            link_row,
+            text="Show QR Code",
+            height=34,
+            corner_radius=9,
+            fg_color=MINT_BG,
+            hover_color=MINT_BORDER,
+            border_width=1,
+            border_color=MINT_BORDER,
+            text_color=MINT,
+            font=ctk.CTkFont(size=12, weight="bold"),
+            command=self._show_qr,
+        ).grid(row=0, column=1, sticky="ew", padx=(5, 0))
 
         # Live Activity Card
         act_card = ctk.CTkFrame(wrap, fg_color=CARD, corner_radius=16, border_width=1, border_color=BORDER)
@@ -387,6 +404,50 @@ class RemoteItApp(ctk.CTk):
         self.after(0, _update)
         if state == "online" and code:
             self._append_log(f"Connected to WAN relay (code {_fmt_code(code)})")
+
+    def _show_qr(self) -> None:
+        base = (self.relay_url or self.lan_url).rstrip("/")
+        url = f"{base}/?code={agent_main.active_pin}"
+        try:
+            import qrcode  # type: ignore
+
+            qr = qrcode.QRCode(border=2, box_size=8)
+            qr.add_data(url)
+            qr.make(fit=True)
+            pil_img = qr.make_image(fill_color="#08090D", back_color="#FFFFFF").convert("RGB")
+        except Exception as exc:
+            self._append_log(f"QR unavailable: {exc}")
+            return
+
+        if hasattr(self, "_qr_win") and self._qr_win is not None and self._qr_win.winfo_exists():
+            self._qr_win.destroy()
+
+        win = ctk.CTkToplevel(self)
+        win.title("Scan to Pair — RemoteIt")
+        win.geometry("300x360")
+        win.resizable(False, False)
+        win.configure(fg_color=BG)
+        win.transient(self)
+        _apply_windows_dark_titlebar(win)
+        self._qr_win = win
+
+        card = ctk.CTkFrame(win, fg_color="#FFFFFF", corner_radius=16)
+        card.pack(padx=28, pady=(24, 14))
+        self._qr_image = ctk.CTkImage(light_image=pil_img, dark_image=pil_img, size=(210, 210))
+        ctk.CTkLabel(card, image=self._qr_image, text="").pack(padx=10, pady=10)
+
+        ctk.CTkLabel(
+            win,
+            text=f"Code: {_fmt_code(agent_main.active_pin)}",
+            text_color=TEXT,
+            font=ctk.CTkFont(family="Consolas", size=18, weight="bold"),
+        ).pack()
+        ctk.CTkLabel(
+            win,
+            text="Point your phone camera to connect instantly",
+            text_color=MUTED,
+            font=ctk.CTkFont(size=11.5),
+        ).pack(pady=(4, 12))
 
     def _copy_code(self) -> None:
         self.clipboard_clear()
