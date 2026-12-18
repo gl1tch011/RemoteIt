@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import io
 import os
 import platform
@@ -174,6 +175,51 @@ class PowerTimerState:
         }
 
 
+@dataclass(frozen=True)
+class InstalledApp:
+    id: str
+    name: str
+    category: str
+    target: str
+    kind: str  # "win_startfile" | "mac_app" | "linux_desktop" | "dry_run"
+
+
+_APP_NOISE_RE = re.compile(
+    r"\b(uninstall|uninst|readme|release notes|license|licence|manual|manuals|"
+    r"module docs|documentation|on the web|website|visit |help|faq|changelog|"
+    r"updater|update check|repair|modify setup|safe mode|redistributable|"
+    r"eula|diagnostics|crash reporter|report a bug)\b",
+    re.IGNORECASE,
+)
+
+
+def _norm_app_key(name: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "", name.lower())
+
+
+def _installed_id(target: str) -> str:
+    digest = hashlib.sha256(target.encode("utf-8", errors="ignore")).hexdigest()[:12]
+    return f"inst:{digest}"
+
+
+def _running_process_keys() -> set[str]:
+    keys: set[str] = set()
+    try:
+        import psutil
+
+        for proc in psutil.process_iter(attrs=["name"]):
+            pname = (proc.info.get("name") or "").strip()
+            if not pname:
+                continue
+            stem = pname[:-4] if pname.lower().endswith(".exe") else pname
+            norm = _norm_app_key(stem)
+            if len(norm) >= 3:
+                keys.add(norm)
+    except Exception:
+        pass
+    return keys
+
+
 class SystemController:
     """Executes OS-level actions; supports dry_run mode for tests."""
 
@@ -190,6 +236,8 @@ class SystemController:
         self._shared_file: dict[str, Any] | None = None
         self._pomodoro: dict[str, Any] | None = None
         self.apps = {app.id: app for app in DEFAULT_APPS}
+        self._installed_apps: dict[str, InstalledApp] = {}
+        self._installed_cache_ts: float = 0.0
 
     def list_apps(self) -> list[dict[str, Any]]:
         return [
@@ -202,6 +250,167 @@ class SystemController:
             }
             for app in DEFAULT_APPS
         ]
+
+    def _scan_installed_apps(self) -> list[InstalledApp]:
+        if self.dry_run:
+            return [
+                InstalledApp(_installed_id("dry:steam"), "Steam", "Games", "dry:steam", "dry_run"),
+                InstalledApp(_installed_id("dry:obs"), "OBS Studio", "Media", "dry:obs", "dry_run"),
+                InstalledApp(_installed_id("dry:telegram"), "Telegram", "Social", "dry:telegram", "dry_run"),
+                InstalledApp(_installed_id("dry:figma"), "Figma", "Design", "dry:figma", "dry_run"),
+            ]
+
+        found: dict[str, InstalledApp] = {}
+        max_apps = 250
+
+        def _add(name: str, target: str, kind: str, category: str = "Installed") -> None:
+            if len(found) >= max_apps:
+                return
+            clean = re.sub(r"\s+", " ", name).strip()[:64]
+            if not clean or len(clean) < 2 or _APP_NOISE_RE.search(clean):
+                return
+            key = _norm_app_key(clean)
+            if not key or key in found:
+                return
+            found[key] = InstalledApp(
+                id=_installed_id(target),
+                name=clean,
+                category=category,
+                target=target,
+                kind=kind,
+            )
+
+        if SYSTEM == "Windows":
+            roots: list[Path] = []
+            appdata = os.environ.get("APPDATA", "").strip()
+            progdata = os.environ.get("PROGRAMDATA", "").strip() or r"C:\ProgramData"
+            userprof = os.environ.get("USERPROFILE", "").strip()
+            if appdata:
+                roots.append(Path(appdata) / "Microsoft" / "Windows" / "Start Menu" / "Programs")
+            if progdata:
+                roots.append(Path(progdata) / "Microsoft" / "Windows" / "Start Menu" / "Programs")
+            if userprof:
+                roots.append(Path(userprof) / "Desktop")
+            for root in roots:
+                if not root.is_dir():
+                    continue
+                is_desktop = root.name.lower() == "desktop"
+                try:
+                    entries = (
+                        [(str(root), [], [p.name for p in root.iterdir() if p.is_file()])]
+                        if is_desktop
+                        else list(os.walk(root))
+                    )
+                except OSError:
+                    continue
+                for dirpath, _dirnames, filenames in entries:
+                    rel_parts = Path(dirpath).relative_to(root).parts
+                    folder_cat = rel_parts[0] if rel_parts else "Installed"
+                    for fname in filenames:
+                        low = fname.lower()
+                        if not (low.endswith(".lnk") or low.endswith(".url")):
+                            continue
+                        if low.startswith("~$") or low == "desktop.ini":
+                            continue
+                        full = str(Path(dirpath) / fname)
+                        stem = Path(fname).stem
+                        _add(stem, full, "win_startfile", folder_cat[:24] or "Installed")
+        elif SYSTEM == "Darwin":
+            roots = [Path("/Applications"), Path.home() / "Applications"]
+            for root in roots:
+                if not root.is_dir():
+                    continue
+                try:
+                    for item in root.iterdir():
+                        if item.suffix == ".app":
+                            _add(item.stem, str(item), "mac_app", "Installed")
+                        elif item.is_dir():
+                            try:
+                                for sub in item.iterdir():
+                                    if sub.suffix == ".app":
+                                        _add(sub.stem, str(sub), "mac_app", item.name[:24])
+                            except OSError:
+                                pass
+                except OSError:
+                    continue
+        else:
+            roots = [
+                Path.home() / ".local" / "share" / "applications",
+                Path("/usr/local/share/applications"),
+                Path("/usr/share/applications"),
+            ]
+            for root in roots:
+                if not root.is_dir():
+                    continue
+                try:
+                    files = list(root.glob("*.desktop"))
+                except OSError:
+                    continue
+                for df in files:
+                    try:
+                        text = df.read_text(encoding="utf-8", errors="ignore")
+                    except OSError:
+                        continue
+                    in_main = False
+                    app_name = ""
+                    app_type = ""
+                    hidden = False
+                    cat = "Installed"
+                    for line in text.splitlines():
+                        s = line.strip()
+                        if not s or s.startswith("#"):
+                            continue
+                        if s.startswith("["):
+                            in_main = s == "[Desktop Entry]"
+                            continue
+                        if not in_main or "=" not in s:
+                            continue
+                        k, v = s.split("=", 1)
+                        if k == "Name" and not app_name:
+                            app_name = v.strip()
+                        elif k == "Type":
+                            app_type = v.strip()
+                        elif k in {"NoDisplay", "Hidden"} and v.strip().lower() == "true":
+                            hidden = True
+                        elif k == "Categories":
+                            first_cat = next((c for c in v.split(";") if c.strip()), "")
+                            if first_cat:
+                                cat = first_cat.strip()[:24]
+                    if hidden or (app_type and app_type != "Application") or not app_name:
+                        continue
+                    _add(app_name, df.stem, "linux_desktop", cat)
+
+        return sorted(found.values(), key=lambda a: a.name.lower())
+
+    def list_installed_apps(self, refresh: bool = False) -> list[dict[str, Any]]:
+        now = time.time()
+        with self._lock:
+            need_scan = refresh or not self._installed_apps or (now - self._installed_cache_ts > 60.0)
+            if need_scan:
+                scanned = self._scan_installed_apps()
+                self._installed_apps = {a.id: a for a in scanned}
+                self._installed_cache_ts = now
+            installed = list(self._installed_apps.values())
+
+        running_keys = set() if self.dry_run else _running_process_keys()
+        out: list[dict[str, Any]] = []
+        for app in installed:
+            nk = _norm_app_key(app.name)
+            is_running = bool(
+                running_keys
+                and nk
+                and (nk in running_keys or any(rk in nk or nk in rk for rk in running_keys if len(rk) >= 4 and len(nk) >= 4))
+            )
+            out.append(
+                {
+                    "id": app.id,
+                    "name": app.name,
+                    "category": app.category,
+                    "source": "installed",
+                    "running": is_running,
+                }
+            )
+        return out
 
     def _run_quiet(self, cmd: list[str]) -> bool:
         if self.dry_run:
@@ -354,6 +563,33 @@ class SystemController:
 
     def open_app(self, app_id: str) -> dict[str, Any]:
         app = self.apps.get(app_id)
+        if app is None and app_id.startswith("inst:"):
+            with self._lock:
+                inst = self._installed_apps.get(app_id)
+            if inst is None:
+                self.list_installed_apps(refresh=False)
+                with self._lock:
+                    inst = self._installed_apps.get(app_id)
+            if inst is None:
+                raise KeyError(f"Unknown app id: {app_id}")
+            if self.dry_run or inst.kind == "dry_run":
+                return {"app_id": inst.id, "name": inst.name, "opened": True}
+            if inst.kind == "win_startfile" and hasattr(os, "startfile"):
+                try:
+                    os.startfile(inst.target)  # type: ignore[attr-defined]
+                except OSError as exc:
+                    raise RuntimeError(f"Failed to launch {inst.name}: {exc}") from exc
+                return {"app_id": inst.id, "name": inst.name, "opened": True}
+            if inst.kind == "mac_app":
+                if not self._run_quiet(["open", "-a", inst.target]):
+                    raise RuntimeError(f"Failed to launch {inst.name}")
+                return {"app_id": inst.id, "name": inst.name, "opened": True}
+            if inst.kind == "linux_desktop":
+                if not self._run_quiet(["gtk-launch", inst.target]):
+                    raise RuntimeError(f"Failed to launch {inst.name} (gtk-launch not found)")
+                return {"app_id": inst.id, "name": inst.name, "opened": True}
+            raise RuntimeError(f"Unsupported launch kind for {inst.name}")
+
         if app is None:
             raise KeyError(f"Unknown app id: {app_id}")
         if app.url:

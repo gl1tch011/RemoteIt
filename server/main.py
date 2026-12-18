@@ -194,6 +194,11 @@ def list_apps() -> dict[str, Any]:
     return {"apps": controller.list_apps()}
 
 
+@app.get("/api/apps/installed", dependencies=[Depends(require_pin)])
+def list_installed_apps(refresh: bool = False) -> dict[str, Any]:
+    return {"apps": controller.list_installed_apps(refresh=refresh)}
+
+
 @app.post("/api/volume", dependencies=[Depends(require_pin)])
 def volume(body: VolumeRequest) -> dict[str, Any]:
     try:

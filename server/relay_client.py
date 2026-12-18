@@ -52,6 +52,9 @@ def dispatch_command(
             return 200, controller.get_status()
         if m == "GET" and path == "/api/apps":
             return 200, {"apps": controller.list_apps()}
+        if m == "GET" and path == "/api/apps/installed":
+            refresh = (qs.get("refresh", ["0"])[0] or "").lower() in {"1", "true", "yes"}
+            return 200, {"apps": controller.list_installed_apps(refresh=refresh)}
         if m == "POST" and path == "/api/volume":
             return 200, controller.set_volume(
                 str(payload.get("action", "up")),

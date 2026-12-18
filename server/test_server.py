@@ -119,6 +119,29 @@ class RemoteItServerTests(unittest.TestCase):
         ok2 = self.client.post("/api/pair", json={"code": new_code})
         self.assertEqual(ok2.status_code, 200)
 
+    def test_installed_apps_list_and_launch(self) -> None:
+        self.assertEqual(self.client.get("/api/apps/installed").status_code, 401)
+        res = self.client.get("/api/apps/installed?refresh=1", headers=HEADERS)
+        self.assertEqual(res.status_code, 200)
+        apps = res.json()["apps"]
+        self.assertTrue(len(apps) >= 1)
+        first = apps[0]
+        self.assertTrue(first["id"].startswith("inst:"))
+        self.assertEqual(first["source"], "installed")
+
+        launch = self.client.post("/api/open-app", json={"app_id": first["id"]}, headers=HEADERS)
+        self.assertEqual(launch.status_code, 200)
+        self.assertTrue(launch.json()["opened"])
+
+        bad = self.client.post("/api/open-app", json={"app_id": "inst:deadbeef0000"}, headers=HEADERS)
+        self.assertEqual(bad.status_code, 404)
+
+        from relay_client import dispatch_command
+
+        status, data = dispatch_command(main.controller, "GET", "/api/apps/installed?refresh=1", None)
+        self.assertEqual(status, 200)
+        self.assertTrue(any(a["id"] == first["id"] for a in data["apps"]))
+
 
 if __name__ == "__main__":
     unittest.main()

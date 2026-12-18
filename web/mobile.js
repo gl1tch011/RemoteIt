@@ -58,6 +58,7 @@
     sharedFile: null,
     lastSharedId: null,
     shakeEnabled: localStorage.getItem('remoteit_shake') === '1',
+    deckOpen: false,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -84,7 +85,9 @@
 
   let toastT = null;
   function toast(msg) {
-    const el = $('mToast');
+    const el = st.deckOpen && $('mDeckToast') ? $('mDeckToast') : $('mToast');
+    const other = el.id === 'mDeckToast' ? $('mToast') : $('mDeckToast');
+    if (other) other.hidden = true;
     el.textContent = msg;
     el.hidden = false;
     clearTimeout(toastT);
@@ -318,6 +321,8 @@
     e2eeReset();
     st.paired = false;
     st.autoScreen = false;
+    if (st.deckOpen && typeof closeDeck === 'function') closeDeck(true);
+    if (typeof resetDeckApps === 'function') resetDeckApps();
     codeSlots.clear();
     $('mScreenBox').textContent = 'Tap Refresh to capture your PC screen.';
     toast('Unpaired');
@@ -415,6 +420,7 @@
     $('mMain').hidden = !st.paired;
     $('mTabs').hidden = !st.paired;
     $('mUnpairTop').hidden = !st.paired;
+    if ($('mDeckTopBtn')) $('mDeckTopBtn').hidden = !st.paired;
     $('mDot').classList.toggle('is-on', st.paired);
     $('mSub').textContent = st.paired ? `${st.hostname} · ${tag}` : `${tag} · Not paired`;
 
@@ -423,6 +429,11 @@
     vEl.classList.toggle('is-muted', st.muted);
     $('mVolSlider').value = String(st.muted ? 0 : st.volume);
     $('mMuteBtn').classList.toggle('is-danger', st.muted);
+    const dm = $('mDeckMute');
+    if (dm) {
+      dm.textContent = st.muted ? 'MUTE' : `${st.volume}%`;
+      dm.classList.toggle('is-danger', st.muted);
+    }
     $('mMuteText').textContent = st.muted ? 'Unmute' : 'Mute';
 
     const lit = Math.round(((st.muted ? 0 : st.volume) / 100) * 16);
@@ -923,13 +934,6 @@
     try { await sendCmd('POST', '/api/blackout', { active: st.blackout }); } catch (e) { toast(e.message); }
   });
 
-  $('mTryDemoBtn').addEventListener('click', () => {
-    closeWs();
-    st.mode = 'simulated';
-    setErr('');
-    render();
-    codeSlots.setValue(st.demoCode, true);
-  });
   $('mVolSlider').addEventListener('change', (e) => vol('set', Number(e.target.value)));
   $('mVolSlider').addEventListener('input', (e) => {
     st.volume = Number(e.target.value);
@@ -1169,6 +1173,7 @@
         <button type="button" class="macro-del" data-macro-del="${i}" aria-label="Remove macro">×</button>
       </div>`
     ).join('') || '<span class="muted" style="font-size:12.5px;grid-column:1/-1">No macros yet. Tap + Add.</span>';
+    if (st.deckOpen && typeof renderDeck === 'function') renderDeck();
   }
   $('mMacroGrid').addEventListener('click', (e) => {
     if (e.target.closest('[data-macro-del]')) return;
@@ -1208,6 +1213,458 @@
     $('mMacroAddToggle').textContent = '+ Add';
     toast(`Saved macro "${label}"`);
   });
+
+  // --- Dedicated Landscape Stream Deck ---
+  const DECK_PALETTE = ['#76DCB4', '#38BDF8', '#818CF8', '#F472B6', '#FB923C', '#FBBF24', '#34D399', '#A78BFA', '#60A5FA', '#F87171'];
+  const BRAND_STYLES = [
+    [/chrome/i, 'C', '#FBBC05'],
+    [/edge/i, 'E', '#0EA5E9'],
+    [/firefox/i, 'FF', '#FF7139'],
+    [/brave/i, 'B', '#FB542B'],
+    [/opera/i, 'O', '#FF1B2D'],
+    [/arc\b/i, 'A', '#6366F1'],
+    [/visual studio code|vs ?code/i, '<>', '#38BDF8'],
+    [/visual studio/i, 'VS', '#A855F7'],
+    [/cursor/i, 'CR', '#E2E8F0'],
+    [/pycharm/i, 'PC', '#21D789'],
+    [/intellij/i, 'IJ', '#FE315D'],
+    [/webstorm/i, 'WS', '#00CDD7'],
+    [/android studio/i, 'AS', '#3DDC84'],
+    [/discord/i, 'D', '#5865F2'],
+    [/spotify/i, '♪', '#1DB954'],
+    [/telegram/i, 'TG', '#26A5E4'],
+    [/whatsapp/i, 'WA', '#25D366'],
+    [/steam/i, 'ST', '#66C0F4'],
+    [/epic games/i, 'EG', '#E2E8F0'],
+    [/riot|valorant/i, 'V', '#FF4655'],
+    [/league of legends/i, 'LoL', '#C89B3C'],
+    [/obs\b/i, '●', '#94A3B8'],
+    [/photoshop/i, 'Ps', '#31A8FF'],
+    [/premiere/i, 'Pr', '#9999FF'],
+    [/after effects/i, 'Ae', '#9999FF'],
+    [/illustrator/i, 'Ai', '#FF9A00'],
+    [/lightroom/i, 'Lr', '#31A8FF'],
+    [/blender/i, 'BL', '#EA7600'],
+    [/figma/i, 'F', '#A259FF'],
+    [/notion/i, 'N', '#F8FAFC'],
+    [/obsidian/i, 'OB', '#8B5CF6'],
+    [/slack/i, 'SL', '#E01E5A'],
+    [/zoom/i, 'Z', '#2D8CFF'],
+    [/teams/i, 'T', '#6264A7'],
+    [/vlc/i, '▲', '#FF8800'],
+    [/audacity/i, 'AU', '#3B82F6'],
+    [/powershell/i, 'PS', '#3B82F6'],
+    [/terminal|command prompt|cmd/i, '>_', '#76DCB4'],
+    [/github/i, 'GH', '#E2E8F0'],
+    [/git\b/i, 'G', '#F05032'],
+    [/docker/i, 'DK', '#2496ED'],
+    [/postman/i, 'PM', '#FF6C37'],
+    [/word\b/i, 'W', '#2B579A'],
+    [/excel\b/i, 'X', '#217346'],
+    [/powerpoint/i, 'P', '#D24726'],
+    [/outlook/i, 'O', '#0078D4'],
+    [/onenote/i, 'ON', '#7719AA'],
+    [/calculator/i, '±', '#F59E0B'],
+    [/notepad|notes/i, 'N', '#E2E8F0'],
+    [/paint/i, 'PT', '#F472B6'],
+    [/explorer|files/i, 'F', '#60A5FA'],
+    [/settings/i, '⚙', '#94A3B8'],
+    [/7-?zip|winrar/i, 'ZIP', '#FBBF24'],
+    [/youtube/i, '▶', '#FF4E45'],
+    [/netflix/i, 'N', '#E50914'],
+    [/google/i, 'G', '#4285F4'],
+    [/capcut/i, 'CC', '#F8FAFC'],
+    [/davinci/i, 'DR', '#38BDF8'],
+    [/unity/i, 'U', '#CBD5E1'],
+    [/unreal/i, 'UE', '#CBD5E1'],
+    [/minecraft/i, 'MC', '#4ADE80'],
+  ];
+  const DEMO_INSTALLED_APPS = [
+    { id: 'inst:demo-chrome', name: 'Google Chrome', category: 'Web', source: 'installed', running: true },
+    { id: 'inst:demo-vscode', name: 'VS Code', category: 'Dev', source: 'installed', running: true },
+    { id: 'inst:demo-spotify', name: 'Spotify', category: 'Media', source: 'installed', running: true },
+    { id: 'inst:demo-discord', name: 'Discord', category: 'Social', source: 'installed', running: true },
+    { id: 'inst:demo-steam', name: 'Steam', category: 'Games', source: 'installed', running: false },
+    { id: 'inst:demo-obs', name: 'OBS Studio', category: 'Media', source: 'installed', running: false },
+    { id: 'inst:demo-telegram', name: 'Telegram', category: 'Social', source: 'installed', running: false },
+    { id: 'inst:demo-figma', name: 'Figma', category: 'Design', source: 'installed', running: false },
+    { id: 'inst:demo-valorant', name: 'VALORANT', category: 'Games', source: 'installed', running: false },
+    { id: 'inst:demo-ps', name: 'Photoshop', category: 'Design', source: 'installed', running: false },
+    { id: 'inst:demo-pr', name: 'Premiere Pro', category: 'Media', source: 'installed', running: false },
+    { id: 'inst:demo-blender', name: 'Blender', category: 'Design', source: 'installed', running: false },
+    { id: 'inst:demo-notion', name: 'Notion', category: 'Tools', source: 'installed', running: false },
+    { id: 'inst:demo-vlc', name: 'VLC Media Player', category: 'Media', source: 'installed', running: false },
+    { id: 'inst:demo-terminal', name: 'Windows Terminal', category: 'Dev', source: 'installed', running: true },
+    { id: 'inst:demo-docker', name: 'Docker Desktop', category: 'Dev', source: 'installed', running: false },
+    { id: 'inst:demo-word', name: 'Microsoft Word', category: 'Office', source: 'installed', running: false },
+    { id: 'inst:demo-explorer', name: 'File Explorer', category: 'Tools', source: 'installed', running: false },
+  ];
+
+  const normKey = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+  function styleForApp(name, id) {
+    const builtIn = APPS.find((a) => a.id === id);
+    if (builtIn) return { abbr: builtIn.abbr, tint: builtIn.tint };
+    for (const [re, abbr, tint] of BRAND_STYLES) {
+      if (re.test(name)) return { abbr, tint };
+    }
+    let h = 0;
+    for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
+    const tint = DECK_PALETTE[h % DECK_PALETTE.length];
+    const words = String(name || '?').trim().split(/[\s\-_]+/).filter(Boolean);
+    const abbr = words.length >= 2
+      ? (words[0][0] + words[1][0]).toUpperCase()
+      : String(name || '?').slice(0, 2).toUpperCase();
+    return { abbr, tint };
+  }
+
+  let installedApps = [];
+  let installedAppsLoaded = false;
+  let installedAppsLoading = false;
+  let deckFilter = 'all';
+  let deckPinMode = false;
+  let deckCcw = false;
+  let deckOrientTimer = null;
+  let deckPins = new Set();
+  try {
+    const rawPins = localStorage.getItem('remoteit_deck_pins');
+    const parsedPins = rawPins ? JSON.parse(rawPins) : [];
+    if (Array.isArray(parsedPins)) deckPins = new Set(parsedPins.map(String));
+  } catch {}
+  function saveDeckPins() {
+    try { localStorage.setItem('remoteit_deck_pins', JSON.stringify([...deckPins])); } catch {}
+  }
+  function resetDeckApps() {
+    installedApps = [];
+    installedAppsLoaded = false;
+    installedAppsLoading = false;
+  }
+
+  function syncDeckOrientation() {
+    if (!st.deckOpen) return;
+    const stage = $('mDeckStage');
+    const rotBtn = $('mDeckRotate');
+    if (!stage) return;
+    const isPortrait = window.innerHeight > window.innerWidth;
+    stage.classList.toggle('is-rotated', isPortrait);
+    stage.classList.toggle('is-ccw', isPortrait && deckCcw);
+    if (rotBtn) rotBtn.hidden = !isPortrait;
+  }
+
+  async function loadInstalledApps(forceRefresh = false) {
+    if (installedAppsLoading) return;
+    if (st.mode === 'simulated') {
+      installedApps = DEMO_INSTALLED_APPS.slice();
+      installedAppsLoaded = true;
+      renderDeck();
+      if (forceRefresh) toast(`Loaded ${installedApps.length} demo apps`);
+      return;
+    }
+    if (!st.paired) return;
+    if (installedAppsLoaded && !forceRefresh) {
+      renderDeck();
+      return;
+    }
+    installedAppsLoading = true;
+    const cnt = $('mDeckCount');
+    if (cnt) cnt.textContent = 'Scanning PC…';
+    if (!installedAppsLoaded) {
+      $('mDeckGrid').innerHTML = '<div class="deck-empty">Scanning apps on your PC…</div>';
+    }
+    try {
+      const d = await sendCmd('GET', forceRefresh ? '/api/apps/installed?refresh=1' : '/api/apps/installed');
+      installedApps = Array.isArray(d.apps) ? d.apps : [];
+      installedAppsLoaded = true;
+      if (forceRefresh) toast(`Found ${installedApps.length} apps`);
+    } catch {
+      // Fallback gracefully if connected to an older RemoteIt desktop agent
+      installedApps = APPS.map((a) => ({ id: a.id, name: a.name, category: a.category, source: 'default', running: false }));
+      installedAppsLoaded = true;
+      if (forceRefresh) toast('Update PC app to scan all installed apps');
+    } finally {
+      installedAppsLoading = false;
+      renderDeck();
+    }
+  }
+
+  function buildDeckItems() {
+    const items = [];
+    const seen = new Set();
+    for (const a of installedApps) {
+      const k = normKey(a.name);
+      if (!k || seen.has(k)) continue;
+      seen.add(k);
+      const s = styleForApp(a.name, a.id);
+      items.push({
+        key: `app:${a.id}`,
+        kind: 'app',
+        id: a.id,
+        name: a.name,
+        category: a.category || 'App',
+        running: Boolean(a.running),
+        abbr: s.abbr,
+        tint: s.tint,
+        pinned: deckPins.has(`app:${a.id}`),
+      });
+    }
+    // Append quick default web apps (e.g. Google, YouTube) if not already present
+    for (const a of APPS) {
+      const k = normKey(a.name);
+      if (seen.has(k)) continue;
+      if (installedApps.some((x) => normKey(x.name).includes(k) && k.length >= 4)) continue;
+      seen.add(k);
+      items.push({
+        key: `app:${a.id}`,
+        kind: 'app',
+        id: a.id,
+        name: a.name,
+        category: a.category || 'Quick',
+        running: false,
+        abbr: a.abbr,
+        tint: a.tint,
+        pinned: deckPins.has(`app:${a.id}`),
+      });
+    }
+    macros.forEach((m, idx) => {
+      const key = `macro:${m.label}:${m.value}`;
+      const isUrl = /^https?:\/\//i.test(m.value);
+      items.push({
+        key,
+        kind: 'macro',
+        macroIdx: idx,
+        name: m.label,
+        value: m.value,
+        running: false,
+        abbr: isUrl ? '↗' : '⌘',
+        tint: isUrl ? '#38BDF8' : '#76DCB4',
+        pinned: deckPins.has(key),
+      });
+    });
+    return items;
+  }
+
+  function renderDeck() {
+    const grid = $('mDeckGrid');
+    const cnt = $('mDeckCount');
+    if (!grid) return;
+    const q = ($('mDeckSearch')?.value || '').trim().toLowerCase();
+    const all = buildDeckItems();
+    const appTotal = all.filter((x) => x.kind === 'app').length;
+    const filtered = all.filter((item) => {
+      if (deckFilter === 'apps' && item.kind !== 'app') return false;
+      if (deckFilter === 'macros' && item.kind !== 'macro') return false;
+      if (deckFilter === 'running' && !item.running) return false;
+      if (q && !item.name.toLowerCase().includes(q) && !(item.category || '').toLowerCase().includes(q)) return false;
+      return true;
+    });
+    filtered.sort((a, b) => {
+      if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+      if (a.running !== b.running) return a.running ? -1 : 1;
+      if (a.kind !== b.kind && deckFilter === 'all') return a.kind === 'macro' ? -1 : 1;
+      return a.name.localeCompare(b.name);
+    });
+    if (cnt) {
+      cnt.textContent = `${st.hostname} · ${appTotal} apps · ${macros.length} macros`;
+    }
+    grid.classList.toggle('deck-pin-mode', deckPinMode);
+    if (!filtered.length) {
+      const emptyMsg = deckFilter === 'running'
+        ? 'No matching running apps detected.'
+        : deckFilter === 'macros'
+          ? 'No macros yet. Tap + Macro above.'
+          : 'No apps match your filter.';
+      grid.innerHTML = `<div class="deck-empty">${esc(emptyMsg)}</div>`;
+      return;
+    }
+    grid.innerHTML = filtered.map((item) => {
+      const dataAttr = item.kind === 'app'
+        ? `data-dapp="${esc(item.id)}" data-dname="${esc(item.name)}"`
+        : `data-dmacro="${item.macroIdx}"`;
+      const leftBadge = item.pinned
+        ? '<span class="deck-pin-dot" aria-hidden="true">★</span>'
+        : item.kind === 'macro'
+          ? '<span class="deck-tag">KEY</span>'
+          : '';
+      const rightBadge = deckPinMode && item.kind === 'macro'
+        ? `<span class="deck-key-del" role="button" tabindex="0" data-dmacro-del="${item.macroIdx}" aria-label="Remove macro">×</span>`
+        : item.running
+          ? '<span class="deck-run" title="Running"></span>'
+          : '';
+      return `<button type="button" class="deck-key${item.pinned ? ' is-pinned' : ''}" data-dkey="${esc(item.key)}" ${dataAttr}>
+        ${leftBadge}${rightBadge}
+        <span class="deck-ico" style="color:${item.tint};border-color:${item.tint}38;background:${item.tint}18">${esc(item.abbr)}</span>
+        <span class="deck-name">${esc(item.name)}</span>
+      </button>`;
+    }).join('');
+  }
+
+  async function openDeck(fromHistory = false) {
+    if (!st.paired) {
+      toast('Pair a PC first');
+      return;
+    }
+    vibe(10);
+    st.deckOpen = true;
+    document.body.classList.add('deck-open');
+    const page = $('mDeckPage');
+    page.hidden = false;
+    $('mToast').hidden = true;
+    if (!fromHistory && location.hash !== '#deck') {
+      try { history.pushState({ deck: true }, '', '#deck'); } catch {}
+    }
+    // Request fullscreen + lock to landscape on supported mobile browsers (e.g. Android Chrome)
+    try {
+      const fsEl = document.documentElement;
+      if (!document.fullscreenElement && fsEl.requestFullscreen) {
+        await fsEl.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+      }
+      if (screen.orientation && typeof screen.orientation.lock === 'function') {
+        await screen.orientation.lock('landscape').catch(() => {});
+      }
+    } catch {}
+    syncDeckOrientation();
+    clearTimeout(deckOrientTimer);
+    deckOrientTimer = setTimeout(syncDeckOrientation, 220);
+    render();
+    renderDeck();
+    loadInstalledApps(false);
+  }
+
+  function closeDeck(skipHistory = false) {
+    if (!st.deckOpen) return;
+    vibe(8);
+    st.deckOpen = false;
+    deckPinMode = false;
+    clearTimeout(deckOrientTimer);
+    document.body.classList.remove('deck-open');
+    $('mDeckPage').hidden = true;
+    $('mDeckStage').classList.remove('is-rotated', 'is-ccw');
+    $('mDeckMacroForm').hidden = true;
+    $('mDeckPinMode').classList.remove('is-on');
+    $('mDeckAddMacro').classList.remove('is-on');
+    try {
+      if (screen.orientation && typeof screen.orientation.unlock === 'function') {
+        screen.orientation.unlock();
+      }
+      if (document.fullscreenElement && document.exitFullscreen) {
+        document.exitFullscreen().catch(() => {});
+      }
+    } catch {}
+    if (!skipHistory) {
+      try {
+        if (history.state && history.state.deck) history.back();
+        else if (location.hash === '#deck') history.replaceState(null, '', location.pathname + location.search);
+      } catch {}
+    }
+  }
+
+  $('mDeckLaunchBtn').addEventListener('click', () => openDeck(false));
+  $('mDeckTopBtn').addEventListener('click', () => openDeck(false));
+  $('mDeckExit').addEventListener('click', () => closeDeck(false));
+  $('mDeckSearch').addEventListener('input', renderDeck);
+  $('mDeckRefresh').addEventListener('click', () => { vibe(8); loadInstalledApps(true); });
+  $('mDeckRotate').addEventListener('click', () => {
+    vibe(8);
+    deckCcw = !deckCcw;
+    syncDeckOrientation();
+  });
+  $('mDeckPinMode').addEventListener('click', () => {
+    vibe(8);
+    deckPinMode = !deckPinMode;
+    $('mDeckPinMode').classList.toggle('is-on', deckPinMode);
+    toast(deckPinMode ? 'Tap any tile to pin / unpin' : 'Pin mode off');
+    renderDeck();
+  });
+  $('mDeckAddMacro').addEventListener('click', () => {
+    vibe(8);
+    const f = $('mDeckMacroForm');
+    f.hidden = !f.hidden;
+    $('mDeckAddMacro').classList.toggle('is-on', !f.hidden);
+    if (!f.hidden) $('mDeckMacroLabel').focus();
+  });
+  $('mDeckMacroCancel').addEventListener('click', () => {
+    $('mDeckMacroForm').hidden = true;
+    $('mDeckAddMacro').classList.remove('is-on');
+  });
+  $('mDeckMacroForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const label = $('mDeckMacroLabel').value.trim();
+    const value = $('mDeckMacroValue').value.trim();
+    if (!label || !value) return;
+    if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(value) && !/^https?:\/\//i.test(value)) {
+      return toast('Only http:// or https:// URLs are allowed');
+    }
+    macros.push({ label, value });
+    saveMacros();
+    $('mDeckMacroLabel').value = '';
+    $('mDeckMacroValue').value = '';
+    $('mDeckMacroForm').hidden = true;
+    $('mDeckAddMacro').classList.remove('is-on');
+    renderMacros();
+    toast(`Saved macro "${label}"`);
+  });
+  $('mDeckPage').addEventListener('click', (e) => {
+    const fbtn = e.target.closest('[data-dfilter]');
+    if (fbtn) {
+      vibe(6);
+      deckFilter = fbtn.dataset.dfilter;
+      document.querySelectorAll('[data-dfilter]').forEach((b) => {
+        const active = b === fbtn;
+        b.classList.toggle('active', active);
+        b.setAttribute('aria-selected', active ? 'true' : 'false');
+      });
+      renderDeck();
+      return;
+    }
+    const vbtn = e.target.closest('[data-dvol]');
+    if (vbtn) { vol(vbtn.dataset.dvol); return; }
+    const mbtn = e.target.closest('[data-dmedia]');
+    if (mbtn) {
+      run(mbtn.dataset.dmedia === 'play_pause' ? 'Play / Pause' : mbtn.dataset.dmedia, 'POST', '/api/media', { action: mbtn.dataset.dmedia });
+      return;
+    }
+    const delBtn = e.target.closest('[data-dmacro-del]');
+    if (delBtn) {
+      e.stopPropagation();
+      vibe(10);
+      const idx = Number(delBtn.dataset.dmacroDel);
+      if (idx >= 0 && idx < macros.length) {
+        macros.splice(idx, 1);
+        saveMacros();
+        renderMacros();
+        toast('Macro removed');
+      }
+      return;
+    }
+    const key = e.target.closest('.deck-key');
+    if (!key) return;
+    if (deckPinMode) {
+      vibe(8);
+      const dk = key.dataset.dkey;
+      if (deckPins.has(dk)) { deckPins.delete(dk); toast('Unpinned'); }
+      else { deckPins.add(dk); toast('Pinned to front'); }
+      saveDeckPins();
+      renderDeck();
+      return;
+    }
+    key.classList.add('is-fired');
+    setTimeout(() => key.classList.remove('is-fired'), 180);
+    if (key.dataset.dapp) {
+      const id = key.dataset.dapp;
+      const name = key.dataset.dname || id;
+      run(`Opened ${name}`, 'POST', '/api/open-app', { app_id: id });
+    } else if (key.dataset.dmacro !== undefined) {
+      const m = macros[Number(key.dataset.dmacro)];
+      if (!m) return;
+      if (/^https?:\/\//i.test(m.value)) run(`Opened ${m.label}`, 'POST', '/api/open-url', { url: m.value });
+      else run(`Macro: ${m.label}`, 'POST', '/api/keyboard', { key: m.value });
+    }
+  });
+  window.addEventListener('popstate', () => {
+    if (st.deckOpen && location.hash !== '#deck') closeDeck(true);
+  });
+  window.addEventListener('resize', syncDeckOrientation);
+  window.addEventListener('orientationchange', () => setTimeout(syncDeckOrientation, 120));
+  document.addEventListener('fullscreenchange', () => setTimeout(syncDeckOrientation, 120));
 
   // --- Multi-Monitor Selection ---
   async function loadMonitors() {

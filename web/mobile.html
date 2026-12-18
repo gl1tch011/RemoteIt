@@ -197,16 +197,6 @@
     }
     .seg button.active { background: var(--glass-strong); color: var(--ink); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35); }
 
-    .demo-btn {
-      border: 1px solid var(--line-strong);
-      background: var(--tile);
-      color: var(--ink);
-      font-size: 13px; font-weight: 600;
-      padding: 11px 20px; border-radius: 999px;
-      cursor: pointer; transition: background 0.15s, transform 0.1s;
-    }
-    .demo-btn:active { transform: scale(0.96); }
-    .demo-btn span { color: var(--mint); font-family: var(--mono); margin-left: 4px; }
     .gate-foot { font-size: 12px; color: var(--muted); }
     .gate-foot strong { color: var(--ink); }
 
@@ -601,6 +591,216 @@
     .dev-btn.active { border-color: rgba(118, 220, 180, 0.45); background: var(--mint-soft); color: var(--mint); font-weight: 600; }
     .rev-drop-card { border-color: rgba(118, 220, 180, 0.35); background: rgba(16, 35, 29, 0.55); }
     .rev-drop-card[hidden] { display: none; }
+
+    /* Dedicated Landscape Stream Deck Page */
+    .deck-launch-btn {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      width: 100%; padding: 13px 15px; border-radius: 16px;
+      background: linear-gradient(135deg, rgba(118, 220, 180, 0.16), rgba(56, 189, 248, 0.10));
+      border: 1px solid rgba(118, 220, 180, 0.36); color: var(--ink);
+      cursor: pointer; text-align: left; transition: transform 0.12s, border-color 0.18s;
+    }
+    .deck-launch-btn:active { transform: scale(0.97); }
+    .deck-launch-left { display: flex; align-items: center; gap: 11px; min-width: 0; }
+    .deck-launch-ico {
+      width: 36px; height: 36px; border-radius: 11px; flex-shrink: 0;
+      display: grid; place-items: center;
+      background: rgba(118, 220, 180, 0.18); color: var(--mint);
+      border: 1px solid rgba(118, 220, 180, 0.35);
+    }
+    .deck-launch-title { font-size: 14px; font-weight: 700; letter-spacing: -0.01em; }
+    .deck-launch-sub { font-size: 11.5px; color: var(--muted); margin-top: 1px; }
+    .deck-launch-pill {
+      flex-shrink: 0; padding: 4px 9px; border-radius: 999px;
+      background: rgba(118, 220, 180, 0.18); color: var(--mint);
+      font-size: 10.5px; font-weight: 700; letter-spacing: 0.03em;
+      border: 1px solid rgba(118, 220, 180, 0.3);
+    }
+    .top-deck-btn {
+      display: inline-flex; align-items: center; gap: 5px;
+      height: 28px; padding: 0 10px; border-radius: 999px;
+      background: var(--mint-soft); border: 1px solid rgba(118, 220, 180, 0.32);
+      color: var(--mint); font-size: 11.5px; font-weight: 700; cursor: pointer;
+    }
+    .top-deck-btn[hidden] { display: none; }
+    .top-deck-btn:active { transform: scale(0.95); }
+
+    body.deck-open { overflow: hidden; }
+    .deck-page {
+      position: fixed; inset: 0; z-index: 60;
+      background: #06080d; overflow: hidden;
+      touch-action: manipulation;
+    }
+    .deck-page[hidden] { display: none; }
+    .deck-stage {
+      position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+      display: flex; flex-direction: column;
+      background:
+        radial-gradient(ellipse 70% 55% at 20% 0%, rgba(118, 220, 180, 0.11), transparent 62%),
+        radial-gradient(ellipse 60% 50% at 90% 100%, rgba(82, 39, 255, 0.10), transparent 60%),
+        #07090f;
+      padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    }
+    /* Smart CSS-landscape fallback when OS refuses screen.orientation.lock (e.g. iOS Safari) */
+    .deck-stage.is-rotated {
+      top: 50%; left: 50%;
+      width: 100vh; width: 100dvh;
+      height: 100vw;
+      transform: translate(-50%, -50%) rotate(90deg);
+      transform-origin: center center;
+      padding: env(safe-area-inset-left) env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom);
+    }
+    .deck-stage.is-rotated.is-ccw {
+      transform: translate(-50%, -50%) rotate(-90deg);
+      padding: env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left) env(safe-area-inset-top);
+    }
+    .deck-bar {
+      flex: 0 0 auto;
+      display: flex; align-items: center; gap: 8px;
+      padding: 8px 12px;
+      background: rgba(12, 15, 22, 0.88);
+      border-bottom: 1px solid var(--line);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      overflow-x: auto; scrollbar-width: none;
+    }
+    .deck-bar::-webkit-scrollbar { display: none; }
+    .deck-exit {
+      flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px;
+      height: 32px; padding: 0 11px; border-radius: 10px;
+      border: 1px solid var(--line-strong); background: rgba(255, 255, 255, 0.06);
+      color: var(--ink); font-size: 12px; font-weight: 700; cursor: pointer;
+    }
+    .deck-exit:active { transform: scale(0.95); }
+    .deck-meta { flex: 0 0 auto; display: flex; flex-direction: column; margin-right: 4px; }
+    .deck-meta strong { font-size: 13px; font-weight: 700; line-height: 1.1; letter-spacing: -0.01em; }
+    .deck-meta span { font-size: 10px; color: var(--muted); font-family: var(--mono); }
+    .deck-filters {
+      flex: 0 0 auto; display: inline-flex; align-items: center; gap: 3px;
+      padding: 3px; border-radius: 10px;
+      background: rgba(255, 255, 255, 0.04); border: 1px solid var(--line);
+    }
+    .deck-fbtn {
+      height: 24px; padding: 0 9px; border-radius: 7px; border: 0;
+      background: transparent; color: var(--muted);
+      font-size: 11px; font-weight: 600; cursor: pointer; white-space: nowrap;
+    }
+    .deck-fbtn.active { background: var(--mint-soft); color: var(--mint); }
+    .deck-search {
+      flex: 1 1 120px; min-width: 96px; max-width: 210px; height: 32px;
+      padding: 0 10px; border-radius: 10px;
+      border: 1px solid var(--line); background: rgba(255, 255, 255, 0.045);
+      color: var(--ink); font-size: 12px; outline: none;
+    }
+    .deck-search:focus { border-color: rgba(118, 220, 180, 0.45); }
+    .deck-search::placeholder { color: var(--muted); }
+    .deck-actions {
+      flex: 0 0 auto; margin-left: auto;
+      display: inline-flex; align-items: center; gap: 5px;
+    }
+    .deck-ibtn {
+      flex: 0 0 auto; min-width: 32px; height: 32px; padding: 0 8px; border-radius: 10px;
+      border: 1px solid var(--line); background: rgba(255, 255, 255, 0.05);
+      color: var(--ink); font-size: 11.5px; font-weight: 700;
+      display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+      cursor: pointer; white-space: nowrap;
+    }
+    .deck-ibtn[hidden] { display: none; }
+    .deck-ibtn:active { transform: scale(0.93); }
+    .deck-ibtn.is-on { background: var(--mint-soft); border-color: rgba(118, 220, 180, 0.45); color: var(--mint); }
+    .deck-ibtn.is-danger { background: var(--danger-soft); border-color: rgba(255, 133, 133, 0.35); color: var(--danger); }
+    .deck-macro-bar {
+      flex: 0 0 auto; display: flex; align-items: center; gap: 8px;
+      padding: 7px 12px; background: rgba(15, 19, 28, 0.94);
+      border-bottom: 1px solid var(--line);
+    }
+    .deck-macro-bar[hidden] { display: none; }
+    .deck-macro-bar input {
+      flex: 1 1 120px; height: 32px; padding: 0 10px; border-radius: 9px;
+      border: 1px solid var(--line-strong); background: rgba(255, 255, 255, 0.05);
+      color: var(--ink); font-size: 12px; outline: none;
+    }
+    .deck-macro-bar input:focus { border-color: rgba(118, 220, 180, 0.45); }
+    .deck-body {
+      flex: 1 1 auto; overflow-y: auto; overflow-x: hidden;
+      padding: 12px 14px 18px;
+      -webkit-overflow-scrolling: touch;
+    }
+    .deck-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+      gap: 10px;
+      align-content: start;
+    }
+    .deck-key {
+      position: relative;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px;
+      min-height: 92px; padding: 10px 7px 8px; border-radius: 16px;
+      background: linear-gradient(165deg, rgba(30, 35, 49, 0.92), rgba(13, 16, 23, 0.96));
+      border: 1px solid rgba(255, 255, 255, 0.10);
+      border-top-color: rgba(255, 255, 255, 0.18);
+      box-shadow: 0 4px 0 rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+      color: var(--ink); cursor: pointer; text-align: center;
+      transition: transform 0.08s ease, box-shadow 0.08s ease, border-color 0.15s ease;
+      user-select: none; -webkit-user-select: none;
+    }
+    .deck-key:active, .deck-key.is-fired {
+      transform: translateY(3px) scale(0.95);
+      box-shadow: 0 1px 0 rgba(0, 0, 0, 0.5), 0 0 0 2px rgba(118, 220, 180, 0.45);
+      border-color: var(--mint);
+    }
+    .deck-key.is-pinned { border-color: rgba(118, 220, 180, 0.30); }
+    .deck-ico {
+      width: 40px; height: 40px; border-radius: 12px;
+      display: grid; place-items: center;
+      font-size: 15px; font-weight: 800; letter-spacing: -0.02em;
+      border: 1px solid transparent; flex-shrink: 0;
+    }
+    .deck-name {
+      font-size: 11px; font-weight: 600; line-height: 1.2;
+      color: var(--ink); max-width: 100%;
+      display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+      overflow: hidden; word-break: break-word;
+    }
+    .deck-tag {
+      position: absolute; top: 6px; left: 7px;
+      font-size: 8.5px; font-weight: 800; letter-spacing: 0.05em;
+      color: var(--muted); font-family: var(--mono); opacity: 0.8;
+    }
+    .deck-run {
+      position: absolute; top: 7px; right: 7px;
+      width: 7px; height: 7px; border-radius: 50%;
+      background: var(--mint); box-shadow: 0 0 8px var(--mint);
+    }
+    .deck-pin-dot {
+      position: absolute; top: 5px; left: 7px;
+      font-size: 10px; line-height: 1; color: var(--mint);
+    }
+    .deck-pin-mode .deck-key { border-style: dashed; }
+    .deck-key-del {
+      position: absolute; top: 5px; right: 5px;
+      width: 20px; height: 20px; border-radius: 999px; border: 0;
+      background: rgba(255, 133, 133, 0.22); color: var(--danger);
+      font-size: 13px; line-height: 1; display: grid; place-items: center; cursor: pointer;
+    }
+    .deck-empty {
+      grid-column: 1 / -1; text-align: center;
+      padding: 36px 16px; color: var(--muted); font-size: 13px;
+    }
+    .deck-toast {
+      position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%);
+      z-index: 10; pointer-events: none;
+      padding: 7px 14px; border-radius: 999px;
+      background: rgba(15, 20, 30, 0.94); border: 1px solid rgba(118, 220, 180, 0.4);
+      color: var(--ink); font-size: 12px; font-weight: 600;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5); white-space: nowrap;
+      max-width: 80%; overflow: hidden; text-overflow: ellipsis;
+    }
+    .deck-toast[hidden] { display: none; }
+    @media (min-height: 460px) and (orientation: landscape) {
+      .deck-grid { grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); }
+      .deck-key { min-height: 100px; }
+    }
   </style>
 </head>
 <body>
@@ -622,6 +822,10 @@
       </a>
       <div class="top-actions">
         <span id="mE2eeBadge" class="e2ee-badge" hidden>E2EE</span>
+        <button type="button" id="mDeckTopBtn" class="top-deck-btn" hidden aria-label="Open Stream Deck">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+          Deck
+        </button>
         <button type="button" id="mUnpairTop" class="icon-pill is-danger" hidden>Unpair</button>
       </div>
     </header>
@@ -651,13 +855,11 @@
       <div id="mCodeSlotsMount"></div>
       <p id="mPairErr" class="gate-err"></p>
 
-      <div class="seg" role="group" aria-label="Connection mode">
+      <div class="seg" style="grid-template-columns:repeat(2,1fr);max-width:220px" role="group" aria-label="Connection mode">
         <button type="button" class="active" data-mmode="wan">WAN</button>
-        <button type="button" data-mmode="simulated">Demo</button>
         <button type="button" data-mmode="lan">LAN</button>
       </div>
 
-      <button type="button" id="mTryDemoBtn" class="demo-btn">Try Demo <span>482 910</span></button>
       <a href="https://github.com/gl1tch011/RemoteIt/releases/latest/download/RemoteIt.exe" class="gate-foot">Need <strong>RemoteIt.exe</strong> for Windows? Download →</a>
     </section>
 
@@ -912,6 +1114,19 @@
 
       <!-- APPS & OPEN WINDOWS -->
       <section id="mp-apps" class="panel" hidden>
+        <button type="button" id="mDeckLaunchBtn" class="deck-launch-btn">
+          <span class="deck-launch-left">
+            <span class="deck-launch-ico" aria-hidden="true">
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+            </span>
+            <span class="truncate">
+              <div class="deck-launch-title">Open Stream Deck</div>
+              <div class="deck-launch-sub truncate">All PC apps &amp; macros · full-screen grid</div>
+            </span>
+          </span>
+          <span class="deck-launch-pill">Landscape ↗</span>
+        </button>
+
         <div class="search-bar">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--muted)" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
           <input id="mAppFilter" type="search" placeholder="Search apps…" />
@@ -1164,6 +1379,52 @@
         <span>More</span>
       </button>
     </nav>
+  </div>
+
+  <!-- Dedicated Landscape Stream Deck Page -->
+  <div id="mDeckPage" class="deck-page" hidden role="dialog" aria-modal="true" aria-label="Stream Deck">
+    <div id="mDeckStage" class="deck-stage">
+      <header class="deck-bar">
+        <button type="button" id="mDeckExit" class="deck-exit" aria-label="Exit Stream Deck">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>
+          Exit
+        </button>
+        <div class="deck-meta">
+          <strong>Stream Deck</strong>
+          <span id="mDeckCount">Loading…</span>
+        </div>
+        <div class="deck-filters" role="tablist" aria-label="Deck filter">
+          <button type="button" class="deck-fbtn active" data-dfilter="all" role="tab" aria-selected="true">All</button>
+          <button type="button" class="deck-fbtn" data-dfilter="apps" role="tab" aria-selected="false">Apps</button>
+          <button type="button" class="deck-fbtn" data-dfilter="running" role="tab" aria-selected="false">Open</button>
+          <button type="button" class="deck-fbtn" data-dfilter="macros" role="tab" aria-selected="false">Macros</button>
+        </div>
+        <input id="mDeckSearch" class="deck-search" type="search" placeholder="Filter apps…" autocomplete="off" />
+        <div class="deck-actions">
+          <button type="button" class="deck-ibtn" data-dmedia="play_pause" aria-label="Play or pause">⏯</button>
+          <button type="button" class="deck-ibtn" data-dvol="down" aria-label="Volume down">−</button>
+          <button type="button" id="mDeckMute" class="deck-ibtn" data-dvol="mute" aria-label="Mute">60%</button>
+          <button type="button" class="deck-ibtn" data-dvol="up" aria-label="Volume up">+</button>
+          <button type="button" id="mDeckPinMode" class="deck-ibtn" aria-label="Pin favorites">★ Pin</button>
+          <button type="button" id="mDeckAddMacro" class="deck-ibtn" aria-label="Add macro">+ Macro</button>
+          <button type="button" id="mDeckRefresh" class="deck-ibtn" aria-label="Refresh apps">↻</button>
+          <button type="button" id="mDeckRotate" class="deck-ibtn" hidden aria-label="Flip landscape orientation">⟳</button>
+        </div>
+      </header>
+
+      <form id="mDeckMacroForm" class="deck-macro-bar" hidden>
+        <input id="mDeckMacroLabel" type="text" maxlength="24" placeholder="Label (e.g. Mute Mic)" autocomplete="off" />
+        <input id="mDeckMacroValue" type="text" maxlength="120" placeholder="Key combo (ctrl+shift+m) or URL" class="mono" autocomplete="off" />
+        <button type="submit" class="deck-ibtn is-on">Save</button>
+        <button type="button" id="mDeckMacroCancel" class="deck-ibtn">Cancel</button>
+      </form>
+
+      <div class="deck-body">
+        <div id="mDeckGrid" class="deck-grid"></div>
+      </div>
+
+      <div id="mDeckToast" class="deck-toast" hidden></div>
+    </div>
   </div>
 
   <script src="code-slots.js"></script>
