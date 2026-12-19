@@ -1075,7 +1075,7 @@ class SystemController:
         now = time.time()
         cached_at = getattr(self, "_hw_cache_ts", 0.0)
         cached = getattr(self, "_hw_cache", None)
-        if cached is not None and (now - cached_at) < 4.0:
+        if cached is not None and (now - cached_at) < 6.0:
             return cached
 
         info: dict[str, Any] = {

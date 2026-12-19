@@ -94,7 +94,7 @@ def dispatch_command(
                 cam_idx = int((qs.get("index", ["0"])[0] or "0"))
             except Exception:
                 cam_idx = 0
-            frame = controller.capture_webcam_jpeg(camera_index=cam_idx, max_width=800, quality=55)
+            frame = controller.capture_webcam_jpeg(camera_index=cam_idx, max_width=640, quality=52)
             if frame is None:
                 return 503, {"detail": "Webcam unavailable on this machine"}
             return 200, {
@@ -272,18 +272,109 @@ async def _relay_loop(
 
                 e2ee_sessions: dict[str, E2EESession] = {}
 
+                ws_send_lock = asyncio.Lock()
+                cmd_sem = asyncio.Semaphore(8)
+                in_flight_tasks: set[asyncio.Task[Any]] = set()
+
+                async def _ws_send_json(payload_obj: dict[str, Any]) -> None:
+                    raw_text = json.dumps(payload_obj)
+                    async with ws_send_lock:
+                        await ws.send(raw_text)
+
                 async def _watch_regen() -> None:
                     while True:
                         await asyncio.sleep(0.25)
                         if regen_event is not None and regen_event.is_set():
                             regen_event.clear()
                             e2ee_sessions.clear()
-                            await ws.send(json.dumps({"type": "regenerate"}))
+                            await _ws_send_json({"type": "regenerate"})
 
                 async def _keepalive_ping() -> None:
                     while True:
                         await asyncio.sleep(18)
-                        await ws.send(json.dumps({"type": "ping"}))
+                        await _ws_send_json({"type": "ping"})
+
+                async def _handle_cmd(msg: dict[str, Any]) -> None:
+                    req_id = msg.get("reqId")
+                    method = str(msg.get("method", "GET"))
+                    path = str(msg.get("path", "/api/status"))
+                    body = msg.get("body")
+                    start = time.perf_counter()
+                    e2ee_sess: E2EESession | None = None
+                    try:
+                        async with cmd_sem:
+                            if method.upper() == "POST" and path == "/api/e2ee/hello" and isinstance(body, dict):
+                                sid = str(body.get("sid", ""))[:64]
+                                pub = str(body.get("public_key", ""))
+                                if not sid or not pub or len(pub) > 256:
+                                    await _ws_send_json({"type": "res", "reqId": req_id, "status": 400, "data": {"detail": "Invalid sid or public_key"}})
+                                    return
+                                if len(e2ee_sessions) >= 16 and sid not in e2ee_sessions:
+                                    e2ee_sessions.pop(next(iter(e2ee_sessions)))
+                                sess = E2EESession()
+                                try:
+                                    reply = await asyncio.to_thread(sess.handshake, pub)
+                                except Exception:
+                                    reply = {"ok": False, "supported": False}
+                                if reply.get("ok"):
+                                    e2ee_sessions[sid] = sess
+                                await _ws_send_json({"type": "res", "reqId": req_id, "status": 200, "data": reply})
+                                return
+
+                            if method.upper() == "POST" and path == "/api/e2ee/rpc" and isinstance(body, dict):
+                                sid = str(body.get("sid", ""))[:64]
+                                e2ee_sess = e2ee_sessions.get(sid)
+                                if e2ee_sess is None or not e2ee_sess.active:
+                                    await _ws_send_json({"type": "res", "reqId": req_id, "status": 401, "data": {"detail": "E2EE session expired"}})
+                                    return
+                                try:
+                                    inner = e2ee_sess.decrypt_json(body)
+                                    if not isinstance(inner, dict):
+                                        raise ValueError("Invalid RPC payload")
+                                    method = str(inner.get("method", "GET"))
+                                    path = str(inner.get("path", "/api/status"))
+                                    body = inner.get("body")
+                                except Exception:
+                                    await _ws_send_json({"type": "res", "reqId": req_id, "status": 400, "data": {"detail": "E2EE decryption failed"}})
+                                    return
+
+                            if method.upper() == "POST" and path == "/api/pair/regenerate":
+                                e2ee_sessions.clear()
+                                await _ws_send_json({"type": "regenerate"})
+                                out_data: dict[str, Any] = {"rotating": True}
+                                if e2ee_sess is not None:
+                                    out_data = {"e2ee": True, **e2ee_sess.encrypt_json({"status": 200, "data": out_data})}
+                                await _ws_send_json({"type": "res", "reqId": req_id, "status": 200, "data": out_data})
+                                return
+
+                            status, data = await asyncio.to_thread(
+                                dispatch_command, controller, method, path, body, get_logs, clear_logs
+                            )
+                            elapsed_ms = round((time.perf_counter() - start) * 1000, 1)
+                            if e2ee_sess is not None:
+                                enc = {"e2ee": True, **e2ee_sess.encrypt_json({"status": status, "data": data})}
+                                await _ws_send_json({"type": "res", "reqId": req_id, "status": 200, "data": enc})
+                            else:
+                                await _ws_send_json({"type": "res", "reqId": req_id, "status": status, "data": data})
+                            is_noisy = path in {"/api/laser", "/api/draw"} or (
+                                path == "/api/mouse" and isinstance(body, dict) and body.get("action") == "move"
+                            )
+                            if on_log is not None and not is_noisy:
+                                try:
+                                    tag = f"{method} [E2EE]" if e2ee_sess is not None else method
+                                    on_log(tag, path, status, elapsed_ms)
+                                except Exception:
+                                    pass
+                    except Exception as cmd_exc:
+                        try:
+                            err_data: dict[str, Any] = {"detail": str(cmd_exc) or "Command failed"}
+                            if e2ee_sess is not None:
+                                err_data = {"e2ee": True, **e2ee_sess.encrypt_json({"status": 500, "data": err_data})}
+                                await _ws_send_json({"type": "res", "reqId": req_id, "status": 200, "data": err_data})
+                            else:
+                                await _ws_send_json({"type": "res", "reqId": req_id, "status": 500, "data": err_data})
+                        except Exception:
+                            pass
 
                 watcher = asyncio.create_task(_watch_regen()) if regen_event is not None else None
                 keeper = asyncio.create_task(_keepalive_ping())
@@ -312,83 +403,15 @@ async def _relay_loop(
                                 except Exception:
                                     pass
                         elif mtype == "cmd":
-                            req_id = msg.get("reqId")
-                            method = str(msg.get("method", "GET"))
-                            path = str(msg.get("path", "/api/status"))
-                            body = msg.get("body")
-                            start = time.perf_counter()
-                            e2ee_sess: E2EESession | None = None
-
-                            if method.upper() == "POST" and path == "/api/e2ee/hello" and isinstance(body, dict):
-                                sid = str(body.get("sid", ""))[:64]
-                                pub = str(body.get("public_key", ""))
-                                if not sid or not pub or len(pub) > 256:
-                                    await ws.send(json.dumps({"type": "res", "reqId": req_id, "status": 400, "data": {"detail": "Invalid sid or public_key"}}))
-                                    continue
-                                if len(e2ee_sessions) >= 16 and sid not in e2ee_sessions:
-                                    e2ee_sessions.pop(next(iter(e2ee_sessions)))
-                                sess = E2EESession()
-                                try:
-                                    reply = await asyncio.to_thread(sess.handshake, pub)
-                                except Exception:
-                                    reply = {"ok": False, "supported": False}
-                                if reply.get("ok"):
-                                    e2ee_sessions[sid] = sess
-                                await ws.send(json.dumps({"type": "res", "reqId": req_id, "status": 200, "data": reply}))
-                                continue
-
-                            if method.upper() == "POST" and path == "/api/e2ee/rpc" and isinstance(body, dict):
-                                sid = str(body.get("sid", ""))[:64]
-                                e2ee_sess = e2ee_sessions.get(sid)
-                                if e2ee_sess is None or not e2ee_sess.active:
-                                    await ws.send(json.dumps({"type": "res", "reqId": req_id, "status": 401, "data": {"detail": "E2EE session expired"}}))
-                                    continue
-                                try:
-                                    inner = e2ee_sess.decrypt_json(body)
-                                    if not isinstance(inner, dict):
-                                        raise ValueError("Invalid RPC payload")
-                                    method = str(inner.get("method", "GET"))
-                                    path = str(inner.get("path", "/api/status"))
-                                    body = inner.get("body")
-                                except Exception:
-                                    await ws.send(json.dumps({"type": "res", "reqId": req_id, "status": 400, "data": {"detail": "E2EE decryption failed"}}))
-                                    continue
-
-                            if method.upper() == "POST" and path == "/api/pair/regenerate":
-                                e2ee_sessions.clear()
-                                await ws.send(json.dumps({"type": "regenerate"}))
-                                out_data: dict[str, Any] = {"rotating": True}
-                                if e2ee_sess is not None:
-                                    out_data = {"e2ee": True, **e2ee_sess.encrypt_json({"status": 200, "data": out_data})}
-                                await ws.send(
-                                    json.dumps({"type": "res", "reqId": req_id, "status": 200, "data": out_data})
-                                )
-                                continue
-
-                            status, data = await asyncio.to_thread(
-                                dispatch_command, controller, method, path, body, get_logs, clear_logs
-                            )
-                            elapsed_ms = round((time.perf_counter() - start) * 1000, 1)
-                            if e2ee_sess is not None:
-                                enc = {"e2ee": True, **e2ee_sess.encrypt_json({"status": status, "data": data})}
-                                await ws.send(json.dumps({"type": "res", "reqId": req_id, "status": 200, "data": enc}))
-                            else:
-                                await ws.send(
-                                    json.dumps({"type": "res", "reqId": req_id, "status": status, "data": data})
-                                )
-                            is_noisy = path in {"/api/laser", "/api/draw"} or (
-                                path == "/api/mouse" and isinstance(body, dict) and body.get("action") == "move"
-                            )
-                            if on_log is not None and not is_noisy:
-                                try:
-                                    tag = f"{method} [E2EE]" if e2ee_sess is not None else method
-                                    on_log(tag, path, status, elapsed_ms)
-                                except Exception:
-                                    pass
+                            task = asyncio.create_task(_handle_cmd(msg))
+                            in_flight_tasks.add(task)
+                            task.add_done_callback(in_flight_tasks.discard)
                 finally:
                     keeper.cancel()
                     if watcher is not None:
                         watcher.cancel()
+                    for t in list(in_flight_tasks):
+                        t.cancel()
         except Exception as exc:
             if on_status:
                 try:

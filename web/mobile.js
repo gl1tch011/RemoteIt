@@ -153,11 +153,11 @@
   }
   function e2eeReset() { e2eeKey = null; e2eeSid = ''; st.e2ee = false; }
 
-  function rawSendWan(method, path, body) {
+  function rawSendWan(method, path, body, timeoutMs = 15000) {
     if (!ws || ws.readyState !== WebSocket.OPEN) return Promise.reject(new Error('Not connected'));
     const reqId = String(Date.now() + Math.random());
     return new Promise((resolve, reject) => {
-      const t = setTimeout(() => { pending.delete(reqId); reject(new Error('PC timed out')); }, 15000);
+      const t = setTimeout(() => { pending.delete(reqId); reject(new Error('PC timed out')); }, timeoutMs);
       pending.set(reqId, { resolve: (m) => { clearTimeout(t); resolve(m); }, reject: (e) => { clearTimeout(t); reject(e); } });
       ws.send(JSON.stringify({ type: 'cmd', reqId, method, path, body }));
     });
@@ -185,6 +185,7 @@
   let reconnectStart = 0;
   let reconnectAttempts = 0;
   let reconnectInFlight = false;
+  let wsPingTimer = null;
 
   function stopReconnect() {
     clearTimeout(reconnectTimer);
@@ -242,9 +243,17 @@
       reconnectInFlight = true;
       reconnectAttempts += 1;
       try {
-        const sock = await openWs();
+        // Always open a clean socket if the current one isn't open
+        const sock = (ws && ws.readyState === WebSocket.OPEN) ? ws : await openWs();
         const info = await new Promise((resolve, reject) => {
-          pairWaiter = { resolve, reject };
+          const pt = setTimeout(() => {
+            if (pairWaiter && pairWaiter.resolve === resolve) pairWaiter = null;
+            reject(new Error('Re-pair timed out'));
+          }, 6000);
+          pairWaiter = {
+            resolve: (v) => { clearTimeout(pt); resolve(v); },
+            reject: (e) => { clearTimeout(pt); reject(e); },
+          };
           sock.send(JSON.stringify({ type: 'pair', code: st.pin, device: detectDeviceName() }));
         });
         st.hostname = info.hostname || st.hostname;
@@ -262,6 +271,8 @@
   }
 
   function closeWs() {
+    clearInterval(wsPingTimer);
+    wsPingTimer = null;
     e2eeReset();
     if (ws) { try { ws.close(); } catch {} ws = null; }
     pending.forEach((p) => p.reject(new Error('Disconnected')));
@@ -276,10 +287,24 @@
       const sock = new WebSocket(toWs(st.relayUrl));
       ws = sock;
       const t = setTimeout(() => { sock.close(); reject(new Error('Relay connection timed out')); }, 10000);
-      sock.onopen = () => { clearTimeout(t); resolve(sock); };
+      sock.onopen = () => {
+        clearTimeout(t);
+        clearInterval(wsPingTimer);
+        wsPingTimer = setInterval(() => {
+          if (ws === sock && sock.readyState === WebSocket.OPEN && !document.hidden) {
+            try { sock.send(JSON.stringify({ type: 'ping' })); } catch {}
+          }
+        }, 15000);
+        resolve(sock);
+      };
       sock.onerror = () => { clearTimeout(t); reject(new Error('Cannot reach WAN relay')); };
       sock.onclose = () => {
-        if (ws === sock) { ws = null; e2eeReset(); }
+        if (ws === sock) {
+          clearInterval(wsPingTimer);
+          wsPingTimer = null;
+          ws = null;
+          e2eeReset();
+        }
         if (st.mode === 'wan' && st.paired && st.pin) {
           scheduleReconnect('PC disconnected');
         }
@@ -303,13 +328,13 @@
     });
   }
 
-  async function sendCmdOnce(method, path, body) {
+  async function sendCmdOnce(method, path, body, timeoutMs = 15000) {
     if (st.mode === 'wan') {
       if (e2eeKey && e2eeSid) {
         const iv = crypto.getRandomValues(new Uint8Array(12));
         const pt = encUtf8.encode(JSON.stringify({ method, path, body }));
         const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, e2eeKey, pt));
-        const res = await rawSendWan('POST', '/api/e2ee/rpc', { sid: e2eeSid, iv: b64FromBytes(iv), ct: b64FromBytes(ct) });
+        const res = await rawSendWan('POST', '/api/e2ee/rpc', { sid: e2eeSid, iv: b64FromBytes(iv), ct: b64FromBytes(ct) }, timeoutMs);
         if (res.status >= 400) {
           if (res.status === 401) e2eeReset();
           throw new Error(res.data?.detail || `HTTP ${res.status}`);
@@ -326,7 +351,7 @@
         }
         return res.data;
       }
-      const res = await rawSendWan(method, path, body);
+      const res = await rawSendWan(method, path, body, timeoutMs);
       if (res.status >= 400) throw new Error(res.data?.detail || `HTTP ${res.status}`);
       return res.data;
     }
@@ -340,19 +365,22 @@
     return d;
   }
 
-  async function sendCmd(method, path, body) {
+  async function sendCmd(method, path, body, opts = {}) {
+    const timeoutMs = opts.timeoutMs || 15000;
     try {
-      return await sendCmdOnce(method, path, body);
+      return await sendCmdOnce(method, path, body, timeoutMs);
     } catch (err) {
       const msg = String(err?.message || '');
-      if (st.mode === 'wan' && st.paired && st.pin && /Disconnected|Not paired|offline|timed out|E2EE session expired/i.test(msg)) {
+      const wsClosed = !ws || ws.readyState !== WebSocket.OPEN;
+      const isConnLoss = wsClosed || /Not connected|Disconnected|Not paired|PC is offline|E2EE session expired/i.test(msg);
+      if (st.mode === 'wan' && st.paired && st.pin && isConnLoss && !opts.noReconnect) {
         scheduleReconnect('Reconnecting');
         const deadline = Date.now() + 3000;
         while (Date.now() < deadline && (!ws || ws.readyState !== WebSocket.OPEN || st.reconnecting)) {
           await new Promise((r) => setTimeout(r, 150));
         }
         if (ws && ws.readyState === WebSocket.OPEN && !st.reconnecting) {
-          return await sendCmdOnce(method, path, body);
+          return await sendCmdOnce(method, path, body, timeoutMs);
         }
       }
       throw err;
@@ -548,7 +576,7 @@
 
   let screenBusy = false;
   async function captureScreen(silent = false) {
-    if (screenBusy) return;
+    if (screenBusy || st.reconnecting) return;
     if (st.mode === 'simulated') {
       $('mScreenBox').innerHTML = `<div><strong style="color:var(--ink)">${esc(st.hostname)}</strong><div style="margin-top:4px">Simulated demo · Vol ${st.muted ? 'Muted' : st.volume + '%'}</div></div>`;
       return;
@@ -563,7 +591,7 @@
         if (st.lastScreenUrl && st.lastScreenUrl.startsWith('blob:')) URL.revokeObjectURL(st.lastScreenUrl);
         src = URL.createObjectURL(await r.blob());
       } else {
-        const d = await sendCmd('GET', '/api/screen');
+        const d = await sendCmd('GET', '/api/screen', undefined, { timeoutMs: 20000, noReconnect: true });
         if (d.image_base64) src = `data:image/jpeg;base64,${d.image_base64}`;
       }
       if (src) {
@@ -2257,7 +2285,7 @@
     let camTimer = null;
 
     async function captureWebcam(silent = false) {
-      if (camBusy) return;
+      if (camBusy || st.reconnecting) return;
       if (st.mode === 'simulated') {
         camBox.innerHTML = `<div><strong style="color:var(--ink)">Cam ${st.camIndex + 1} (Demo)</strong><div style="margin-top:4px">PC webcam preview unavailable in demo mode</div></div>`;
         return;
@@ -2270,12 +2298,12 @@
           const r = await fetch(`${st.lanUrl}/api/webcam?index=${st.camIndex}&t=${Date.now()}`, {
             headers: { 'X-RemoteIt-Pin': st.pin },
           });
-          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          if (!r.ok) throw new Error(r.status === 404 ? 'Update PC app for Webcam' : `HTTP ${r.status}`);
           const blob = await r.blob();
           src = URL.createObjectURL(blob);
           if (st.lastCamUrl && st.lastCamUrl.startsWith('blob:')) URL.revokeObjectURL(st.lastCamUrl);
         } else {
-          const d = await sendCmd('GET', `/api/webcam?index=${st.camIndex}`);
+          const d = await sendCmd('GET', `/api/webcam?index=${st.camIndex}`, undefined, { timeoutMs: 20000, noReconnect: true });
           if (d && d.image_base64) {
             src = `data:${d.content_type || 'image/jpeg'};base64,${d.image_base64}`;
           } else {
@@ -2283,11 +2311,20 @@
           }
         }
         st.lastCamUrl = src;
-        camBox.innerHTML = `<img id="mCamImg" src="${src}" alt="PC webcam snapshot" draggable="false" />`;
+        const existing = $('mCamImg');
+        if (existing) {
+          existing.src = src;
+        } else {
+          camBox.innerHTML = `<img id="mCamImg" src="${src}" alt="PC webcam snapshot" draggable="false" />`;
+        }
         if (saveBtn) saveBtn.hidden = false;
       } catch (e) {
-        if (!silent) toast(e.message || 'Webcam unavailable');
-        if (!st.lastCamUrl) camBox.textContent = e.message || 'Webcam unavailable on this PC.';
+        const rawMsg = String(e?.message || 'Webcam unavailable');
+        const friendly = /Unsupported command|HTTP 404/i.test(rawMsg)
+          ? 'Update RemoteIt.exe on PC for Webcam'
+          : rawMsg;
+        if (!silent) toast(friendly);
+        if (!st.lastCamUrl) camBox.textContent = friendly;
       } finally {
         camBusy = false;
       }
