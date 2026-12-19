@@ -631,9 +631,9 @@ bash server/run.sh</pre>
       });
     });
     (() => {
-      const API_BASE = location.hostname.endsWith('.run.app')
+      const API_BASE = (location.hostname.endsWith('.run.app') || location.hostname.endsWith('.cloud.run'))
         ? location.origin
-        : 'https://remoteit-732466503105.us-east1.run.app';
+        : 'https://remoteit-relay.cloud.run';
       const LABELS = ['Poor', 'Fair', 'Good', 'Great', 'Superb'];
 
       const modal = document.getElementById('donateModal');

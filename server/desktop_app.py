@@ -353,7 +353,7 @@ class RemoteItApp(ctk.CTk):
             border_color=MINT_BORDER,
             text_color=MINT,
             font=ctk.CTkFont(size=11, weight="bold"),
-            command=lambda: webbrowser.open(self._update_url),
+            command=self._trigger_update,
         )
 
         # Header
@@ -1251,6 +1251,10 @@ class RemoteItApp(ctk.CTk):
             self._append_log("Auto-start enabled" if want else "Auto-start disabled")
 
     def _start_update_check(self) -> None:
+        self._update_exe_url: str = ""
+        self._update_sha_url: str = ""
+        self._updating: bool = False
+
         def _worker() -> None:
             time.sleep(3)
             try:
@@ -1265,10 +1269,22 @@ class RemoteItApp(ctk.CTk):
                 if remote_ver > local_ver:
                     url = str(data.get("html_url") or self._update_url)
                     ver_str = ".".join(str(x) for x in remote_ver)
+                    exe_url = ""
+                    sha_url = ""
+                    for asset in data.get("assets") or []:
+                        aname = str(asset.get("name") or "")
+                        dl = str(asset.get("browser_download_url") or "")
+                        if aname.lower() == "remoteit.exe":
+                            exe_url = dl
+                        elif aname.lower() == "remoteit.exe.sha256":
+                            sha_url = dl
 
                     def _show() -> None:
                         self._update_url = url
-                        self.update_banner.configure(text=f"RemoteIt v{ver_str} available → Download")
+                        self._update_exe_url = exe_url
+                        self._update_sha_url = sha_url
+                        action_lbl = "Update Now" if (platform.system() == "Windows" and _is_packaged() and exe_url) else "Download"
+                        self.update_banner.configure(text=f"RemoteIt v{ver_str} available → {action_lbl}")
                         self.update_banner.pack(fill="x", pady=(0, 10), before=self._header)
 
                     self._post_ui(_show)
@@ -1276,6 +1292,77 @@ class RemoteItApp(ctk.CTk):
                 pass
 
         threading.Thread(target=_worker, name="remoteit-updater", daemon=True).start()
+
+    def _trigger_update(self) -> None:
+        if platform.system() != "Windows" or not _is_packaged() or not getattr(self, "_update_exe_url", ""):
+            webbrowser.open(self._update_url)
+            return
+        if getattr(self, "_updating", False):
+            return
+        self._updating = True
+        self.update_banner.configure(text="Downloading verified update…", state="disabled")
+
+        def _download_and_swap() -> None:
+            import hashlib
+            import subprocess
+            import tempfile
+
+            tmp_dir = Path(tempfile.gettempdir())
+            tmp_exe = tmp_dir / "RemoteIt_update.exe"
+            try:
+                expected_sha = ""
+                if self._update_sha_url:
+                    req_sha = urllib.request.Request(
+                        self._update_sha_url,
+                        headers={"User-Agent": f"RemoteIt/{agent_main.APP_VERSION}"},
+                    )
+                    with urllib.request.urlopen(req_sha, timeout=10) as r:
+                        expected_sha = r.read().decode("utf-8", errors="ignore").strip().split()[0].lower()
+
+                req_exe = urllib.request.Request(
+                    self._update_exe_url,
+                    headers={"User-Agent": f"RemoteIt/{agent_main.APP_VERSION}"},
+                )
+                h = hashlib.sha256()
+                with urllib.request.urlopen(req_exe, timeout=60) as r, tmp_exe.open("wb") as out:
+                    while True:
+                        chunk = r.read(65536)
+                        if not chunk:
+                            break
+                        out.write(chunk)
+                        h.update(chunk)
+
+                if expected_sha and h.hexdigest().lower() != expected_sha:
+                    raise RuntimeError("SHA-256 verification failed")
+
+                cur_exe = _packaged_exe_path()
+                bat = tmp_dir / "remoteit_swap.cmd"
+                bat.write_text(
+                    "@echo off\r\n"
+                    f"timeout /t 2 /nobreak >nul\r\n"
+                    f'move /y "{tmp_exe}" "{cur_exe}" >nul\r\n'
+                    f'start "" "{cur_exe}"\r\n'
+                    'del "%~f0"\r\n',
+                    encoding="utf-8",
+                )
+                flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+                subprocess.Popen(["cmd", "/c", str(bat)], creationflags=flags)
+                self._post_ui(self._quit_app)
+            except Exception as exc:
+                try:
+                    tmp_exe.unlink(missing_ok=True)
+                except Exception:
+                    pass
+
+                def _fail() -> None:
+                    self._updating = False
+                    self.update_banner.configure(text="Update failed — Click to download manually", state="normal")
+                    self._append_log(f"Auto-update failed ({exc}); opening Releases page")
+                    webbrowser.open(self._update_url)
+
+                self._post_ui(_fail)
+
+        threading.Thread(target=_download_and_swap, name="remoteit-selfupdate", daemon=True).start()
 
     def _start_tray(self) -> bool:
         if self._tray_started:

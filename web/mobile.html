@@ -10,13 +10,17 @@
       if (!isMob) location.replace('/');
     })();
   </script>
+  <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="RemoteIt" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="theme-color" content="#090b10" />
   <title>RemoteIt</title>
   <meta name="description" content="Control your computer from anywhere with a 6-digit pairing code." />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230d1017'/%3E%3Crect x='6' y='8' width='20' height='13' rx='2.5' fill='none' stroke='%2376dcb4' stroke-width='2.2'/%3E%3Cpath d='M12 24h8M16 21v3' stroke='%2376dcb4' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E" />
+  <link rel="apple-touch-icon" href="icon-192.png" />
   <link rel="manifest" href="manifest.json" />
+  <script>if ('serviceWorker' in navigator) { window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {})); }</script>
   <link rel="stylesheet" href="code-slots.css" />
   <link rel="stylesheet" href="crystalized-ball.css" />
   <style>
@@ -1192,6 +1196,8 @@
               <button type="button" class="kbtn" data-key="ctrl+z">Undo</button>
               <button type="button" class="kbtn" data-key="ctrl+w">Close Tab</button>
               <button type="button" class="kbtn" data-key="f11">F11</button>
+              <button type="button" class="kbtn" data-key="win+shift+s">Snip</button>
+              <button type="button" class="kbtn" data-key="ctrl+shift+esc">Task Mgr</button>
               <button type="button" class="kbtn" data-key="up">↑</button>
               <button type="button" class="kbtn" data-key="down">↓</button>
               <button type="button" class="kbtn" data-key="left">←</button>

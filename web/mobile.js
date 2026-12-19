@@ -2,7 +2,7 @@
 (() => {
   'use strict';
 
-  const DEFAULT_RELAY = 'https://remoteit-732466503105.us-east1.run.app';
+  const DEFAULT_RELAY = 'https://remoteit-relay.cloud.run';
   const RING_CIRC = 2 * Math.PI * 86;
 
   const APPS = [
@@ -27,7 +27,7 @@
     mode: isLan ? 'lan' : 'wan',
     paired: false,
     demoCode: '482910',
-    relayUrl: location.hostname.endsWith('.run.app') ? location.origin : DEFAULT_RELAY,
+    relayUrl: (location.hostname.endsWith('.run.app') || location.hostname.endsWith('.cloud.run')) ? location.origin : DEFAULT_RELAY,
     lanUrl: isLan ? location.origin : 'http://192.168.1.10:8765',
     pin: '',
     hostname: 'DEMO-PC',
@@ -482,7 +482,12 @@
       }
       if (src) {
         st.lastScreenUrl = src;
-        $('mScreenBox').innerHTML = `<img id="mScreenImg" src="${src}" alt="Live PC screen" draggable="false" />`;
+        const existing = $('mScreenImg');
+        if (existing) {
+          existing.src = src;
+        } else {
+          $('mScreenBox').innerHTML = `<img id="mScreenImg" src="${src}" alt="Live PC screen" draggable="false" />`;
+        }
         $('mSaveScreenBtn').hidden = false;
       }
       if (!silent) toast('Screen updated');
@@ -1085,12 +1090,12 @@
     if (st.autoScreen) captureScreen(true);
   });
 
-  // Fast auto-screen loop (~850ms with in-flight guard)
+  // Fast auto-screen loop (~600ms with in-flight guard)
   setInterval(() => {
     if (st.paired && st.mode !== 'simulated' && st.autoScreen && st.activeTab === 'screen') {
       captureScreen(true);
     }
-  }, 850);
+  }, 600);
 
   let tick = 0;
   setInterval(() => {
