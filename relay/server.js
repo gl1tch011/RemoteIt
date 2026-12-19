@@ -469,8 +469,10 @@ function createRelayServer() {
           agentsByCode.delete(currentCode);
         }
         const requested = String(msg.code || '').replace(/\D/g, '').slice(0, 6);
+        const reqHost = String(msg.hostname || 'PC').slice(0, 64);
         const existing = requested.length === 6 ? agentsByCode.get(requested) : null;
-        const canReclaim = !existing || existing.ws.readyState !== WebSocket.OPEN || !existing.ws._alive;
+        const samePc = Boolean(existing && existing.ip === ws._ip && existing.hostname === reqHost);
+        const canReclaim = !existing || samePc || existing.ws.readyState !== WebSocket.OPEN || !existing.ws._alive;
         if (existing && canReclaim) {
           try { existing.ws.terminate(); } catch {}
           agentsByCode.delete(requested);
@@ -482,7 +484,7 @@ function createRelayServer() {
         agentsByCode.set(code, {
           ws,
           ip: ws._ip,
-          hostname: String(msg.hostname || 'PC').slice(0, 64),
+          hostname: reqHost,
           os: String(msg.os || 'Unknown').slice(0, 32),
           version: String(msg.version || '0.1.0').slice(0, 16),
           clients: new Set(),

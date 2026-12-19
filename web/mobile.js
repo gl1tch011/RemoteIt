@@ -412,13 +412,43 @@
     if (st.mode === 'lan' && $('mLanUrlInput')) {
       st.lanUrl = $('mLanUrlInput').value.trim().replace(/\/+$/, '') || st.lanUrl;
     }
+    async function wanPairOnce(fresh) {
+      if (fresh) closeWs();
+      const sock = await openWs();
+      return await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          if (pairWaiter && pairWaiter.resolve === resolve) pairWaiter = null;
+          reject(new Error('Pairing timed out'));
+        }, 5500);
+        pairWaiter = {
+          resolve: (v) => { clearTimeout(timer); resolve(v); },
+          reject: (e) => { clearTimeout(timer); reject(e); },
+        };
+        try {
+          sock.send(JSON.stringify({ type: 'pair', code, device: detectDeviceName() }));
+        } catch (err) {
+          clearTimeout(timer);
+          pairWaiter = null;
+          reject(err);
+        }
+      });
+    }
+
     try {
       if (st.mode === 'wan') {
-        const sock = await openWs();
-        const info = await new Promise((resolve, reject) => {
-          pairWaiter = { resolve, reject };
-          sock.send(JSON.stringify({ type: 'pair', code, device: detectDeviceName() }));
-        });
+        let info;
+        try {
+          info = await wanPairOnce(false);
+        } catch (firstErr) {
+          const msg = String(firstErr?.message || '');
+          // Transient race: stale mobile socket or PC mid-250ms reconnect -> retry once cleanly
+          if (/timed out|Disconnected|Cannot reach|No online PC/i.test(msg)) {
+            await new Promise((r) => setTimeout(r, 650));
+            info = await wanPairOnce(true);
+          } else {
+            throw firstErr;
+          }
+        }
         st.hostname = info.hostname || 'PC';
         await e2eeHandshake().catch(() => {});
       } else {
