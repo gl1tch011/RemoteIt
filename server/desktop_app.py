@@ -64,6 +64,89 @@ ERR_BG = "#261417"
 ERR_BORDER = "#4D262B"
 
 
+_PREFS_FILE = Path.home() / ".remoteit" / "prefs.json"
+
+_UI_STRINGS: dict[str, dict[str, str]] = {
+    "en": {
+        "pairing_code": "PAIRING CODE",
+        "pairing_hint": "Enter this code on your phone to connect",
+        "waiting_phone": "○ Waiting for phone…",
+        "connected_one": "● Connected: {dev}",
+        "connected_many": "● Connected ({n}): {devs}",
+        "copy_code": "Copy Code",
+        "new_code": "New Code",
+        "open_site": "Open Website",
+        "show_qr": "Show QR Code",
+        "share_file": "Share File → Phone",
+        "deck_apps": "+ Deck Apps",
+        "live_activity": "LIVE ACTIVITY",
+        "visible_log": "● Visible log",
+        "autostart": "Start with Windows",
+        "close_title": "Close RemoteIt?",
+        "close_body": "Keep running in the system tray so your phone stays connected, or quit completely?",
+        "min_tray": "Minimize to Tray",
+        "quit_all": "Quit Completely",
+        "cancel": "Cancel",
+    },
+    "tr": {
+        "pairing_code": "EŞLEŞTİRME KODU",
+        "pairing_hint": "Bağlanmak için bu kodu telefonunda gir",
+        "waiting_phone": "○ Telefon bekleniyor…",
+        "connected_one": "● Bağlı: {dev}",
+        "connected_many": "● Bağlı ({n}): {devs}",
+        "copy_code": "Kodu Kopyala",
+        "new_code": "Yeni Kod",
+        "open_site": "Siteyi Aç",
+        "show_qr": "QR Kod Göster",
+        "share_file": "Dosya Paylaş → Telefon",
+        "deck_apps": "+ Deck Uyg.",
+        "live_activity": "CANLI AKIŞ",
+        "visible_log": "● Canlı kayıt",
+        "autostart": "Windows ile Başlat",
+        "close_title": "RemoteIt Kapatılsın mı?",
+        "close_body": "Telefon bağlantısının kopmaması için sistem tepsisine küçültülsün mü, yoksa tamamen çıkılsın mı?",
+        "min_tray": "Tepsiye Küçült",
+        "quit_all": "Tamamen Çık",
+        "cancel": "İptal",
+    },
+}
+
+
+def _load_ui_lang() -> str:
+    try:
+        if _PREFS_FILE.is_file():
+            data = json.loads(_PREFS_FILE.read_text(encoding="utf-8"))
+            val = str(data.get("lang", "")).lower()
+            if val in _UI_STRINGS:
+                return val
+    except Exception:
+        pass
+    try:
+        import locale
+
+        loc = (locale.getdefaultlocale()[0] or "").lower()
+        if loc.startswith("tr") or loc.startswith("az"):
+            return "tr"
+    except Exception:
+        pass
+    return "en"
+
+
+def _save_ui_lang(lang: str) -> None:
+    try:
+        _PREFS_FILE.parent.mkdir(parents=True, exist_ok=True)
+        data: dict = {}
+        if _PREFS_FILE.is_file():
+            try:
+                data = json.loads(_PREFS_FILE.read_text(encoding="utf-8"))
+            except Exception:
+                data = {}
+        data["lang"] = lang
+        _PREFS_FILE.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+
+
 def _asset_path(name: str) -> Path:
     base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
     return base / "assets" / name
@@ -380,6 +463,8 @@ class RemoteItApp(ctk.CTk):
             font=ctk.CTkFont(size=11),
         ).pack(anchor="w")
 
+        self._lang = _load_ui_lang()
+
         self.status_wrap = ctk.CTkFrame(
             header,
             fg_color=WARN_BG if self.relay_url else MINT_BG,
@@ -398,16 +483,33 @@ class RemoteItApp(ctk.CTk):
         )
         self.status_pill.pack()
 
+        self.lang_btn = ctk.CTkButton(
+            header,
+            text=self._lang.upper(),
+            width=36,
+            height=26,
+            corner_radius=999,
+            fg_color=CARD_ALT,
+            hover_color=BORDER,
+            border_width=1,
+            border_color=BORDER_STRONG,
+            text_color=TEXT,
+            font=ctk.CTkFont(size=10, weight="bold"),
+            command=self._toggle_ui_lang,
+        )
+        self.lang_btn.pack(side="right", padx=(0, 6), pady=4)
+
         # Hero Pairing Code Card (6 inset digit tiles matching web/desktop.html)
         code_card = ctk.CTkFrame(wrap, fg_color=CARD, corner_radius=18, border_width=1, border_color=BORDER_STRONG)
         code_card.pack(fill="x", pady=(0, 12))
 
-        ctk.CTkLabel(
+        self.pairing_kicker_lbl = ctk.CTkLabel(
             code_card,
-            text="PAIRING CODE",
+            text=self._tr("pairing_code"),
             text_color=MUTED,
             font=ctk.CTkFont(size=11, weight="bold"),
-        ).pack(pady=(20, 12))
+        )
+        self.pairing_kicker_lbl.pack(pady=(20, 12))
 
         digits_row = ctk.CTkFrame(code_card, fg_color="transparent")
         digits_row.pack(padx=18, pady=(0, 14))
@@ -435,12 +537,13 @@ class RemoteItApp(ctk.CTk):
             self.digit_frames.append(box)
             self.digit_labels.append(lbl)
 
-        ctk.CTkLabel(
+        self.pairing_hint_lbl = ctk.CTkLabel(
             code_card,
-            text="Enter this code on your phone to connect",
+            text=self._tr("pairing_hint"),
             text_color=MUTED,
             font=ctk.CTkFont(size=12),
-        ).pack(pady=(0, 10))
+        )
+        self.pairing_hint_lbl.pack(pady=(0, 10))
 
         self._connected_devices: list[str] = []
         self.device_bar = ctk.CTkFrame(
@@ -453,7 +556,7 @@ class RemoteItApp(ctk.CTk):
         self.device_bar.pack(pady=(0, 14))
         self.device_lbl = ctk.CTkLabel(
             self.device_bar,
-            text="○ Waiting for phone…",
+            text=self._tr("waiting_phone"),
             text_color=MUTED,
             padx=12,
             pady=4,
@@ -467,7 +570,7 @@ class RemoteItApp(ctk.CTk):
 
         self.copy_btn = ctk.CTkButton(
             btn_row,
-            text="Copy Code",
+            text=self._tr("copy_code"),
             height=40,
             corner_radius=10,
             fg_color=PRIMARY,
@@ -480,7 +583,7 @@ class RemoteItApp(ctk.CTk):
 
         self.regen_btn = ctk.CTkButton(
             btn_row,
-            text="New Code",
+            text=self._tr("new_code"),
             height=40,
             corner_radius=10,
             fg_color=CARD_ALT,
@@ -505,9 +608,9 @@ class RemoteItApp(ctk.CTk):
         link_row.pack(fill="x", padx=14, pady=(0, 14))
         link_row.grid_columnconfigure((0, 1), weight=1)
 
-        ctk.CTkButton(
+        self.open_site_btn = ctk.CTkButton(
             link_row,
-            text="Open Website",
+            text=self._tr("open_site"),
             height=34,
             corner_radius=9,
             fg_color=CARD_ALT,
@@ -517,11 +620,12 @@ class RemoteItApp(ctk.CTk):
             text_color=TEXT,
             font=ctk.CTkFont(size=12, weight="bold"),
             command=lambda: webbrowser.open(PUBLIC_SITE_URL if self.relay_url else self.lan_url),
-        ).grid(row=0, column=0, sticky="ew", padx=(0, 5))
+        )
+        self.open_site_btn.grid(row=0, column=0, sticky="ew", padx=(0, 5))
 
-        ctk.CTkButton(
+        self.show_qr_btn = ctk.CTkButton(
             link_row,
-            text="Show QR Code",
+            text=self._tr("show_qr"),
             height=34,
             corner_radius=9,
             fg_color=MINT_BG,
@@ -531,13 +635,14 @@ class RemoteItApp(ctk.CTk):
             text_color=MINT,
             font=ctk.CTkFont(size=12, weight="bold"),
             command=self._show_qr,
-        ).grid(row=0, column=1, sticky="ew", padx=(5, 0))
+        )
+        self.show_qr_btn.grid(row=0, column=1, sticky="ew", padx=(5, 0))
 
         share_row = ctk.CTkFrame(info_card, fg_color="transparent")
         share_row.pack(fill="x", padx=14, pady=(0, 12))
         self.share_btn = ctk.CTkButton(
             share_row,
-            text="Share File → Phone",
+            text=self._tr("share_file"),
             height=32,
             corner_radius=9,
             fg_color=CARD_ALT,
@@ -565,7 +670,7 @@ class RemoteItApp(ctk.CTk):
         )
         self.deck_apps_btn = ctk.CTkButton(
             share_row,
-            text="+ Deck Apps",
+            text=self._tr("deck_apps"),
             width=102,
             height=32,
             corner_radius=9,
@@ -585,18 +690,20 @@ class RemoteItApp(ctk.CTk):
 
         act_head = ctk.CTkFrame(act_card, fg_color="transparent")
         act_head.pack(fill="x", padx=14, pady=(12, 4))
-        ctk.CTkLabel(
+        self.act_head_lbl = ctk.CTkLabel(
             act_head,
-            text="LIVE ACTIVITY",
+            text=self._tr("live_activity"),
             text_color=MUTED,
             font=ctk.CTkFont(size=11, weight="bold"),
-        ).pack(side="left")
-        ctk.CTkLabel(
+        )
+        self.act_head_lbl.pack(side="left")
+        self.act_vis_lbl = ctk.CTkLabel(
             act_head,
-            text="● Visible log",
+            text=self._tr("visible_log"),
             text_color=MINT,
             font=ctk.CTkFont(size=11, weight="bold"),
-        ).pack(side="right")
+        )
+        self.act_vis_lbl.pack(side="right")
 
         self.log_box = ctk.CTkTextbox(
             act_card,
@@ -615,11 +722,12 @@ class RemoteItApp(ctk.CTk):
         # Footer
         footer = ctk.CTkFrame(wrap, fg_color="transparent")
         footer.pack(fill="x")
+        self.autostart_chk = None
         if platform.system() == "Windows":
             self._autostart_var = tk.BooleanVar(value=_get_autostart())
-            ctk.CTkCheckBox(
+            self.autostart_chk = ctk.CTkCheckBox(
                 footer,
-                text="Start with Windows",
+                text=self._tr("autostart"),
                 variable=self._autostart_var,
                 command=self._toggle_autostart,
                 checkbox_width=16,
@@ -1105,6 +1213,41 @@ class RemoteItApp(ctk.CTk):
         threading.Thread(target=_run_lan, name="remoteit-lan", daemon=True).start()
         self._append_log(f"LAN agent ready on {self.lan_url}")
 
+    def _tr(self, key: str, **kwargs: object) -> str:
+        table = _UI_STRINGS.get(getattr(self, "_lang", "en"), _UI_STRINGS["en"])
+        text = table.get(key) or _UI_STRINGS["en"].get(key, key)
+        return text.format(**kwargs) if kwargs else text
+
+    def _toggle_ui_lang(self) -> None:
+        self._lang = "en" if getattr(self, "_lang", "en") == "tr" else "tr"
+        _save_ui_lang(self._lang)
+        self._apply_ui_lang()
+
+    def _apply_ui_lang(self) -> None:
+        try:
+            self.lang_btn.configure(text=self._lang.upper())
+            self.pairing_kicker_lbl.configure(text=self._tr("pairing_code"))
+            self.pairing_hint_lbl.configure(text=self._tr("pairing_hint"))
+            self.copy_btn.configure(text=self._tr("copy_code"))
+            self.regen_btn.configure(text=self._tr("new_code"))
+            self.open_site_btn.configure(text=self._tr("open_site"))
+            self.show_qr_btn.configure(text=self._tr("show_qr"))
+            if not getattr(self, "_has_shared_file", False):
+                self.share_btn.configure(text=self._tr("share_file"))
+            self.deck_apps_btn.configure(text=self._tr("deck_apps"))
+            self.act_head_lbl.configure(text=self._tr("live_activity"))
+            self.act_vis_lbl.configure(text=self._tr("visible_log"))
+            if self.autostart_chk is not None:
+                self.autostart_chk.configure(text=self._tr("autostart"))
+            devs = list(getattr(self, "_connected_devices", []))
+            if devs:
+                lbl = self._tr("connected_one", dev=devs[0]) if len(devs) == 1 else self._tr("connected_many", n=len(devs), devs=", ".join(devs[:2]))
+                self.device_lbl.configure(text=lbl)
+            else:
+                self.device_lbl.configure(text=self._tr("waiting_phone"))
+        except Exception:
+            pass
+
     def _set_connected_devices(self, devices: list[str]) -> None:
         cleaned = [str(d).strip()[:48] for d in (devices or []) if str(d).strip()]
 
@@ -1112,7 +1255,7 @@ class RemoteItApp(ctk.CTk):
             prev = list(getattr(self, "_connected_devices", []))
             self._connected_devices = cleaned
             if cleaned:
-                label = f"● Connected: {cleaned[0]}" if len(cleaned) == 1 else f"● Connected ({len(cleaned)}): {', '.join(cleaned[:2])}"
+                label = self._tr("connected_one", dev=cleaned[0]) if len(cleaned) == 1 else self._tr("connected_many", n=len(cleaned), devs=", ".join(cleaned[:2]))
                 self.device_bar.configure(fg_color=MINT_BG, border_color=MINT_BORDER)
                 self.device_lbl.configure(text=label, text_color=MINT)
                 if self._tray_icon is not None:
@@ -1125,7 +1268,7 @@ class RemoteItApp(ctk.CTk):
                         self._append_log(f"Device connected: {dev}")
             else:
                 self.device_bar.configure(fg_color=TILE, border_color=BORDER)
-                self.device_lbl.configure(text="○ Waiting for phone…", text_color=MUTED)
+                self.device_lbl.configure(text=self._tr("waiting_phone"), text_color=MUTED)
                 if self._tray_icon is not None:
                     try:
                         self._tray_icon.title = "RemoteIt · Running in background"
@@ -1511,7 +1654,7 @@ class RemoteItApp(ctk.CTk):
             return
 
         dlg = ctk.CTkToplevel(self)
-        dlg.title("Close RemoteIt?")
+        dlg.title(self._tr("close_title"))
         self.update_idletasks()
         w, h = 348, 204
         px = self.winfo_rootx() + (self.winfo_width() - w) // 2
@@ -1530,13 +1673,13 @@ class RemoteItApp(ctk.CTk):
 
         ctk.CTkLabel(
             wrap,
-            text="Close RemoteIt?",
+            text=self._tr("close_title"),
             text_color=TEXT,
             font=ctk.CTkFont(size=16, weight="bold"),
         ).pack(anchor="w")
         ctk.CTkLabel(
             wrap,
-            text="Keep running in the system tray so your phone stays connected, or quit completely?",
+            text=self._tr("close_body"),
             text_color=MUTED,
             font=ctk.CTkFont(size=12),
             wraplength=308,
@@ -1572,7 +1715,7 @@ class RemoteItApp(ctk.CTk):
 
         ctk.CTkButton(
             row,
-            text="Minimize to Tray",
+            text=self._tr("min_tray"),
             height=38,
             corner_radius=10,
             fg_color=MINT,
@@ -1584,7 +1727,7 @@ class RemoteItApp(ctk.CTk):
 
         ctk.CTkButton(
             row,
-            text="Quit Completely",
+            text=self._tr("quit_all"),
             height=38,
             corner_radius=10,
             fg_color=ERR_BG,
@@ -1598,7 +1741,7 @@ class RemoteItApp(ctk.CTk):
 
         ctk.CTkButton(
             wrap,
-            text="Cancel",
+            text=self._tr("cancel"),
             height=30,
             corner_radius=9,
             fg_color=CARD_ALT,

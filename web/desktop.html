@@ -45,7 +45,8 @@
 
       <div id="pillNavMount" class="site-nav"></div>
 
-      <div class="header-actions">
+      <div class="header-actions" style="display:flex;align-items:center;gap:8px;">
+        <button type="button" data-lang-toggle class="btn btn-outline" style="padding:7px 11px;font-size:12px;font-weight:700;min-width:42px;cursor:pointer;" aria-label="Switch language">EN</button>
         <a href="https://github.com/gl1tch011/RemoteIt/releases/latest/download/RemoteIt.exe" class="btn btn-primary" data-magnet data-magnet-padding="60" data-magnet-strength="3.5" data-magnet-max="10">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
           Download .exe
@@ -888,5 +889,6 @@ bash server/run.sh</pre>
     })();
   </script>
   <script>try{if(location.protocol!=='file:'&&/^\/(web\/)?desktop(\.html)?$/i.test(location.pathname))history.replaceState(null,'','/'+location.search+location.hash);}catch(e){}</script>
+  <script src="i18n.js"></script>
 </body>
 </html>
