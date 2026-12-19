@@ -304,7 +304,7 @@ async def _relay_loop(
                 ping_interval=20,
                 ping_timeout=30,
                 compression=None,
-                max_size=8 * 1024 * 1024,
+                max_size=100 * 1024 * 1024,
             ) as ws:
                 try:
                     sock = ws.transport.get_extra_info("socket") if ws.transport else None

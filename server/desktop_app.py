@@ -1350,14 +1350,14 @@ class RemoteItApp(ctk.CTk):
         self._post_ui(_apply)
 
     def _pick_share_file(self) -> None:
-        path = filedialog.askopenfilename(title="Share a file with your phone (max 5 MB)")
+        path = filedialog.askopenfilename(title="Share a file with your phone (max 50 MB)")
         if not path:
             return
         try:
             p = Path(path)
             size = p.stat().st_size
-            if size > 5 * 1024 * 1024:
-                self._append_log("Share failed: file exceeds 5 MB limit")
+            if size > 50 * 1024 * 1024:
+                self._append_log("Share failed: file exceeds 50 MB limit")
                 return
             meta = agent_main.controller.set_shared_file(p.name, p.read_bytes())
             short = meta["filename"] if len(meta["filename"]) <= 24 else meta["filename"][:21] + "…"

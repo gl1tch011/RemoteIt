@@ -836,7 +836,8 @@
     const rdCard = $('mRevDropCard');
     if (st.sharedFile && st.sharedFile.available && st.sharedFile.filename) {
       $('mRevDropName').textContent = st.sharedFile.filename;
-      $('mRevDropSize').textContent = `${Math.max(1, Math.round((st.sharedFile.size || 0) / 1024))} KB`;
+      const kb = Math.max(1, Math.round((st.sharedFile.size || 0) / 1024));
+      $('mRevDropSize').textContent = kb >= 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${kb} KB`;
       rdCard.hidden = false;
     } else {
       rdCard.hidden = true;
@@ -1176,7 +1177,7 @@
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    if (file.size > 5 * 1024 * 1024) return toast('Max file size is 5 MB');
+    if (file.size > 50 * 1024 * 1024) return toast('Max file size is 50 MB');
     $('mDropLabel').textContent = `Sending ${file.name}…`;
     if (st.mode === 'simulated') {
       setTimeout(() => { $('mDropLabel').textContent = 'Choose Photo or File'; toast(`Sent ${file.name} (Demo)`); }, 500);
@@ -1193,7 +1194,7 @@
         filename: file.name,
         data_base64: b64,
         open_after: $('mDropOpenChk').checked,
-      });
+      }, { timeoutMs: 65000, noReconnect: true });
       vibe([10, 30, 10]);
       toast(`Saved ${res.filename} to Downloads`);
     } catch (err) { toast(err.message); }
@@ -2114,7 +2115,7 @@
     vibe(10);
     toast('Downloading…');
     try {
-      const d = await sendCmd('GET', '/api/shared-file/download');
+      const d = await sendCmd('GET', '/api/shared-file/download', undefined, { timeoutMs: 65000, noReconnect: true });
       const bytes = bytesFromB64(d.data_base64);
       const blob = new Blob([bytes], { type: 'application/octet-stream' });
       const url = URL.createObjectURL(blob);

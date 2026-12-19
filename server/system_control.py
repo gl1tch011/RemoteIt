@@ -1677,11 +1677,11 @@ class SystemController:
     }
 
     def save_uploaded_file(self, filename: str, data_base64: str, open_after: bool = False) -> dict[str, Any]:
-        if len(data_base64 or "") > 7_000_000:
-            raise ValueError("File exceeds 5 MB limit")
+        if len(data_base64 or "") > 70_000_000:
+            raise ValueError("File exceeds 50 MB limit")
         raw = base64.b64decode(data_base64, validate=False)
-        if len(raw) > 5 * 1024 * 1024:
-            raise ValueError("File exceeds 5 MB limit")
+        if len(raw) > 50 * 1024 * 1024:
+            raise ValueError("File exceeds 50 MB limit")
         base = Path(filename or "file.bin").name
         safe = re.sub(r"[^A-Za-z0-9._ -]", "_", base).strip(" .") or "remoteit_file.bin"
         can_open = bool(open_after) and Path(safe).suffix.lower() in self._SAFE_OPEN_EXTS
@@ -2406,8 +2406,8 @@ class SystemController:
     # --- Reverse Drop (PC -> Phone File Sharing) ---
 
     def set_shared_file(self, filename: str, data_bytes: bytes) -> dict[str, Any]:
-        if len(data_bytes) > 5 * 1024 * 1024:
-            raise ValueError("File exceeds 5 MB limit")
+        if len(data_bytes) > 50 * 1024 * 1024:
+            raise ValueError("File exceeds 50 MB limit")
         base = Path(filename or "file.bin").name
         safe = re.sub(r"[^A-Za-z0-9._ -]", "_", base).strip(" .") or "remoteit_file.bin"
         file_id = os.urandom(6).hex()

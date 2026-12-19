@@ -397,7 +397,7 @@ function createRelayServer() {
 
   const wss = new WebSocketServer({
     noServer: true,
-    maxPayload: 8 * 1024 * 1024,
+    maxPayload: 100 * 1024 * 1024,
     perMessageDeflate: false,
   });
 
@@ -687,13 +687,14 @@ function createRelayServer() {
           path: String(msg.path || '/api/status').slice(0, 512),
           body: msg.body,
         });
+        const isLarge = raw.length > 256_000 || /upload|shared-file/i.test(String(msg.path || ''));
         setTimeout(() => {
           const entry = agent.pending.get(serverReqId);
           if (entry && entry.client === ws) {
             agent.pending.delete(serverReqId);
             safeSend(ws, { type: 'res', reqId: clientReqId, status: 504, data: { detail: 'PC did not respond in time' } });
           }
-        }, 15_000).unref();
+        }, isLarge ? 60_000 : 15_000).unref();
       } else if (msg.type === 'ping') {
         safeSend(ws, { type: 'pong' });
       }
