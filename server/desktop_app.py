@@ -1637,14 +1637,37 @@ class RemoteItApp(ctk.CTk):
                 bat = tmp_dir / "remoteit_swap.cmd"
                 bat.write_text(
                     "@echo off\r\n"
-                    f"timeout /t 2 /nobreak >nul\r\n"
-                    f'move /y "{tmp_exe}" "{cur_exe}" >nul\r\n'
+                    "set _MEIPASS2=\r\n"
+                    "set _PYI_APPLICATION_HOME_DIR=\r\n"
+                    "set _PYI_PARENT_PROCESS_LEVEL=\r\n"
+                    "set _PYI_ARCHIVE_FILE=\r\n"
+                    "set PYINSTALLER_RESET_ENVIRONMENT=1\r\n"
+                    "set /a tries=0\r\n"
+                    ":waitloop\r\n"
+                    "timeout /t 1 /nobreak >nul\r\n"
+                    f'move /y "{tmp_exe}" "{cur_exe}" >nul 2>&1\r\n'
+                    "if errorlevel 1 (\r\n"
+                    "  set /a tries+=1\r\n"
+                    "  if %tries% lss 15 goto waitloop\r\n"
+                    ")\r\n"
                     f'start "" "{cur_exe}"\r\n'
                     'del "%~f0"\r\n',
                     encoding="utf-8",
                 )
-                flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-                subprocess.Popen(["cmd", "/c", str(bat)], creationflags=flags)
+                clean_env = {
+                    k: v
+                    for k, v in os.environ.items()
+                    if not k.startswith("_MEI")
+                    and not k.startswith("_PYI_")
+                    and k not in {"TCL_LIBRARY", "TK_LIBRARY"}
+                }
+                clean_env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+                if "PATH" in clean_env:
+                    clean_env["PATH"] = os.pathsep.join(
+                        p for p in clean_env["PATH"].split(os.pathsep) if "_MEI" not in p
+                    )
+                flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
+                subprocess.Popen(["cmd", "/c", str(bat)], creationflags=flags, env=clean_env)
                 self._post_ui(self._quit_app)
             except Exception as exc:
                 try:
