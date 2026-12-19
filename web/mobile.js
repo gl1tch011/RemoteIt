@@ -34,12 +34,22 @@
     volume: 60,
     muted: false,
     cpu: 22,
+    cpuTemp: null,
+    gpuName: null,
+    gpu: null,
+    gpuTemp: null,
     ram: 48,
     battery: null,
     brightness: 70,
     cpuAlert: false,
     cpuLowStreak: 0,
     lastScreenUrl: null,
+    camIndex: 0,
+    autoCam: false,
+    lastCamUrl: null,
+    airMouse: false,
+    airSens: 24,
+    lockMedia: false,
     nowPlaying: { playing: false, source: null, title: '', artist: '' },
     blackout: false,
     padMode: 'mouse',
@@ -365,6 +375,10 @@
       if (s.brightness !== undefined && s.brightness !== null) st.brightness = Number(s.brightness);
     }
     st.cpu = Math.round(s.cpu_percent ?? st.cpu);
+    st.cpuTemp = s.cpu_temp !== undefined && s.cpu_temp !== null ? Math.round(Number(s.cpu_temp)) : null;
+    st.gpuName = s.gpu_name || null;
+    st.gpu = s.gpu_percent !== undefined && s.gpu_percent !== null ? Math.round(Number(s.gpu_percent)) : null;
+    st.gpuTemp = s.gpu_temp !== undefined && s.gpu_temp !== null ? Math.round(Number(s.gpu_temp)) : null;
     st.ram = Math.round(s.memory_percent ?? st.ram);
     st.battery = s.battery_percent ?? null;
     if (s.now_playing) st.nowPlaying = s.now_playing;
@@ -632,12 +646,41 @@
     }
 
     $('mAutoScreenBtn').textContent = st.autoScreen ? 'Auto: On' : 'Auto: Off';
+    if ($('mCamIdxBtn')) $('mCamIdxBtn').textContent = `Cam ${st.camIndex + 1}`;
+    if ($('mAutoCamBtn')) $('mAutoCamBtn').textContent = st.autoCam ? 'Auto: On' : 'Auto: Off';
     $('mDevHost').textContent = st.hostname;
     $('mDevMode').textContent = tag;
     $('mCpuTxt').textContent = `${st.cpu}%`;
     $('mRamTxt').textContent = `${st.ram}%`;
     $('mCpuBar').style.width = `${Math.min(100, st.cpu)}%`;
     $('mRamBar').style.width = `${Math.min(100, st.ram)}%`;
+
+    const setTempPill = (el, temp) => {
+      if (!el) return;
+      if (temp === null || temp === undefined) { el.hidden = true; return; }
+      el.textContent = `${temp}°C`;
+      el.classList.toggle('is-warm', temp >= 70 && temp < 85);
+      el.classList.toggle('is-hot', temp >= 85);
+      el.hidden = false;
+    };
+    const simMode = st.mode === 'simulated';
+    const cpuTemp = simMode ? 54 : st.cpuTemp;
+    const gpuName = simMode ? 'RTX 4060' : st.gpuName;
+    const gpuPct = simMode ? 34 : st.gpu;
+    const gpuTemp = simMode ? 61 : st.gpuTemp;
+    setTempPill($('mCpuTemp'), cpuTemp);
+    const gpuWrap = $('mGpuWrap');
+    if (gpuWrap) {
+      const hasGpu = gpuName || gpuPct !== null || gpuTemp !== null;
+      gpuWrap.hidden = !hasGpu;
+      if (hasGpu) {
+        if ($('mGpuLabel')) $('mGpuLabel').textContent = gpuName ? `GPU · ${gpuName.replace(/^NVIDIA GeForce\s+/i, '')}` : 'GPU';
+        if ($('mGpuTxt')) $('mGpuTxt').textContent = gpuPct !== null ? `${gpuPct}%` : '';
+        if ($('mGpuBar')) $('mGpuBar').style.width = `${Math.min(100, Math.max(0, gpuPct ?? 0))}%`;
+        setTempPill($('mGpuTemp'), gpuTemp);
+      }
+    }
+
     if (st.battery !== null && st.battery !== undefined) {
       $('mBattRow').hidden = false;
       $('mBattTxt').textContent = `${st.battery}%`;
@@ -645,7 +688,7 @@
       $('mBattRow').hidden = true;
     }
 
-    const np = st.mode === 'simulated'
+    const np = simMode
       ? { playing: true, source: 'Spotify', title: 'Blinding Lights', artist: 'The Weeknd' }
       : st.nowPlaying;
     const npEl = $('mNowPlaying');
@@ -658,6 +701,12 @@
         ? '<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4.5" height="16" rx="1.4"/><rect x="13.5" y="4" width="4.5" height="16" rx="1.4"/></svg>'
         : '<svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>';
     }
+    const lockBtn = $('mLockMediaBtn');
+    if (lockBtn) {
+      lockBtn.textContent = st.lockMedia ? 'Lock Screen: On' : 'Lock Screen: Off';
+      lockBtn.classList.toggle('is-on', st.lockMedia);
+    }
+    if (typeof syncMediaSession === 'function') syncMediaSession(np);
     if (np && np.playing && np.title) {
       const colors = { Spotify: '#1DB954', YouTube: '#FF4E45', 'YouTube Music': '#FF4E45', SoundCloud: '#FF8800', VLC: '#F97316' };
       npEl.style.setProperty('--np-color', colors[np.source] || '#76dcb4');
@@ -781,9 +830,20 @@
       vibe(6);
       st.padMode = t.dataset.pmode;
       document.querySelectorAll('[data-pmode]').forEach((b) => b.classList.toggle('active', b === t));
-      ['mouse', 'laser', 'draw', 'present'].forEach((m) => { $(`pm-${m}`).style.display = m === st.padMode ? 'flex' : 'none'; });
+      ['mouse', 'air', 'laser', 'draw', 'present'].forEach((m) => {
+        const el = $(`pm-${m}`);
+        if (el) el.style.display = m === st.padMode ? 'flex' : 'none';
+      });
       if (st.padMode === 'draw') resizeDrawCanvas();
+      if (st.padMode !== 'air' && typeof stopAirMouse === 'function') stopAirMouse();
       if (st.padMode !== 'laser' && st.mode !== 'simulated') sendCmd('POST', '/api/laser', { active: false }).catch(() => {});
+    } else if (t.dataset.airsens) {
+      vibe(6);
+      st.airSens = Number(t.dataset.airsens) || 24;
+      document.querySelectorAll('[data-airsens]').forEach((b) => b.classList.toggle('is-on', b === t));
+    } else if (t.dataset.airscroll) {
+      vibe(6);
+      fireMouse({ action: 'scroll', delta: Number(t.dataset.airscroll) });
     } else if (t.dataset.pomo) {
       if (t.dataset.pomo === 'stop') {
         run('Focus timer stopped', 'POST', '/api/pomodoro', { action: 'stop' });
@@ -839,6 +899,8 @@
       st.activeTab = t.dataset.mtab;
       document.querySelectorAll('.panel').forEach((p) => { p.hidden = p.id !== `mp-${t.dataset.mtab}`; });
       document.querySelectorAll('.dock-btn').forEach((b) => b.classList.toggle('active', b === t));
+      if (st.activeTab !== 'pad' && typeof stopAirMouse === 'function') stopAirMouse();
+      if (st.activeTab !== 'screen' && st.autoCam && typeof stopAutoCam === 'function') stopAutoCam();
       if (st.activeTab === 'screen' && st.paired) loadMonitors();
       if (st.activeTab === 'apps' && st.paired) loadWindows();
       if (st.activeTab === 'dev' && st.paired) loadAudioDevices();
@@ -2190,6 +2252,313 @@
     });
 
     syncInstallUi();
+  })();
+
+  // --- Gyro Air Mouse (LG Magic Remote / Wii-style gyroscope cursor) ---
+  let stopAirMouse = () => {};
+  (() => {
+    const pad = $('mAirPad');
+    const reticle = $('mAirReticle');
+    const hint = $('mAirHint');
+    const toggleBtn = $('mAirToggleBtn');
+    if (!pad || !toggleBtn) return;
+
+    let lastAlpha = null, lastBeta = null;
+    let accX = 0, accY = 0, flushT = 0;
+    let retX = 0, retY = 0;
+
+    function flushAir() {
+      flushT = 0;
+      const dx = Math.round(accX);
+      const dy = Math.round(accY);
+      accX = 0; accY = 0;
+      if (dx || dy) fireMouse({ action: 'move', dx, dy });
+    }
+
+    function onOrient(e) {
+      if (!st.airMouse || !st.paired) return;
+      const a = e.alpha, b = e.beta;
+      if (a == null || b == null) return;
+      if (lastAlpha === null || lastBeta === null) {
+        lastAlpha = a; lastBeta = b;
+        return;
+      }
+      let da = a - lastAlpha;
+      if (da > 180) da -= 360;
+      if (da < -180) da += 360;
+      const db = b - lastBeta;
+      lastAlpha = a; lastBeta = b;
+
+      // Deadzone filter to keep cursor steady when hand is still
+      const dead = 0.14;
+      const moveX = Math.abs(da) > dead ? -da * (st.airSens / 2.2) : 0;
+      const moveY = Math.abs(db) > dead ? -db * (st.airSens / 2.2) : 0;
+      if (!moveX && !moveY) return;
+
+      accX += moveX;
+      accY += moveY;
+      retX = Math.max(-75, Math.min(75, retX * 0.85 + moveX * 1.4));
+      retY = Math.max(-55, Math.min(55, retY * 0.85 + moveY * 1.4));
+      if (reticle) reticle.style.transform = `translate(calc(-50% + ${retX.toFixed(1)}px), calc(-50% + ${retY.toFixed(1)}px))`;
+      if (!flushT) flushT = setTimeout(flushAir, 26);
+    }
+
+    function updateAirUi() {
+      pad.classList.toggle('is-live', st.airMouse);
+      if (reticle) reticle.hidden = !st.airMouse;
+      if (hint) {
+        hint.textContent = st.airMouse
+          ? 'Air Mouse live — wave phone to move cursor'
+          : 'Tap Start and wave your phone in the air to move the PC cursor';
+      }
+      toggleBtn.textContent = st.airMouse ? 'Stop Air Mouse' : 'Start Air Mouse';
+      toggleBtn.classList.toggle('is-danger', st.airMouse);
+      toggleBtn.classList.toggle('is-mint', !st.airMouse);
+      if (window.RemoteItI18n && window.RemoteItI18n.apply) window.RemoteItI18n.apply($('pm-air'));
+    }
+
+    stopAirMouse = () => {
+      if (!st.airMouse) return;
+      st.airMouse = false;
+      lastAlpha = null; lastBeta = null;
+      accX = 0; accY = 0; retX = 0; retY = 0;
+      if (flushT) { clearTimeout(flushT); flushT = 0; }
+      window.removeEventListener('deviceorientation', onOrient);
+      updateAirUi();
+    };
+
+    async function startAirMouse() {
+      if (typeof DeviceOrientationEvent === 'undefined') {
+        return toast('Gyroscope unavailable on this device');
+      }
+      if (typeof DeviceOrientationEvent.requestPermission === 'function') {
+        try {
+          const perm = await DeviceOrientationEvent.requestPermission();
+          if (perm !== 'granted') return toast('Motion permission denied');
+        } catch {
+          return toast('Motion sensor unavailable');
+        }
+      }
+      lastAlpha = null; lastBeta = null;
+      retX = 0; retY = 0;
+      st.airMouse = true;
+      window.addEventListener('deviceorientation', onOrient);
+      updateAirUi();
+      toast('Air Mouse active');
+    }
+
+    toggleBtn.addEventListener('click', () => {
+      vibe(10);
+      if (st.airMouse) stopAirMouse();
+      else startAirMouse();
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden && st.airMouse) stopAirMouse();
+    });
+  })();
+
+  // --- PC Webcam Peek ---
+  let stopAutoCam = () => {};
+  (() => {
+    const camBox = $('mCamBox');
+    const snapBtn = $('mSnapCamBtn');
+    const autoBtn = $('mAutoCamBtn');
+    const idxBtn = $('mCamIdxBtn');
+    const saveBtn = $('mSaveCamBtn');
+    if (!camBox || !snapBtn) return;
+
+    let camBusy = false;
+    let camTimer = null;
+
+    async function captureWebcam(silent = false) {
+      if (camBusy) return;
+      if (st.mode === 'simulated') {
+        camBox.innerHTML = `<div><strong style="color:var(--ink)">Cam ${st.camIndex + 1} (Demo)</strong><div style="margin-top:4px">PC webcam preview unavailable in demo mode</div></div>`;
+        return;
+      }
+      camBusy = true;
+      try {
+        if (!silent) toast('Capturing webcam…');
+        let src = null;
+        if (st.mode === 'lan') {
+          const r = await fetch(`${st.lanUrl}/api/webcam?index=${st.camIndex}&t=${Date.now()}`, {
+            headers: { 'X-RemoteIt-Pin': st.pin },
+          });
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          const blob = await r.blob();
+          src = URL.createObjectURL(blob);
+          if (st.lastCamUrl && st.lastCamUrl.startsWith('blob:')) URL.revokeObjectURL(st.lastCamUrl);
+        } else {
+          const d = await sendCmd('GET', `/api/webcam?index=${st.camIndex}`);
+          if (d && d.image_base64) {
+            src = `data:${d.content_type || 'image/jpeg'};base64,${d.image_base64}`;
+          } else {
+            throw new Error('Webcam unavailable');
+          }
+        }
+        st.lastCamUrl = src;
+        camBox.innerHTML = `<img id="mCamImg" src="${src}" alt="PC webcam snapshot" draggable="false" />`;
+        if (saveBtn) saveBtn.hidden = false;
+      } catch (e) {
+        if (!silent) toast(e.message || 'Webcam unavailable');
+        if (!st.lastCamUrl) camBox.textContent = e.message || 'Webcam unavailable on this PC.';
+      } finally {
+        camBusy = false;
+      }
+    }
+
+    stopAutoCam = () => {
+      st.autoCam = false;
+      if (camTimer) { clearInterval(camTimer); camTimer = null; }
+      render();
+    };
+
+    snapBtn.addEventListener('click', () => { vibe(8); captureWebcam(false); });
+    if (idxBtn) {
+      idxBtn.addEventListener('click', () => {
+        vibe(6);
+        st.camIndex = (st.camIndex + 1) % 3;
+        render();
+        captureWebcam(false);
+      });
+    }
+    if (autoBtn) {
+      autoBtn.addEventListener('click', () => {
+        vibe(8);
+        if (st.autoCam) {
+          stopAutoCam();
+        } else {
+          st.autoCam = true;
+          render();
+          captureWebcam(false);
+          camTimer = setInterval(() => {
+            if (!st.paired || document.hidden || st.activeTab !== 'screen') return;
+            captureWebcam(true);
+          }, 2200);
+        }
+      });
+    }
+    if (saveBtn) {
+      saveBtn.addEventListener('click', () => {
+        if (!st.lastCamUrl) return;
+        vibe(8);
+        const a = document.createElement('a');
+        a.href = st.lastCamUrl;
+        a.download = `remoteit-cam-${Date.now()}.jpg`;
+        a.click();
+        toast('Webcam photo saved');
+      });
+    }
+  })();
+
+  // --- Mobile Lock Screen / Notification Media Controls (Media Session API) ---
+  let syncMediaSession = () => {};
+  (() => {
+    const audioEl = $('mSilentAudio');
+    const lockBtn = $('mLockMediaBtn');
+    if (!audioEl || !lockBtn) return;
+
+    function createSilentWavUrl() {
+      const sampleRate = 8000;
+      const numSamples = sampleRate; // 1 second
+      const buf = new ArrayBuffer(44 + numSamples);
+      const v = new DataView(buf);
+      const writeStr = (off, s) => { for (let i = 0; i < s.length; i++) v.setUint8(off + i, s.charCodeAt(i)); };
+      writeStr(0, 'RIFF');
+      v.setUint32(4, 36 + numSamples, true);
+      writeStr(8, 'WAVE');
+      writeStr(12, 'fmt ');
+      v.setUint32(16, 16, true);
+      v.setUint16(20, 1, true); // PCM
+      v.setUint16(22, 1, true); // Mono
+      v.setUint32(24, sampleRate, true);
+      v.setUint32(28, sampleRate, true);
+      v.setUint16(32, 1, true);
+      v.setUint16(34, 8, true); // 8-bit unsigned
+      writeStr(36, 'data');
+      v.setUint32(40, numSamples, true);
+      new Uint8Array(buf, 44).fill(128); // silence in 8-bit PCM
+      return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+    }
+
+    let wavUrl = null;
+    let lastMetaKey = '';
+
+    function bindHandlers() {
+      if (!('mediaSession' in navigator)) return;
+      const fireMedia = (action, label) => {
+        if (!st.paired) return;
+        run(label, 'POST', '/api/media', { action });
+        if (action === 'play_pause' && st.nowPlaying) {
+          st.nowPlaying.playing = !st.nowPlaying.playing;
+          render();
+        }
+        // Keep silent anchor playing so lock screen widget stays alive
+        if (st.lockMedia && audioEl.paused) {
+          audioEl.play().catch(() => {});
+        }
+      };
+      try {
+        navigator.mediaSession.setActionHandler('play', () => fireMedia('play_pause', 'Play'));
+        navigator.mediaSession.setActionHandler('pause', () => fireMedia('play_pause', 'Pause'));
+        navigator.mediaSession.setActionHandler('previoustrack', () => fireMedia('prev', 'Previous'));
+        navigator.mediaSession.setActionHandler('nexttrack', () => fireMedia('next', 'Next'));
+      } catch {}
+    }
+
+    syncMediaSession = (np) => {
+      if (!st.lockMedia || !('mediaSession' in navigator)) return;
+      const title = (np && np.title) || `${st.hostname || 'PC'} Remote`;
+      const artist = (np && (np.artist || np.source)) || 'RemoteIt Media Control';
+      const state = np && np.playing ? 'playing' : 'paused';
+      const metaKey = `${title}|${artist}`;
+      if (metaKey !== lastMetaKey) {
+        lastMetaKey = metaKey;
+        try {
+          const base = location.origin + (location.pathname.startsWith('/web/') ? '/web/' : '/web/');
+          navigator.mediaSession.metadata = new MediaMetadata({
+            title,
+            artist,
+            album: 'RemoteIt',
+            artwork: [
+              { src: `${base}icon-192.png`, sizes: '192x192', type: 'image/png' },
+              { src: `${base}icon-512.png`, sizes: '512x512', type: 'image/png' },
+            ],
+          });
+        } catch {}
+      }
+      try { navigator.mediaSession.playbackState = state; } catch {}
+    };
+
+    lockBtn.addEventListener('click', async () => {
+      vibe(10);
+      if (!('mediaSession' in navigator)) {
+        return toast('Lock screen controls unsupported in this browser');
+      }
+      if (st.lockMedia) {
+        st.lockMedia = false;
+        audioEl.pause();
+        try { navigator.mediaSession.playbackState = 'none'; } catch {}
+        render();
+        toast('Lock screen controls off');
+        return;
+      }
+      try {
+        if (!wavUrl) {
+          wavUrl = createSilentWavUrl();
+          audioEl.src = wavUrl;
+          audioEl.volume = 0.01;
+        }
+        await audioEl.play();
+        st.lockMedia = true;
+        lastMetaKey = '';
+        bindHandlers();
+        render();
+        toast('Lock screen media controls active');
+      } catch {
+        toast('Tap again to enable lock screen controls');
+      }
+    });
   })();
 
   renderApps();

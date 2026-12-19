@@ -1070,6 +1070,147 @@ class SystemController:
 
     # --- Status & Screen ---
 
+    def _read_hardware_temps(self) -> dict[str, Any]:
+        """Read GPU usage/temp and CPU temp with a 4-second cache so status polling stays fast."""
+        now = time.time()
+        cached_at = getattr(self, "_hw_cache_ts", 0.0)
+        cached = getattr(self, "_hw_cache", None)
+        if cached is not None and (now - cached_at) < 4.0:
+            return cached
+
+        info: dict[str, Any] = {
+            "cpu_temp": None,
+            "gpu_name": None,
+            "gpu_percent": None,
+            "gpu_temp": None,
+        }
+        if self.dry_run:
+            self._hw_cache = info
+            self._hw_cache_ts = now
+            return info
+
+        win_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if SYSTEM == "Windows" else 0
+
+        # 1) NVIDIA GPU (Windows & Linux) via nvidia-smi
+        smi = shutil.which("nvidia-smi")
+        if smi:
+            try:
+                out = subprocess.check_output(
+                    [smi, "--query-gpu=name,utilization.gpu,temperature.gpu", "--format=csv,noheader,nounits"],
+                    stderr=subprocess.DEVNULL,
+                    timeout=1.8,
+                    creationflags=win_flags,
+                    text=True,
+                ).strip()
+                if out:
+                    first = out.splitlines()[0]
+                    parts = [p.strip() for p in first.split(",")]
+                    if len(parts) >= 3:
+                        info["gpu_name"] = parts[0] or None
+                        try:
+                            info["gpu_percent"] = int(round(float(parts[1])))
+                        except Exception:
+                            pass
+                        try:
+                            info["gpu_temp"] = int(round(float(parts[2])))
+                        except Exception:
+                            pass
+            except Exception:
+                pass
+
+        # 2) CPU temperature via psutil (Linux / macOS)
+        try:
+            import psutil  # type: ignore
+
+            temps_fn = getattr(psutil, "sensors_temperatures", None)
+            if callable(temps_fn):
+                temps = temps_fn() or {}
+                for key in ("coretemp", "k10temp", "zenpower", "cpu_thermal", "acpitz", "soc_thermal"):
+                    entries = temps.get(key)
+                    if entries:
+                        vals = [e.current for e in entries if getattr(e, "current", None) and 5 < e.current < 130]
+                        if vals:
+                            info["cpu_temp"] = int(round(max(vals)))
+                            break
+                if info["cpu_temp"] is None:
+                    for entries in temps.values():
+                        vals = [e.current for e in entries if getattr(e, "current", None) and 5 < e.current < 130]
+                        if vals:
+                            info["cpu_temp"] = int(round(max(vals)))
+                            break
+        except Exception:
+            pass
+
+        # 3) Linux AMD/Intel GPU fallback via sysfs
+        if SYSTEM == "Linux" and (info["gpu_temp"] is None or info["gpu_percent"] is None):
+            try:
+                from pathlib import Path
+
+                for card in sorted(Path("/sys/class/drm").glob("card[0-9]/device")):
+                    if info["gpu_percent"] is None:
+                        busy = card / "gpu_busy_percent"
+                        if busy.exists():
+                            info["gpu_percent"] = int(busy.read_text().strip())
+                    if info["gpu_temp"] is None:
+                        for tfile in card.glob("hwmon/hwmon*/temp1_input"):
+                            raw = int(tfile.read_text().strip())
+                            if raw > 1000:
+                                info["gpu_temp"] = int(round(raw / 1000.0))
+                                break
+            except Exception:
+                pass
+
+        # 4) Windows fallback for CPU temp & non-NVIDIA GPU name/temp
+        if SYSTEM == "Windows" and (info["cpu_temp"] is None or info["gpu_name"] is None or info["gpu_temp"] is None):
+            try:
+                ps_script = (
+                    "$out = @{ cpu_temp = $null; gpu_name = $null; gpu_temp = $null }; "
+                    "try { "
+                    "  $ns = 'root\\LibreHardwareMonitor'; "
+                    "  $s = Get-CimInstance -Namespace $ns -ClassName Sensor -ErrorAction Stop; "
+                    "  $ct = ($s | Where-Object { $_.SensorType -eq 'Temperature' -and $_.Name -match 'CPU Package|Core Max|Core Average|Tctl' } | Select-Object -First 1).Value; "
+                    "  if ($ct) { $out.cpu_temp = [int][math]::Round($ct) }; "
+                    "  $gt = ($s | Where-Object { $_.SensorType -eq 'Temperature' -and $_.Name -match 'GPU Core|GPU Hot Spot' } | Select-Object -First 1).Value; "
+                    "  if ($gt) { $out.gpu_temp = [int][math]::Round($gt) }; "
+                    "} catch {}; "
+                    "if ($null -eq $out.cpu_temp) { "
+                    "  try { "
+                    "    $tz = Get-CimInstance -Namespace root\\wmi -ClassName MSAcpi_ThermalZoneTemperature -ErrorAction Stop | Select-Object -First 1; "
+                    "    if ($tz -and $tz.CurrentTemperature -gt 2732) { $out.cpu_temp = [int][math]::Round(($tz.CurrentTemperature - 2732) / 10.0) } "
+                    "  } catch {} "
+                    "}; "
+                    "try { "
+                    "  $vc = Get-CimInstance Win32_VideoController -ErrorAction Stop | Where-Object { $_.Name -notmatch 'Basic|Remote|Virtual' } | Select-Object -First 1; "
+                    "  if ($vc) { $out.gpu_name = $vc.Name } "
+                    "} catch {}; "
+                    "$out | ConvertTo-Json -Compress"
+                )
+                raw = subprocess.check_output(
+                    ["powershell", "-NoProfile", "-Command", ps_script],
+                    stderr=subprocess.DEVNULL,
+                    timeout=2.5,
+                    creationflags=win_flags,
+                    text=True,
+                ).strip()
+                if raw:
+                    parsed = json.loads(raw)
+                    if info["cpu_temp"] is None and parsed.get("cpu_temp") is not None:
+                        v = int(parsed["cpu_temp"])
+                        if 5 < v < 130:
+                            info["cpu_temp"] = v
+                    if info["gpu_temp"] is None and parsed.get("gpu_temp") is not None:
+                        v = int(parsed["gpu_temp"])
+                        if 5 < v < 130:
+                            info["gpu_temp"] = v
+                    if info["gpu_name"] is None and parsed.get("gpu_name"):
+                        info["gpu_name"] = str(parsed["gpu_name"]).strip()
+            except Exception:
+                pass
+
+        self._hw_cache = info
+        self._hw_cache_ts = now
+        return info
+
     def get_status(self) -> dict[str, Any]:
         cpu_percent = 0.0
         memory_percent = 0.0
@@ -1087,6 +1228,7 @@ class SystemController:
 
         live_vol = self._read_win_volume()
         live_bright = self._read_win_brightness()
+        hw = self._read_hardware_temps()
         with self._lock:
             if live_vol is not None:
                 self._volume, self._muted = live_vol
@@ -1102,6 +1244,10 @@ class SystemController:
             "dry_run": self.dry_run,
             "uptime_seconds": int(time.time() - self._started_at),
             "cpu_percent": round(cpu_percent, 1),
+            "cpu_temp": hw["cpu_temp"],
+            "gpu_name": hw["gpu_name"],
+            "gpu_percent": hw["gpu_percent"],
+            "gpu_temp": hw["gpu_temp"],
             "memory_percent": round(memory_percent, 1),
             "battery_percent": battery_percent,
             "volume": vol,
@@ -1139,6 +1285,115 @@ class SystemController:
                 return buf.getvalue()
         except Exception:
             return None
+
+    def capture_webcam_jpeg(self, camera_index: int = 0, max_width: int = 960, quality: int = 65) -> bytes | None:
+        """Capture a single frame from the PC webcam as JPEG bytes, or None if unavailable."""
+        if self.dry_run:
+            return None
+        idx = max(0, min(int(camera_index), 4))
+        cam_lock = getattr(self, "_webcam_lock", None)
+        if cam_lock is None:
+            cam_lock = threading.Lock()
+            self._webcam_lock = cam_lock
+
+        with cam_lock:
+            # Strategy 1: OpenCV (if installed)
+            try:
+                import cv2  # type: ignore
+                from PIL import Image  # type: ignore
+
+                backend = getattr(cv2, "CAP_DSHOW", 0) if SYSTEM == "Windows" else 0
+                cap = cv2.VideoCapture(idx, backend) if backend else cv2.VideoCapture(idx)
+                try:
+                    if cap.isOpened():
+                        frame = None
+                        for _ in range(4):
+                            ok, f = cap.read()
+                            if ok and f is not None:
+                                frame = f
+                        if frame is not None:
+                            rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+                            img = Image.fromarray(rgb)
+                            if img.width > max_width:
+                                ratio = max_width / img.width
+                                img = img.resize((max_width, int(img.height * ratio)))
+                            buf = io.BytesIO()
+                            img.save(buf, format="JPEG", quality=quality, optimize=True)
+                            return buf.getvalue()
+                finally:
+                    cap.release()
+            except Exception:
+                pass
+
+            # Strategy 2: ffmpeg CLI (Linux / macOS / Windows)
+            ff = shutil.which("ffmpeg")
+            if ff:
+                try:
+                    win_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if SYSTEM == "Windows" else 0
+                    cmd: list[str] | None = None
+                    if SYSTEM == "Linux":
+                        dev = f"/dev/video{idx}"
+                        if os.path.exists(dev):
+                            cmd = [ff, "-y", "-f", "video4linux2", "-i", dev, "-frames:v", "1", "-vf", f"scale='min({max_width},iw)':-1", "-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1"]
+                    elif SYSTEM == "Darwin":
+                        cmd = [ff, "-y", "-f", "avfoundation", "-framerate", "30", "-i", f"{idx}", "-frames:v", "1", "-vf", f"scale='min({max_width},iw)':-1", "-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1"]
+                    if cmd:
+                        data = subprocess.check_output(cmd, stderr=subprocess.DEVNULL, timeout=5.0, creationflags=win_flags)
+                        if data and data[:2] == b"\xff\xd8":
+                            return data
+                except Exception:
+                    pass
+
+            # Strategy 3: Zero-dependency Windows VFW (avicap32.dll) + Pillow
+            if SYSTEM == "Windows":
+                import ctypes
+                import tempfile
+                from PIL import Image  # type: ignore
+
+                tmp_path = os.path.join(tempfile.gettempdir(), f"remoteit_cam_{os.getpid()}.bmp")
+                hwnd = None
+                try:
+                    avicap = ctypes.windll.avicap32
+                    u32 = ctypes.windll.user32
+                    hwnd = avicap.capCreateCaptureWindowW("RemoteItCam", 0, 0, 0, 640, 480, 0, 0)
+                    if hwnd:
+                        WM_CAP_DRIVER_CONNECT = 0x040A
+                        WM_CAP_DRIVER_DISCONNECT = 0x040B
+                        WM_CAP_GRAB_FRAME = 0x043C
+                        WM_CAP_FILE_SAVEDIBW = 0x0419
+                        if u32.SendMessageW(hwnd, WM_CAP_DRIVER_CONNECT, idx, 0):
+                            try:
+                                for _ in range(3):
+                                    u32.SendMessageW(hwnd, WM_CAP_GRAB_FRAME, 0, 0)
+                                    time.sleep(0.08)
+                                path_buf = ctypes.create_unicode_buffer(tmp_path)
+                                u32.SendMessageW(hwnd, WM_CAP_FILE_SAVEDIBW, 0, ctypes.addressof(path_buf))
+                            finally:
+                                u32.SendMessageW(hwnd, WM_CAP_DRIVER_DISCONNECT, 0, 0)
+                        if os.path.exists(tmp_path) and os.path.getsize(tmp_path) > 100:
+                            with Image.open(tmp_path) as raw_img:
+                                img = raw_img.convert("RGB")
+                                if img.width > max_width:
+                                    ratio = max_width / img.width
+                                    img = img.resize((max_width, int(img.height * ratio)))
+                                buf = io.BytesIO()
+                                img.save(buf, format="JPEG", quality=quality, optimize=True)
+                                return buf.getvalue()
+                except Exception:
+                    pass
+                finally:
+                    if hwnd:
+                        try:
+                            ctypes.windll.user32.DestroyWindow(hwnd)
+                        except Exception:
+                            pass
+                    try:
+                        if os.path.exists(tmp_path):
+                            os.remove(tmp_path)
+                    except Exception:
+                        pass
+
+        return None
 
     # --- Mouse & Touchpad ---
 

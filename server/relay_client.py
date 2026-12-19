@@ -89,6 +89,18 @@ def dispatch_command(
                 "content_type": "image/jpeg",
                 "image_base64": base64.b64encode(frame).decode("ascii"),
             }
+        if m == "GET" and path == "/api/webcam":
+            try:
+                cam_idx = int((qs.get("index", ["0"])[0] or "0"))
+            except Exception:
+                cam_idx = 0
+            frame = controller.capture_webcam_jpeg(camera_index=cam_idx, max_width=800, quality=55)
+            if frame is None:
+                return 503, {"detail": "Webcam unavailable on this machine"}
+            return 200, {
+                "content_type": "image/jpeg",
+                "image_base64": base64.b64encode(frame).decode("ascii"),
+            }
         if m == "GET" and path == "/api/logs" and logs_fn is not None:
             return 200, {"logs": logs_fn()[:50]}
         if m == "DELETE" and path == "/api/logs" and clear_logs_fn is not None:

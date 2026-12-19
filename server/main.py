@@ -282,6 +282,14 @@ def screen_snapshot() -> Response:
     return Response(content=frame, media_type="image/jpeg")
 
 
+@app.get("/api/webcam", dependencies=[Depends(require_pin)])
+def webcam_snapshot(index: int = 0) -> Response:
+    frame = controller.capture_webcam_jpeg(camera_index=index)
+    if frame is None:
+        raise HTTPException(status_code=503, detail="Webcam unavailable on this machine")
+    return Response(content=frame, media_type="image/jpeg")
+
+
 @app.get("/api/logs", dependencies=[Depends(require_pin)])
 def get_logs(limit: int = 50) -> dict[str, Any]:
     bounded = max(1, min(150, limit))
