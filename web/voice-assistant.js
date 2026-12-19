@@ -10,50 +10,34 @@
   const LANG_STORAGE_KEY = 'remoteit_voice_lang';
   const TTS_STORAGE_KEY = 'remoteit_voice_tts';
 
-  const DEFAULT_LANG = (() => {
+  const SUPPORTED_LANGS = new Set(['tr-TR', 'en-US', 'ru-RU']);
+
+  function detectDefaultVoiceLang() {
     try {
       const saved = localStorage.getItem(LANG_STORAGE_KEY);
-      if (saved) return saved;
+      if (saved && SUPPORTED_LANGS.has(saved)) return saved;
     } catch {}
-    return 'auto';
-  })();
+    const nav = (navigator.language || '').toLowerCase();
+    if (nav.startsWith('ru')) return 'ru-RU';
+    if (nav.startsWith('tr') || nav.startsWith('az')) return 'tr-TR';
+    try {
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+      if (tz === 'Asia/Baku' || tz === 'Europe/Istanbul') return 'tr-TR';
+      if (tz === 'Europe/Moscow') return 'ru-RU';
+    } catch {}
+    return 'en-US';
+  }
 
-  const TZ_LANG_MAP = {
-    'Asia/Baku': 'az-AZ',
-    'Europe/Istanbul': 'tr-TR',
-    'Europe/Moscow': 'ru-RU',
-    'Europe/Kiev': 'uk-UA',
-    'Europe/Kyiv': 'uk-UA',
-    'Europe/Berlin': 'de-DE',
-    'Europe/Paris': 'fr-FR',
-    'Europe/Madrid': 'es-ES',
-    'Europe/Rome': 'it-IT',
-    'America/Sao_Paulo': 'pt-BR',
-    'Asia/Riyadh': 'ar-SA',
-    'Asia/Dubai': 'ar-SA',
-    'Asia/Tokyo': 'ja-JP',
-    'Asia/Seoul': 'ko-KR',
-    'Asia/Shanghai': 'zh-CN',
-    'Asia/Kolkata': 'hi-IN',
-  };
+  const DEFAULT_LANG = detectDefaultVoiceLang();
 
   function resolveLangCode(sel) {
-    if (sel && sel !== 'auto') return sel;
-    const navLangs = Array.isArray(navigator.languages) ? navigator.languages : [];
-    const primary = navigator.language || navLangs[0] || '';
-    if (primary && !primary.toLowerCase().startsWith('en')) return primary;
-    const secondaryLocal = navLangs.find((l) => l && !String(l).toLowerCase().startsWith('en'));
-    if (secondaryLocal) return secondaryLocal;
-    try {
-      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-      if (tz && TZ_LANG_MAP[tz]) return TZ_LANG_MAP[tz];
-    } catch {}
-    return primary || 'en-US';
+    if (SUPPORTED_LANGS.has(sel)) return sel;
+    return DEFAULT_LANG;
   }
 
   function uiLocaleOf(sel) {
-    const code = resolveLangCode(sel).toLowerCase();
-    if (code.startsWith('tr') || code.startsWith('az')) return 'tr-TR';
+    const code = resolveLangCode(sel);
+    if (code === 'tr-TR' || code === 'ru-RU') return code;
     return 'en-US';
   }
 
@@ -63,7 +47,7 @@
       idleHint: 'Konuşmak için küreye dokun',
       listening: 'Dinliyorum…',
       thinking: 'Uygulanıyor…',
-      placeholder: 'Herhangi bir dilde komut yaz…',
+      placeholder: 'Komut yaz (örn: "sesi 50 yap")…',
       send: 'Gönder',
       noSpeech: 'Tarayıcı ses tanımayı desteklemiyor — aşağıdan yazabilirsin.',
       micDenied: 'Mikrofon izni reddedildi.',
@@ -85,7 +69,7 @@
       idleHint: 'Tap the orb to speak',
       listening: 'Listening…',
       thinking: 'Running…',
-      placeholder: 'Type a command in any language…',
+      placeholder: 'Type a command (e.g. "volume 50")…',
       send: 'Go',
       noSpeech: 'Speech recognition unavailable — type a command below.',
       micDenied: 'Microphone permission denied.',
@@ -100,6 +84,28 @@
         'Battery saver on',
         'Lock PC',
         'System status',
+      ],
+    },
+    'ru-RU': {
+      title: 'Голосовой ассистент',
+      idleHint: 'Нажмите на сферу и говорите',
+      listening: 'Слушаю…',
+      thinking: 'Выполняю…',
+      placeholder: 'Введите команду (напр. "громкость 50")…',
+      send: 'Отправить',
+      noSpeech: 'Распознавание речи недоступно — введите команду ниже.',
+      micDenied: 'Доступ к микрофону запрещён.',
+      noHeard: 'Не расслышал, попробуйте ещё раз.',
+      pairFirst: 'Сначала подключите ПК.',
+      ttsOn: 'Голосовой ответ: Вкл',
+      ttsOff: 'Голосовой ответ: Выкл',
+      chips: [
+        'Громкость 50',
+        'Сделай громче',
+        'Открой Spotify',
+        'Включи тёмную тему',
+        'Заблокируй экран',
+        'Статус системы',
       ],
     },
   };
