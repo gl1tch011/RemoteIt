@@ -206,7 +206,7 @@
     /* Main Content */
     .main {
       flex: 1;
-      padding: 16px 16px calc(98px + env(safe-area-inset-bottom));
+      padding: 16px 16px calc(112px + env(safe-area-inset-bottom));
       display: flex;
       flex-direction: column;
       gap: 14px;
@@ -519,33 +519,58 @@
     .meter-track { height: 7px; border-radius: 999px; background: rgba(255, 255, 255, 0.08); overflow: hidden; margin-top: 6px; }
     .meter-fill { height: 100%; border-radius: 999px; background: var(--mint); transition: width 0.35s ease; }
 
-    /* Floating Pill Bottom Dock */
+    /* Floating Pill Bottom Dock with Centered Voice Button */
     .dock {
       position: fixed;
-      bottom: calc(14px + env(safe-area-inset-bottom));
+      bottom: calc(12px + env(safe-area-inset-bottom));
       left: 50%;
       transform: translateX(-50%);
       z-index: 30;
-      width: calc(100% - 20px);
-      max-width: 460px;
+      width: calc(100% - 16px);
+      max-width: 468px;
       display: grid;
-      grid-template-columns: repeat(6, 1fr);
-      padding: 5px;
-      border-radius: 26px;
-      background: rgba(18, 21, 30, 0.9);
+      grid-template-columns: repeat(3, 1fr) 58px repeat(3, 1fr);
+      align-items: center;
+      padding: 5px 4px;
+      border-radius: 28px;
+      background: rgba(16, 19, 28, 0.92);
       backdrop-filter: blur(26px);
       -webkit-backdrop-filter: blur(26px);
       border: 1px solid var(--line-strong);
-      box-shadow: 0 18px 42px rgba(0, 0, 0, 0.55);
+      box-shadow: 0 18px 42px rgba(0, 0, 0, 0.58);
+      overflow: visible;
     }
     .dock[hidden] { display: none; }
     .dock-btn {
       display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
-      padding: 7px 1px; border-radius: 19px; border: 0; background: transparent;
-      color: var(--muted); font-size: 10px; font-weight: 600; cursor: pointer;
-      transition: background 0.18s, color 0.18s;
+      padding: 7px 1px; border-radius: 18px; border: 0; background: transparent;
+      color: var(--muted); font-size: 9.5px; font-weight: 600; cursor: pointer;
+      transition: background 0.18s, color 0.18s, transform 0.1s;
     }
+    .dock-btn:active { transform: scale(0.92); }
     .dock-btn.active { background: var(--mint-soft); color: var(--mint); }
+    .dock-voice {
+      position: relative;
+      justify-self: center;
+      width: 52px; height: 52px;
+      margin-top: -18px;
+      border-radius: 50%;
+      border: 2px solid rgba(255, 255, 255, 0.22);
+      background: linear-gradient(135deg, #f25bd0 0%, #8f6bff 50%, #5cffc8 100%);
+      color: #090b10;
+      display: grid; place-items: center;
+      cursor: pointer;
+      box-shadow:
+        0 8px 24px rgba(242, 91, 208, 0.38),
+        0 0 0 4px rgba(16, 19, 28, 0.92);
+      transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s;
+    }
+    .dock-voice:active {
+      transform: scale(0.91);
+      box-shadow:
+        0 4px 14px rgba(242, 91, 208, 0.5),
+        0 0 0 4px rgba(16, 19, 28, 0.92);
+    }
 
     /* v1.0.0 additions */
     .e2ee-badge {
@@ -934,6 +959,10 @@
       color: var(--ink); font-size: 12px; font-weight: 600; cursor: pointer;
     }
     .v-chip:active { transform: scale(0.95); border-color: rgba(242, 91, 208, 0.5); }
+    @media (max-height: 620px) {
+      .voice-orb-btn { width: 156px; height: 156px; }
+      .voice-transcript { font-size: 16px; }
+    }
   </style>
 </head>
 <body>
@@ -955,10 +984,6 @@
       </a>
       <div class="top-actions">
         <span id="mE2eeBadge" class="e2ee-badge" hidden>E2EE</span>
-        <button type="button" id="mVoiceTopBtn" class="top-voice-btn" hidden aria-label="Open Voice Assistant" title="Voice Assistant">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
-          <span class="top-btn-lbl">Voice</span>
-        </button>
         <button type="button" id="mDeckTopBtn" class="top-deck-btn" hidden aria-label="Open Stream Deck" title="Stream Deck">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
           <span class="top-btn-lbl">Deck</span>
@@ -1505,6 +1530,9 @@
       <button type="button" class="dock-btn" data-mtab="apps">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
         <span>Apps</span>
+      </button>
+      <button type="button" id="mVoiceDockBtn" class="dock-voice" aria-label="Voice Assistant" title="Voice Assistant">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
       </button>
       <button type="button" class="dock-btn" data-mtab="timer">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5"/><path d="M9 2h6"/></svg>

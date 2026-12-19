@@ -1108,6 +1108,37 @@ class SystemController:
 
     # --- 1-Click Scenes ---
 
+    def _force_mute(self) -> None:
+        """Idempotently mute system audio without toggling back to unmuted if already muted."""
+        with self._lock:
+            was_muted = self._muted
+            self._muted = True
+            vol = self._volume
+        if self.dry_run:
+            return
+        if SYSTEM == "Windows":
+            # Prefer pycaw IAudioEndpointVolume.SetMute(1) — strictly idempotent, never unmutes!
+            try:
+                import comtypes  # type: ignore
+                from ctypes import POINTER, cast
+                from pycaw.pycaw import AudioUtilities, IAudioEndpointVolume  # type: ignore
+
+                comtypes.CoInitialize()
+                try:
+                    speakers = AudioUtilities.GetSpeakers()
+                    interface = speakers.Activate(IAudioEndpointVolume._iid_, comtypes.CLSCTX_ALL, None)
+                    endpoint = cast(interface, POINTER(IAudioEndpointVolume))
+                    endpoint.SetMute(1, None)
+                    return
+                finally:
+                    comtypes.CoUninitialize()
+            except Exception:
+                pass
+            if not was_muted:
+                self._win_tap_key(0xAD, 1)
+            return
+        self._apply_os_volume(vol, True, action="set", prev_level=vol)
+
     def run_scene(self, scene: str) -> dict[str, Any]:
         if scene == "cinema":
             self.set_volume("set", value=75)
@@ -1120,11 +1151,15 @@ class SystemController:
             self.schedule_power_timer("shutdown", 1800)
             return {"scene": "sleep", "label": "Sleep mode: 30m timer"}
         if scene == "panic":
-            with self._lock:
-                self._muted = True
-            self._apply_os_volume(self._volume, True, action="mute", prev_level=self._volume)
-            self.keyboard_control(key="win+d")
-            return {"scene": "panic", "label": "Muted & desktop shown"}
+            self._force_mute()
+            try:
+                if self.get_now_playing().get("playing"):
+                    self.media_control("play_pause")
+            except Exception:
+                pass
+            # Win+M minimizes all windows idempotently (unlike Win+D which toggles them back open!)
+            self.keyboard_control(key="win+m")
+            return {"scene": "panic", "label": "Muted, paused & hidden"}
         raise ValueError(f"Unknown scene: {scene}")
 
     # --- Now Playing (Spotify, YouTube, YouTube Music, VLC) ---

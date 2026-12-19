@@ -255,6 +255,14 @@
     st.blackout = Boolean(s.blackout);
     if (s.monitor_index) st.monitorIndex = Number(s.monitor_index);
     if (s.monitor_count) st.monitorCount = Number(s.monitor_count);
+    if (s.power_timer) {
+      st.timer = {
+        active: Boolean(s.power_timer.active),
+        action: s.power_timer.action || null,
+        total: Number(s.power_timer.total_seconds || 0),
+        remaining: Number(s.power_timer.remaining_seconds || 0),
+      };
+    }
     if (s.shared_file) {
       st.sharedFile = s.shared_file;
       if (s.shared_file.available && s.shared_file.id && s.shared_file.id !== st.lastSharedId) {
@@ -423,7 +431,6 @@
     $('mMain').hidden = !st.paired;
     $('mTabs').hidden = !st.paired;
     $('mUnpairTop').hidden = !st.paired;
-    if ($('mVoiceTopBtn')) $('mVoiceTopBtn').hidden = !st.paired;
     if ($('mDeckTopBtn')) $('mDeckTopBtn').hidden = !st.paired;
     $('mDot').classList.toggle('is-on', st.paired);
     $('mSub').textContent = st.paired ? `${st.hostname} · ${tag}` : `${tag} · Not paired`;
@@ -526,11 +533,20 @@
 
   async function runScene(name) {
     vibe([10, 30, 10]);
-    const labels = { cinema: 'Cinema mode', sleep: 'Sleep mode (30m)', panic: 'Boss key: muted & hidden' };
+    const labels = { cinema: 'Cinema mode', sleep: 'Sleep mode (30m)', panic: 'Boss key: muted, paused & hidden' };
     toast(labels[name] || name);
-    if (name === 'cinema') { st.volume = 75; st.muted = false; }
-    else if (name === 'sleep') { st.volume = 20; st.muted = false; st.timer = { active: true, action: 'shutdown', total: 1800, remaining: 1800 }; }
-    else if (name === 'panic') { st.muted = true; }
+    if (name === 'cinema') {
+      st.volume = 75; st.muted = false; st.brightness = 35;
+      if ($('mBrightSlider')) $('mBrightSlider').value = '35';
+      if ($('mBrightVal')) $('mBrightVal').textContent = '35%';
+    } else if (name === 'sleep') {
+      st.volume = 20; st.muted = false; st.brightness = 15;
+      if ($('mBrightSlider')) $('mBrightSlider').value = '15';
+      if ($('mBrightVal')) $('mBrightVal').textContent = '15%';
+      st.timer = { active: true, action: 'shutdown', total: 1800, remaining: 1800 };
+    } else if (name === 'panic') {
+      st.muted = true;
+    }
     render();
     if (st.mode === 'simulated') return;
     try { await sendCmd('POST', '/api/scene', { scene: name }); } catch (e) { toast(e.message); }
@@ -649,6 +665,8 @@
       document.querySelectorAll('.panel').forEach((p) => { p.hidden = p.id !== `mp-${t.dataset.mtab}`; });
       document.querySelectorAll('.dock-btn').forEach((b) => b.classList.toggle('active', b === t));
       if (st.activeTab === 'screen' && st.paired) loadMonitors();
+      if (st.activeTab === 'apps' && st.paired) loadWindows();
+      if (st.activeTab === 'dev' && st.paired) loadAudioDevices();
       if (st.activeTab === 'pad' && st.padMode === 'draw') resizeDrawCanvas();
     } else if (t.dataset.mmode) {
       closeWs();
@@ -795,7 +813,7 @@
       toast,
     });
     $('mVoiceBtn')?.addEventListener('click', () => voiceAssistant.open(true));
-    $('mVoiceTopBtn')?.addEventListener('click', () => voiceAssistant.open(true));
+    $('mVoiceDockBtn')?.addEventListener('click', () => voiceAssistant.open(true));
   }
 
   // Clipboard Sync
@@ -1739,9 +1757,24 @@
   }
   $('mAudioRefresh').addEventListener('click', loadAudioDevices);
 
-  // --- Shake to Boss Key ---
+  // --- Shake to Boss Key (2-spike guard prevents accidental triggers) ---
   (() => {
-    let lastX = null, lastY = null, lastZ = null, lastShake = 0;
+    let lastX = null, lastY = null, lastZ = null, lastShake = 0, spikeAt = 0;
+    document.addEventListener('visibilitychange', () => {
+      lastX = lastY = lastZ = null;
+      spikeAt = 0;
+      // Silent WAN auto-reconnect when waking phone browser
+      if (!document.hidden && st.paired && st.mode === 'wan' && st.pin) {
+        if (!ws || ws.readyState !== WebSocket.OPEN) {
+          openWs().then((sock) => new Promise((resolve, reject) => {
+            pairWaiter = { resolve, reject };
+            sock.send(JSON.stringify({ type: 'pair', code: st.pin }));
+          })).then(() => e2eeHandshake().catch(() => {})).catch(() => {});
+        } else {
+          try { ws.send(JSON.stringify({ type: 'ping' })); } catch {}
+        }
+      }
+    });
     window.addEventListener('devicemotion', (e) => {
       if (!st.paired || !st.shakeEnabled) return;
       const a = e.accelerationIncludingGravity || e.acceleration;
@@ -1749,9 +1782,14 @@
       if (lastX !== null) {
         const delta = Math.abs(a.x - lastX) + Math.abs(a.y - lastY) + Math.abs(a.z - lastZ);
         const now = Date.now();
-        if (delta > 22 && now - lastShake > 2500) {
-          lastShake = now;
-          runScene('panic');
+        if (delta > 26 && now - lastShake > 3000) {
+          if (now - spikeAt < 450) {
+            lastShake = now;
+            spikeAt = 0;
+            runScene('panic');
+          } else {
+            spikeAt = now;
+          }
         }
       }
       lastX = a.x; lastY = a.y; lastZ = a.z;
