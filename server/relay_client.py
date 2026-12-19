@@ -221,15 +221,18 @@ async def _relay_loop(
     import websockets  # type: ignore
 
     ws_url = to_ws_url(relay_url)
-    backoff = 2
+    backoff = 1
 
     while True:
         try:
             if on_status:
-                on_status("connecting", None)
+                try:
+                    on_status("connecting", None)
+                except Exception:
+                    pass
             async with websockets.connect(
                 ws_url,
-                ping_interval=20,
+                ping_interval=15,
                 ping_timeout=15,
                 compression=None,
                 max_size=8 * 1024 * 1024,
@@ -241,7 +244,7 @@ async def _relay_loop(
                 except Exception:
                     pass
 
-                backoff = 2
+                backoff = 1
                 await ws.send(
                     json.dumps(
                         {
@@ -340,12 +343,6 @@ async def _relay_loop(
                                 dispatch_command, controller, method, path, body, get_logs, clear_logs
                             )
                             elapsed_ms = round((time.perf_counter() - start) * 1000, 1)
-                            is_noisy = path in {"/api/laser", "/api/draw"} or (
-                                path == "/api/mouse" and isinstance(body, dict) and body.get("action") == "move"
-                            )
-                            if on_log is not None and not is_noisy:
-                                tag = f"{method} [E2EE]" if e2ee_sess is not None else method
-                                on_log(tag, path, status, elapsed_ms)
                             if e2ee_sess is not None:
                                 enc = {"e2ee": True, **e2ee_sess.encrypt_json({"status": status, "data": data})}
                                 await ws.send(json.dumps({"type": "res", "reqId": req_id, "status": 200, "data": enc}))
@@ -353,15 +350,27 @@ async def _relay_loop(
                                 await ws.send(
                                     json.dumps({"type": "res", "reqId": req_id, "status": status, "data": data})
                                 )
+                            is_noisy = path in {"/api/laser", "/api/draw"} or (
+                                path == "/api/mouse" and isinstance(body, dict) and body.get("action") == "move"
+                            )
+                            if on_log is not None and not is_noisy:
+                                try:
+                                    tag = f"{method} [E2EE]" if e2ee_sess is not None else method
+                                    on_log(tag, path, status, elapsed_ms)
+                                except Exception:
+                                    pass
                 finally:
                     if watcher is not None:
                         watcher.cancel()
         except Exception as exc:
             if on_status:
-                on_status("offline", None)
+                try:
+                    on_status("offline", None)
+                except Exception:
+                    pass
             print(f"[WAN Relay] Disconnected ({exc}). Reconnecting in {backoff}s...", flush=True)
             await asyncio.sleep(backoff)
-            backoff = min(20, backoff * 2)
+            backoff = min(10, backoff * 2)
 
 
 def start_relay_thread(

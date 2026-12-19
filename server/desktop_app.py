@@ -15,6 +15,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import queue
 import re
 import secrets
 import socket
@@ -198,6 +199,30 @@ def _set_autostart(enabled: bool) -> bool:
         return False
 
 
+def _disable_windows_background_throttling() -> None:
+    """Prevent Windows 11 EcoQoS / Efficiency Mode from throttling RemoteIt when Alt-Tabbed or in tray."""
+    if platform.system() != "Windows":
+        return
+    try:
+        kernel32 = ctypes.windll.kernel32
+        proc = kernel32.GetCurrentProcess()
+        # Keep normal scheduling priority even when window is backgrounded/withdrawn
+        kernel32.SetPriorityClass(proc, 0x00000020)  # NORMAL_PRIORITY_CLASS
+
+        class PROCESS_POWER_THROTTLING_STATE(ctypes.Structure):
+            _fields_ = [
+                ("Version", ctypes.c_uint32),
+                ("ControlMask", ctypes.c_uint32),
+                ("StateMask", ctypes.c_uint32),
+            ]
+
+        # ProcessPowerThrottling = 4, Version = 1, PROCESS_POWER_THROTTLING_EXECUTION_SPEED = 0x1
+        state = PROCESS_POWER_THROTTLING_STATE(1, 0x1, 0x0)
+        kernel32.SetProcessInformation(proc, 4, ctypes.byref(state), ctypes.sizeof(state))
+    except Exception:
+        pass
+
+
 class RemoteItApp(ctk.CTk):
     def __init__(self) -> None:
         super().__init__()
@@ -237,6 +262,9 @@ class RemoteItApp(ctk.CTk):
         self._tray_icon: object | None = None
         self._tray_started = False
         self._update_url = "https://github.com/gl1tch011/RemoteIt/releases/latest"
+        self._ui_queue: queue.SimpleQueue[object] = queue.SimpleQueue()
+        self._shutting_down = False
+        _disable_windows_background_throttling()
 
         self.port = int(os.getenv("REMOTEIT_PORT", "8765"))
         self.lan_url = f"http://{get_lan_ip()}:{self.port}"
@@ -248,10 +276,34 @@ class RemoteItApp(ctk.CTk):
         self.digit_frames: list[ctk.CTkFrame] = []
 
         self._build_ui()
-        agent_main.controller.set_overlay_handler(lambda ev: self.after(0, lambda e=ev: self._handle_overlay(e)))
+        self._drain_ui_queue()
+        self._start_tray()
+        agent_main.controller.set_overlay_handler(lambda ev: self._post_ui(lambda e=ev: self._handle_overlay(e)))
         self._start_services()
         self._start_update_check()
         self.protocol("WM_DELETE_WINDOW", self._on_close)
+
+    def _post_ui(self, fn: object) -> None:
+        if not self._shutting_down:
+            self._ui_queue.put(fn)
+
+    def _drain_ui_queue(self) -> None:
+        if self._shutting_down:
+            return
+        for _ in range(32):
+            try:
+                fn = self._ui_queue.get_nowait()
+            except queue.Empty:
+                break
+            if callable(fn):
+                try:
+                    fn()
+                except Exception:
+                    pass
+        try:
+            self.after(35, self._drain_ui_queue)
+        except Exception:
+            pass
 
     def _build_brand_badge(self, parent: ctk.CTkFrame) -> None:
         png = _asset_path("remoteit.png")
@@ -584,7 +636,7 @@ class RemoteItApp(ctk.CTk):
             self.log_box.insert("1.0", "\n".join(self.activity_lines))
             self.log_box.configure(state="disabled")
 
-        self.after(0, _update)
+        self._post_ui(_update)
 
     def _set_status(self, state: str, code: str | None) -> None:
         def _update() -> None:
@@ -600,7 +652,7 @@ class RemoteItApp(ctk.CTk):
             if code:
                 self._render_code(code)
 
-        self.after(0, _update)
+        self._post_ui(_update)
         if state == "online" and code:
             self._append_log(f"Connected to WAN relay (code {_fmt_code(code)})")
 
@@ -965,7 +1017,7 @@ class RemoteItApp(ctk.CTk):
     def _start_services(self) -> None:
         def _set_pin(new_pin: str) -> None:
             agent_main.active_pin = new_pin
-            self.after(0, lambda: self._render_code(new_pin, flash=True))
+            self._post_ui(lambda: self._render_code(new_pin, flash=True))
 
         def _on_relay_log(method: str, path: str, status: int, ms: float) -> None:
             agent_main.request_logs.appendleft(
@@ -1077,7 +1129,7 @@ class RemoteItApp(ctk.CTk):
                         self.update_banner.configure(text=f"RemoteIt v{ver_str} available → Download")
                         self.update_banner.pack(fill="x", pady=(0, 10), before=self._header)
 
-                    self.after(0, _show)
+                    self._post_ui(_show)
             except Exception:
                 pass
 
@@ -1093,11 +1145,11 @@ class RemoteItApp(ctk.CTk):
             png = _asset_path("remoteit.png")
             img = Image.open(png) if png.exists() else Image.new("RGB", (64, 64), (118, 220, 180))
             menu = pystray.Menu(
-                pystray.MenuItem("Show RemoteIt", lambda: self.after(0, self._show_from_tray), default=True),
-                pystray.MenuItem("Copy Code", lambda: self.after(0, self._copy_code)),
-                pystray.MenuItem("Quit", lambda: self.after(0, self._quit_app)),
+                pystray.MenuItem("Show RemoteIt", lambda: self._post_ui(self._show_from_tray), default=True),
+                pystray.MenuItem("Copy Code", lambda: self._post_ui(self._copy_code)),
+                pystray.MenuItem("Quit", lambda: self._post_ui(self._quit_app)),
             )
-            icon = pystray.Icon("RemoteIt", img, "RemoteIt", menu)
+            icon = pystray.Icon("RemoteIt", img, "RemoteIt · Running in background", menu)
             self._tray_icon = icon
             self._tray_started = True
             threading.Thread(target=icon.run, name="remoteit-tray", daemon=True).start()
@@ -1106,18 +1158,28 @@ class RemoteItApp(ctk.CTk):
             return False
 
     def _show_from_tray(self) -> None:
-        self.deiconify()
-        self.lift()
-        self.focus_force()
+        try:
+            self.deiconify()
+            self.state("normal")
+            self.lift()
+            self.focus_force()
+            _apply_windows_dark_titlebar(self)
+            if self._ico.exists():
+                _apply_window_icon(self, self._ico)
+        except Exception:
+            pass
 
     def _on_close(self) -> None:
         if self._start_tray():
             self.withdraw()
-            self._append_log("Minimized to system tray")
+            self._append_log("Running in system tray")
         else:
-            self._quit_app()
+            # Never kill the background server on X if tray is unavailable; minimize instead
+            self.iconify()
+            self._append_log("Minimized to taskbar (use Quit button to exit)")
 
     def _quit_app(self) -> None:
+        self._shutting_down = True
         try:
             if self._tray_icon is not None:
                 self._tray_icon.stop()  # type: ignore[attr-defined]
