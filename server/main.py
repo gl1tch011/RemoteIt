@@ -532,6 +532,19 @@ def wake_on_lan(body: WolRequest) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+class SystemActionRequest(BaseModel):
+    action: str = Field(min_length=1, max_length=48)
+    state: Literal["on", "off", "toggle", "open"] = "toggle"
+
+
+@app.post("/api/system", dependencies=[Depends(require_pin)])
+def system_action(body: SystemActionRequest) -> dict[str, Any]:
+    try:
+        return controller.system_action(body.action, state=body.state)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 if getattr(sys, "frozen", False):
     WEB_DIR = Path(getattr(sys, "_MEIPASS", ".")) / "web"
 else:

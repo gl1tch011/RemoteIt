@@ -192,6 +192,11 @@ def dispatch_command(
             return 200, controller.clear_shared_file()
         if m == "POST" and path == "/api/wol":
             return 200, controller.send_wol(str(payload.get("mac", "")))
+        if m == "POST" and path == "/api/system":
+            return 200, controller.system_action(
+                str(payload.get("action", "")),
+                state=str(payload.get("state", "toggle")),
+            )
         return 404, {"detail": f"Unknown endpoint {m} {path}"}
     except KeyError as exc:
         return 404, {"detail": str(exc)}

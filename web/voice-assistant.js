@@ -167,6 +167,16 @@
     [/\b(ekran goruntusu|screenshot|ss al)\b/, 'win+shift+s', 'Ekran görüntüsü alınıyor', 'Taking screenshot'],
     [/\b(gorev yoneticisi|task manager)\b/, 'ctrl+shift+esc', 'Görev yöneticisi açıldı', 'Opened Task Manager'],
     [/\b(masaustunu goster|masaustune don|show desktop|minimize all)\b/, 'win+d', 'Masaüstü gösteriliyor', 'Showing desktop'],
+    [/\b(hizli ayarlar|quick settings|action center)\b/, 'win+a', 'Hızlı ayarlar açıldı', 'Opened Quick Settings'],
+    [/\b(bildirimler|bildirimleri ac|notifications|open notifications)\b/, 'win+n', 'Bildirimler açıldı', 'Opened Notifications'],
+    [/\b(pano gecmisi|clipboard history)\b/, 'win+v', 'Pano geçmişi açıldı', 'Opened Clipboard History'],
+    [/\b(pencereyi buyut|tam boy|maximize|maximize window)\b/, 'win+up', 'Pencere büyütüldü', 'Maximized window'],
+    [/\b(pencereyi kucult|simge durumuna|minimize|minimize window)\b/, 'win+down', 'Pencere küçültüldü', 'Minimized window'],
+    [/\b(sola yasla|snap left)\b/, 'win+left', 'Pencere sola yaslandı', 'Snapped window left'],
+    [/\b(saga yasla|snap right)\b/, 'win+right', 'Pencere sağa yaslandı', 'Snapped window right'],
+    [/\b(yeni masaustu|new desktop|new virtual desktop)\b/, 'ctrl+win+d', 'Yeni masaüstü oluşturuldu', 'Created new desktop'],
+    [/\b(sonraki masaustu|next desktop)\b/, 'ctrl+win+right', 'Sonraki masaüstüne geçildi', 'Switched to next desktop'],
+    [/\b(onceki masaustu|previous desktop|prev desktop)\b/, 'ctrl+win+left', 'Önceki masaüstüne geçildi', 'Switched to previous desktop'],
     [/\b(pencere degistir|uygulama degistir|alt tab|switch window)\b/, 'alt+tab', 'Pencere değiştirildi', 'Switched window'],
     [/\b(sekmeyi kapat|sekme kapat|close tab)\b/, 'ctrl+w', 'Sekme kapatıldı', 'Closed tab'],
     [/\b(yeni sekme|new tab)\b/, 'ctrl+t', 'Yeni sekme açıldı', 'Opened new tab'],
@@ -303,10 +313,41 @@
       }
     }
 
+    async function runSystemAction(action, stateVal, trOk, enOk, raw) {
+      const st = ctx.getState();
+      if (st.mode === 'simulated') {
+        return showReply(raw, msg(trOk, enOk), true);
+      }
+      try {
+        const res = await ctx.sendCmd('POST', '/api/system', { action, state: stateVal || 'toggle' });
+        if (res && res.ok === false) {
+          return showReply(raw, res.detail || msg('Bu işlem Windows\'ta destekleniyor.', 'Action not available on this PC.'), false);
+        }
+        if (res && res.device_name) {
+          return showReply(raw, msg(`Ses çıkışı: ${res.device_name}`, `Audio output: ${res.device_name}`), true);
+        }
+        return showReply(raw, msg(trOk, enOk), true);
+      } catch (err) {
+        const errMsg = String(err?.message || '');
+        if (/404|Unknown endpoint/i.test(errMsg)) {
+          // Graceful fallback if PC is still running an older RemoteIt.exe
+          if (action === 'battery_saver' && stateVal !== 'off') {
+            await ctx.setBrightness(30).catch(() => {});
+            return showReply(raw, msg('Parlaklık %30\'a düşürüldü (tam pil tasarrufu için RemoteIt.exe\'yi güncelle).', 'Dimmed to 30% (update RemoteIt.exe for full Windows Battery Saver).'), true);
+          }
+          return showReply(raw, msg('Bu Windows komutu için PC\'deki RemoteIt.exe\'yi güncelle.', 'Update RemoteIt.exe on your PC to use this Windows control.'), false);
+        }
+        return showReply(raw, errMsg || msg('Komut çalıştırılamadı.', 'Command failed.'), false);
+      }
+    }
+
     async function matchAndExecute(rawInput) {
       const raw = String(rawInput || '').trim();
       if (!raw) return;
-      const f = fold(raw);
+      const f = fold(raw)
+        .replace(/^(?:hey siri|ok google|hey remote|lutfen|please|can you|could you|would you|bilgisayarda|pc'?de)\s+/i, '')
+        .replace(/\s+(?:lutfen|please)$/i, '')
+        .trim();
       const st = ctx.getState();
       if (!st.paired) {
         showReply(raw, UI_COPY[lang].pairFirst, false);
@@ -315,6 +356,10 @@
 
       setOrbState('thinking');
       ctx.vibe(10);
+
+      const wantsOff = /\b(kapat|kapali|durdur|devre disi|iptal|off|disable|deactivate|turn off|switch off)\b/.test(f);
+      const wantsOn = /\b(ac|acik|etkinlestir|baslat|on|enable|activate|turn on|switch on)\b/.test(f);
+      const toggleState = wantsOff ? 'off' : wantsOn ? 'on' : 'toggle';
 
       try {
         // 1. Greeting / Help
@@ -325,11 +370,111 @@
           return showReply(
             raw,
             msg(
-              'Ses, müzik, uygulama açma, YouTube, parlaklık, zamanlayıcı, klavye ve sistem kontrolü yapabilirim.',
-              'I can control volume, media, apps, YouTube, brightness, timers, keyboard, windows, and power.'
+              'Ses, müzik, uygulama açma, pil tasarrufu, koyu tema, Wi-Fi, Bluetooth, parlaklık, zamanlayıcı ve Windows kontrolü yapabilirim.',
+              'I can control volume, media, apps, battery saver, dark mode, Wi-Fi, Bluetooth, brightness, windows, and power.'
             ),
             true
           );
+        }
+
+        // 2. Windows System Controls (Battery Saver, Power Plans, Dark Mode, Wi-Fi, Bluetooth, Settings, Folders, Recycle Bin, Audio Switch, Hibernate)
+        if (/(low battery|battery saver|power saver|energy saver|low power|pil tasarruf|guc tasarruf|enerji tasarruf|dusuk guc|dusuk pil|batarya tasarruf)/.test(f)) {
+          const target = wantsOff ? 'off' : 'on';
+          return await runSystemAction(
+            'battery_saver',
+            target,
+            target === 'on' ? 'Pil tasarrufu modu açıldı.' : 'Pil tasarrufu modu kapatıldı.',
+            target === 'on' ? 'Battery saver mode turned on.' : 'Battery saver mode turned off.',
+            raw
+          );
+        }
+        if (/(high performance|yuksek performans|performans modu)/.test(f)) {
+          return await runSystemAction('high_performance', 'on', 'Yüksek performans güç planı aktif.', 'Switched to High Performance power plan.', raw);
+        }
+        if (/(balanced mode|balanced power|dengeli mod|dengeli guc)/.test(f)) {
+          return await runSystemAction('balanced', 'on', 'Dengeli güç planı aktif.', 'Switched to Balanced power plan.', raw);
+        }
+        if (/(dark mode|dark theme|karanlik mod|koyu tema|koyu mod|gece modu)/.test(f)) {
+          const target = wantsOff ? 'off' : 'on';
+          return await runSystemAction(
+            'dark_mode',
+            target,
+            target === 'on' ? 'Windows koyu tema açıldı.' : 'Windows aydınlık tema açıldı.',
+            target === 'on' ? 'Windows Dark Mode enabled.' : 'Windows Light Mode enabled.',
+            raw
+          );
+        }
+        if (/(light mode|light theme|aydinlik mod|acik tema|gunduz modu)/.test(f)) {
+          return await runSystemAction('dark_mode', 'off', 'Windows aydınlık tema açıldı.', 'Windows Light Mode enabled.', raw);
+        }
+        if (/(night light|gece isigi|mavi isik)/.test(f)) {
+          return await runSystemAction('night_light', 'open', 'Gece ışığı ayarları açıldı.', 'Opened Night Light settings.', raw);
+        }
+        if (/(do not disturb|focus assist|rahatsiz etme|odaklanma yardimi)/.test(f)) {
+          return await runSystemAction('do_not_disturb', 'open', 'Rahatsız Etme ayarları açıldı.', 'Opened Do Not Disturb settings.', raw);
+        }
+        if (/(airplane mode|ucak modu)/.test(f)) {
+          return await runSystemAction('airplane_mode', 'open', 'Uçak modu ayarları açıldı.', 'Opened Airplane Mode settings.', raw);
+        }
+        if (/\b(wi-?fi|vayfay)\b/.test(f)) {
+          if (/(ayar|settings)/.test(f)) {
+            return await runSystemAction('settings_wifi', 'open', 'Wi-Fi ayarları açıldı.', 'Opened Wi-Fi settings.', raw);
+          }
+          return await runSystemAction(
+            'wifi',
+            toggleState,
+            toggleState === 'off' ? 'Wi-Fi kapatıldı.' : toggleState === 'on' ? 'Wi-Fi açıldı.' : 'Wi-Fi ayarları açıldı.',
+            toggleState === 'off' ? 'Wi-Fi turned off.' : toggleState === 'on' ? 'Wi-Fi turned on.' : 'Opened Wi-Fi settings.',
+            raw
+          );
+        }
+        if (/\b(bluetooth|blutut)\b/.test(f)) {
+          if (/(ayar|settings)/.test(f)) {
+            return await runSystemAction('settings_bluetooth', 'open', 'Bluetooth ayarları açıldı.', 'Opened Bluetooth settings.', raw);
+          }
+          return await runSystemAction(
+            'bluetooth',
+            toggleState,
+            toggleState === 'off' ? 'Bluetooth kapatıldı.' : toggleState === 'on' ? 'Bluetooth açıldı.' : 'Bluetooth ayarları açıldı.',
+            toggleState === 'off' ? 'Bluetooth turned off.' : toggleState === 'on' ? 'Bluetooth turned on.' : 'Opened Bluetooth settings.',
+            raw
+          );
+        }
+        if (/(cop kutusunu bosalt|geri donusumu bosalt|empty recycle bin|empty trash|clear recycle bin)/.test(f)) {
+          return await runSystemAction('empty_recycle_bin', 'open', 'Çöp kutusu boşaltıldı.', 'Recycle Bin emptied.', raw);
+        }
+        if (/(cop kutusunu ac|geri donusum|open recycle bin|recycle bin|trash)/.test(f)) {
+          return await runSystemAction('open_recycle_bin', 'open', 'Çöp kutusu açıldı.', 'Opened Recycle Bin.', raw);
+        }
+        if (/(indirilenler|downloads folder|open downloads)/.test(f)) {
+          return await runSystemAction('open_downloads', 'open', 'İndirilenler klasörü açıldı.', 'Opened Downloads folder.', raw);
+        }
+        if (/(belgeler|documents folder|open documents)/.test(f)) {
+          return await runSystemAction('open_documents', 'open', 'Belgeler klasörü açıldı.', 'Opened Documents folder.', raw);
+        }
+        if (/(denetim masasi|control panel)/.test(f)) {
+          return await runSystemAction('open_control_panel', 'open', 'Denetim Masası açıldı.', 'Opened Control Panel.', raw);
+        }
+        if (/(windows update|guncelleme|guncellemeleri)/.test(f)) {
+          return await runSystemAction('settings_update', 'open', 'Windows Update açıldı.', 'Opened Windows Update.', raw);
+        }
+        if (/(ses cikisini degistir|kulakliga gec|hoparlore gec|switch audio|switch output|switch to headphones|switch to speakers|change audio)/.test(f)) {
+          return await runSystemAction('switch_audio_next', 'toggle', 'Ses çıkışı değiştirildi.', 'Switched audio output.', raw);
+        }
+        if (/(hazirda beklet|hibernate)/.test(f)) {
+          return await runSystemAction('hibernate', 'on', 'Bilgisayar hazırda bekletiliyor.', 'Hibernating PC.', raw);
+        }
+        if (/(pil ayarlari|battery settings|power settings)/.test(f)) {
+          return await runSystemAction('settings_battery', 'open', 'Pil ayarları açıldı.', 'Opened Battery & Power settings.', raw);
+        }
+        if (/(ekran ayarlari|display settings)/.test(f)) {
+          return await runSystemAction('settings_display', 'open', 'Ekran ayarları açıldı.', 'Opened Display settings.', raw);
+        }
+        if (/(ses ayarlari|sound settings|audio settings)/.test(f)) {
+          return await runSystemAction('settings_sound', 'open', 'Ses ayarları açıldı.', 'Opened Sound settings.', raw);
+        }
+        if (/\b(ayarlari ac|ayarlar|open settings|windows settings|\bsettings\b)\b/.test(f) && !/(quick|hizli)/.test(f)) {
+          return await runSystemAction('settings', 'open', 'Windows Ayarları açıldı.', 'Opened Windows Settings.', raw);
         }
 
         // 2. System status / Now playing
@@ -672,7 +817,17 @@
           }
         }
 
-        // 23. Smart Fallback -> Google Search on PC
+        // 23. Smart Fallback -> Don't Google-search unrecognized OS/device commands!
+        const looksLikeControlCmd =
+          /^(switch|turn|enable|disable|toggle|activate|deactivate|set|change|open|close|start|stop)\s+(on|off|the|my|windows|pc|computer|screen|system|mode)\b/.test(f) ||
+          /\b(mode|modu|modunu|ayari|ayarini|etkinlestir|devre disi)\b/.test(f);
+        if (looksLikeControlCmd) {
+          return showReply(
+            raw,
+            msg('Bu komutu anlayamadım. Farklı şekilde söyler misin?', 'I didn\'t recognize that control command. Try phrasing it differently.'),
+            false
+          );
+        }
         await ctx.run(`Search: "${raw}"`, 'POST', '/api/open-url', { url: raw });
         return showReply(raw, msg(`Bilgisayarda "${raw}" aranıyor.`, `Searching "${raw}" on PC.`), true);
       } catch (err) {

@@ -1578,3 +1578,199 @@ class SystemController:
                 sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
                 sock.sendto(packet, ("255.255.255.255", 9))
         return {"ok": True, "mac": formatted, "bytes": len(packet)}
+
+    # --- Deep Windows / OS System Controls ---
+
+    def _open_uri(self, uri: str) -> bool:
+        if self.dry_run:
+            return True
+        if SYSTEM == "Windows":
+            if hasattr(os, "startfile"):
+                try:
+                    os.startfile(uri)  # type: ignore[attr-defined]
+                    return True
+                except OSError:
+                    pass
+            return self._run_quiet(["cmd", "/c", "start", "", uri])
+        return False
+
+    def system_action(self, action: str, state: str = "toggle") -> dict[str, Any]:
+        act = str(action or "").strip().lower()
+        st = str(state or "toggle").strip().lower()
+        if st not in {"on", "off", "toggle", "open"}:
+            st = "toggle"
+
+        valid = {
+            "battery_saver",
+            "power_saver",
+            "balanced",
+            "high_performance",
+            "dark_mode",
+            "wifi",
+            "bluetooth",
+            "night_light",
+            "do_not_disturb",
+            "airplane_mode",
+            "settings",
+            "settings_wifi",
+            "settings_bluetooth",
+            "settings_battery",
+            "settings_display",
+            "settings_sound",
+            "settings_apps",
+            "settings_update",
+            "empty_recycle_bin",
+            "open_recycle_bin",
+            "open_downloads",
+            "open_documents",
+            "open_desktop",
+            "open_control_panel",
+            "open_task_manager",
+            "hibernate",
+            "switch_audio_next",
+        }
+        if act not in valid:
+            raise ValueError(f"Unsupported system action: {act}")
+
+        if self.dry_run:
+            return {"ok": True, "action": act, "state": st, "dry_run": True}
+
+        if act == "switch_audio_next":
+            devs = self.list_audio_devices()
+            if len(devs) < 2:
+                return {"ok": False, "action": act, "detail": "Only one audio output found"}
+            cur_idx = next((i for i, d in enumerate(devs) if d.get("default")), 0)
+            nxt = devs[(cur_idx + 1) % len(devs)]
+            res = self.set_audio_device(nxt["id"])
+            res["device_name"] = nxt["name"]
+            return res
+
+        if act == "hibernate":
+            if SYSTEM == "Windows":
+                self._run_quiet(["shutdown", "/h"])
+            elif SYSTEM == "Linux":
+                self._run_quiet(["systemctl", "hibernate"])
+            else:
+                self._run_quiet(["pmset", "sleepnow"])
+            return {"ok": True, "action": act}
+
+        if SYSTEM != "Windows":
+            return {"ok": False, "action": act, "detail": f"{act} is currently optimized for Windows"}
+
+        # --- Windows-native implementations ---
+        if act in {"battery_saver", "power_saver"}:
+            turn_on = st != "off"
+            if turn_on:
+                # Set Windows Energy Saver threshold to 100% on battery + switch to Power Saver plan
+                self._run_sync(["powercfg", "/setdcvalueindex", "SCHEME_CURRENT", "SUB_ENERGYSAVER", "ESBATTTHRESHOLD", "100"])
+                self._run_sync(["powercfg", "/setactive", "SCHEME_CURRENT"])
+                self._run_sync(["powercfg", "/setactive", "a1841308-3541-4fab-bc81-f71556f20b4a"])
+            else:
+                self._run_sync(["powercfg", "/setdcvalueindex", "SCHEME_CURRENT", "SUB_ENERGYSAVER", "ESBATTTHRESHOLD", "20"])
+                self._run_sync(["powercfg", "/setactive", "381b4222-f694-41f0-9685-ff5bb260df2e"])
+            return {"ok": True, "action": act, "state": "on" if turn_on else "off"}
+
+        if act == "balanced":
+            self._run_sync(["powercfg", "/setactive", "381b4222-f694-41f0-9685-ff5bb260df2e"])
+            return {"ok": True, "action": act, "state": "on"}
+
+        if act == "high_performance":
+            self._run_sync(["powercfg", "/setactive", "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c"])
+            return {"ok": True, "action": act, "state": "on"}
+
+        if act == "dark_mode":
+            try:
+                import winreg  # type: ignore
+
+                key_path = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path, 0, winreg.KEY_READ | winreg.KEY_WRITE) as key:
+                    if st == "toggle":
+                        try:
+                            cur, _ = winreg.QueryValueEx(key, "AppsUseLightTheme")
+                            light_val = 0 if int(cur) != 0 else 1
+                        except OSError:
+                            light_val = 0
+                    else:
+                        light_val = 0 if st == "on" else 1
+                    winreg.SetValueEx(key, "AppsUseLightTheme", 0, winreg.REG_DWORD, light_val)
+                    winreg.SetValueEx(key, "SystemUsesLightTheme", 0, winreg.REG_DWORD, light_val)
+                # Broadcast WM_SETTINGCHANGE so Explorer/Taskbar updates immediately
+                try:
+                    import ctypes
+
+                    ctypes.windll.user32.SendMessageTimeoutW(0xFFFF, 0x001A, 0, "ImmersiveColorSet", 0x0002, 1000, None)
+                except Exception:
+                    pass
+                return {"ok": True, "action": act, "state": "on" if light_val == 0 else "off"}
+            except Exception as exc:
+                return {"ok": False, "action": act, "detail": str(exc)}
+
+        if act == "empty_recycle_bin":
+            try:
+                import ctypes
+
+                # SHERB_NOCONFIRMATION (1) | SHERB_NOPROGRESSUI (2) | SHERB_NOSOUND (4) = 7
+                ctypes.windll.shell32.SHEmptyRecycleBinW(None, None, 0x0007)
+                return {"ok": True, "action": act}
+            except Exception as exc:
+                return {"ok": False, "action": act, "detail": str(exc)}
+
+        if act == "wifi":
+            if st in {"on", "off"}:
+                arg = "enabled" if st == "on" else "disabled"
+                self._run_sync(["netsh", "interface", "set", "interface", "Wi-Fi", arg])
+            else:
+                self._open_uri("ms-settings:network-wifi")
+            return {"ok": True, "action": act, "state": st}
+
+        if act == "bluetooth":
+            if st in {"on", "off"}:
+                target = "On" if st == "on" else "Off"
+                ps = (
+                    "Add-Type -AssemblyName System.Runtime.WindowsRuntime; "
+                    "$asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | ? { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]; "
+                    "Function Await($WinRtTask, $ResultType) { $m = $asTask.MakeGenericMethod($ResultType); $t = $m.Invoke($null, @($WinRtTask)); $t.Wait(-1) | Out-Null; $t.Result }; "
+                    "[Windows.Devices.Radios.Radio,Windows.System.Devices,ContentType=WindowsRuntime] | Out-Null; "
+                    "[Windows.Devices.Radios.RadioAccessStatus,Windows.System.Devices,ContentType=WindowsRuntime] | Out-Null; "
+                    "[Windows.Devices.Radios.RadioState,Windows.System.Devices,ContentType=WindowsRuntime] | Out-Null; "
+                    "Await ([Windows.Devices.Radios.Radio]::RequestAccessAsync()) ([Windows.Devices.Radios.RadioAccessStatus]) | Out-Null; "
+                    "$radios = Await ([Windows.Devices.Radios.Radio]::GetRadiosAsync()) ([System.Collections.Generic.IReadOnlyList[Windows.Devices.Radios.Radio]]); "
+                    "$bt = $radios | ? { $_.Kind -eq 'Bluetooth' }; "
+                    f"if ($bt) {{ Await ($bt.SetStateAsync('{target}')) ([Windows.Devices.Radios.RadioAccessStatus]) | Out-Null }}"
+                )
+                self._run_quiet(["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps])
+            else:
+                self._open_uri("ms-settings:bluetooth")
+            return {"ok": True, "action": act, "state": st}
+
+        uri_map = {
+            "night_light": "ms-settings:nightlight",
+            "do_not_disturb": "ms-settings:quiethours",
+            "airplane_mode": "ms-settings:network-airplanemode",
+            "settings": "ms-settings:",
+            "settings_wifi": "ms-settings:network-wifi",
+            "settings_bluetooth": "ms-settings:bluetooth",
+            "settings_battery": "ms-settings:powersleep",
+            "settings_display": "ms-settings:display",
+            "settings_sound": "ms-settings:sound",
+            "settings_apps": "ms-settings:appsfeatures",
+            "settings_update": "ms-settings:windowsupdate",
+        }
+        if act in uri_map:
+            self._open_uri(uri_map[act])
+            return {"ok": True, "action": act}
+
+        cmd_map = {
+            "open_recycle_bin": ["explorer", "shell:RecycleBinFolder"],
+            "open_downloads": ["explorer", "shell:Downloads"],
+            "open_documents": ["explorer", "shell:Personal"],
+            "open_desktop": ["explorer", "shell:Desktop"],
+            "open_control_panel": ["control"],
+            "open_task_manager": ["taskmgr"],
+        }
+        if act in cmd_map:
+            self._run_quiet(cmd_map[act])
+            return {"ok": True, "action": act}
+
+        return {"ok": False, "action": act}
+
