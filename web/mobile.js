@@ -2067,6 +2067,131 @@
     run(`Sent magic packet to ${mac}`, 'POST', '/api/wol', { mac });
   });
 
+  // --- PWA Add to Home Screen (Android native prompt + iOS/fallback guide) ---
+  (() => {
+    const DISMISS_KEY = 'remoteit_install_dismissed';
+    const DISMISS_MS = 7 * 24 * 60 * 60 * 1000;
+    const ua = navigator.userAgent || '';
+    const isIos = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const isIosNonSafari = isIos && /CriOS|FxiOS|EdgiOS|OPiOS|DuckDuckGo|Instagram|FBAN|FBAV/i.test(ua);
+    const standaloneMq = window.matchMedia ? window.matchMedia('(display-mode: standalone)') : null;
+    const isStandalone = () =>
+      Boolean((standaloneMq && standaloneMq.matches) || window.navigator.standalone === true || document.referrer.startsWith('android-app://'));
+
+    const topBtn = $('mInstallTopBtn');
+    const banner = $('mInstallBanner');
+    const bannerBtn = $('mInstallBannerBtn');
+    const bannerClose = $('mInstallBannerClose');
+    const card = $('mInstallCard');
+    const cardBtn = $('mInstallCardBtn');
+    const sheet = $('mInstallSheet');
+    const sheetBackdrop = $('mInstallSheetBackdrop');
+    const sheetDone = $('mInstallSheetDone');
+    const stepsIos = $('mInstallStepsIos');
+    const stepsOther = $('mInstallStepsOther');
+    const iosNote = $('mInstallIosNote');
+
+    let deferredPrompt = null;
+    let installed = isStandalone();
+
+    function isBannerDismissed() {
+      try {
+        const ts = Number(localStorage.getItem(DISMISS_KEY) || 0);
+        return ts > 0 && Date.now() - ts < DISMISS_MS;
+      } catch {
+        return false;
+      }
+    }
+
+    function syncInstallUi() {
+      const show = !installed && !isStandalone();
+      if (topBtn) topBtn.hidden = !show;
+      if (card) card.hidden = !show;
+      if (banner) banner.hidden = !show || isBannerDismissed();
+    }
+
+    function openInstallSheet() {
+      if (!sheet) return;
+      if (stepsIos) stepsIos.hidden = !isIos;
+      if (stepsOther) stepsOther.hidden = isIos;
+      if (iosNote) iosNote.hidden = !isIosNonSafari;
+      sheet.hidden = false;
+      if (window.RemoteItI18n && window.RemoteItI18n.apply) {
+        window.RemoteItI18n.apply(sheet);
+      }
+    }
+
+    function closeInstallSheet() {
+      if (sheet) sheet.hidden = true;
+    }
+
+    async function triggerInstall() {
+      vibe(10);
+      if (deferredPrompt) {
+        const promptEvent = deferredPrompt;
+        deferredPrompt = null;
+        try {
+          await promptEvent.prompt();
+          const choice = await promptEvent.userChoice;
+          if (choice && choice.outcome === 'accepted') {
+            installed = true;
+            syncInstallUi();
+            const msg = window.RemoteItI18n
+              ? window.RemoteItI18n.t('Added to Home Screen!', 'Ana ekrana eklendi!')
+              : 'Added to Home Screen!';
+            toast(msg);
+          }
+        } catch {
+          openInstallSheet();
+        }
+        return;
+      }
+      openInstallSheet();
+    }
+
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredPrompt = e;
+      syncInstallUi();
+    });
+
+    window.addEventListener('appinstalled', () => {
+      deferredPrompt = null;
+      installed = true;
+      closeInstallSheet();
+      syncInstallUi();
+      const msg = window.RemoteItI18n
+        ? window.RemoteItI18n.t('Added to Home Screen!', 'Ana ekrana eklendi!')
+        : 'Added to Home Screen!';
+      toast(msg);
+    });
+
+    if (standaloneMq && standaloneMq.addEventListener) {
+      standaloneMq.addEventListener('change', () => {
+        installed = isStandalone();
+        syncInstallUi();
+      });
+    }
+
+    if (topBtn) topBtn.addEventListener('click', triggerInstall);
+    if (bannerBtn) bannerBtn.addEventListener('click', triggerInstall);
+    if (cardBtn) cardBtn.addEventListener('click', triggerInstall);
+    if (bannerClose) {
+      bannerClose.addEventListener('click', () => {
+        vibe(6);
+        try { localStorage.setItem(DISMISS_KEY, String(Date.now())); } catch {}
+        if (banner) banner.hidden = true;
+      });
+    }
+    if (sheetBackdrop) sheetBackdrop.addEventListener('click', closeInstallSheet);
+    if (sheetDone) sheetDone.addEventListener('click', closeInstallSheet);
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && sheet && !sheet.hidden) closeInstallSheet();
+    });
+
+    syncInstallUi();
+  })();
+
   renderApps();
   renderMacros();
   render();

@@ -277,6 +277,29 @@
     'More': 'Diğer',
     'Deck': 'Deck',
     'Voice Assistant': 'Sesli Asistan',
+
+    // PWA Add to Home Screen
+    'Install': 'Yükle',
+    'Add to Home Screen': 'Ana Ekrana Ekle',
+    'Use RemoteIt like a native app': 'RemoteIt\'i uygulama gibi kullan',
+    'Home Screen App': 'Ana Ekran Uygulaması',
+    'Install RemoteIt on your home screen for instant full-screen access.':
+      'Tam ekran hızlı erişim için RemoteIt\'i ana ekranına yükle.',
+    'Add RemoteIt to Home Screen': 'RemoteIt\'i Ana Ekrana Ekle',
+    'Launch full-screen with one tap — no app store needed.':
+      'Tek dokunuşla tam ekran aç — uygulama mağazası gerekmez.',
+    'Tap Share in Safari\'s toolbar': 'Safari araç çubuğunda Paylaş\'a dokun',
+    'Scroll down and tap Add to Home Screen': 'Aşağı kaydır ve Ana Ekrana Ekle\'ye dokun',
+    'Tap Add in the top-right corner': 'Sağ üst köşedeki Ekle\'ye dokun',
+    'On iPhone, open this page in Safari to add it to your Home Screen.':
+      'iPhone\'da ana ekrana eklemek için bu sayfayı Safari\'de aç.',
+    'Tap the browser menu (⋮) in the top-right corner':
+      'Sağ üst köşedeki tarayıcı menüsüne (⋮) dokun',
+    'Tap Add to Home screen or Install app':
+      'Ana ekrana ekle veya Uygulamayı yükle\'ye dokun',
+    'Tap Install to confirm': 'Onaylamak için Yükle\'ye dokun',
+    'Got it': 'Anladım',
+    'Added to Home Screen!': 'Ana ekrana eklendi!',
   };
 
   function detectDefaultLang() {
