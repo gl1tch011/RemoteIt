@@ -309,11 +309,16 @@
 
   let volDragging = false;
   let lastVolEditAt = 0;
+  let brightDragging = false;
+  let lastBrightEditAt = 0;
 
   function applyStatus(s) {
     if (!volDragging && Date.now() - lastVolEditAt > 1800) {
       if (s.volume !== undefined && s.volume !== null) st.volume = Number(s.volume);
       st.muted = Boolean(s.muted);
+    }
+    if (!brightDragging && Date.now() - lastBrightEditAt > 1800) {
+      if (s.brightness !== undefined && s.brightness !== null) st.brightness = Number(s.brightness);
     }
     st.cpu = Math.round(s.cpu_percent ?? st.cpu);
     st.ram = Math.round(s.memory_percent ?? st.ram);
@@ -511,6 +516,10 @@
     vEl.textContent = st.muted ? 'MUTED' : `${st.volume}%`;
     vEl.classList.toggle('is-muted', st.muted);
     $('mVolSlider').value = String(st.muted ? 0 : st.volume);
+    if (!brightDragging && $('mBrightSlider')) {
+      $('mBrightSlider').value = String(st.brightness);
+    }
+    if ($('mBrightVal')) $('mBrightVal').textContent = `${st.brightness}%`;
     $('mMuteBtn').classList.toggle('is-danger', st.muted);
     const dm = $('mDeckMute');
     if (dm) {
@@ -952,11 +961,18 @@
   });
 
   // Brightness
+  $('mBrightSlider').addEventListener('pointerdown', () => { brightDragging = true; });
+  $('mBrightSlider').addEventListener('pointerup', () => { brightDragging = false; lastBrightEditAt = Date.now(); });
+  $('mBrightSlider').addEventListener('pointercancel', () => { brightDragging = false; });
   $('mBrightSlider').addEventListener('input', (e) => {
+    brightDragging = true;
+    lastBrightEditAt = Date.now();
     st.brightness = Number(e.target.value);
     $('mBrightVal').textContent = `${st.brightness}%`;
   });
   $('mBrightSlider').addEventListener('change', (e) => {
+    brightDragging = false;
+    lastBrightEditAt = Date.now();
     run(`Brightness ${e.target.value}%`, 'POST', '/api/brightness', { level: Number(e.target.value) });
   });
 

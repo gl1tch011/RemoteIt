@@ -742,20 +742,35 @@ class SystemController:
         except Exception:
             pass
 
+    @staticmethod
+    def _get_win_endpoint_volume():
+        """Return Windows IAudioEndpointVolume across pycaw 2024 and 2025+ APIs."""
+        import comtypes  # type: ignore
+        from ctypes import POINTER, cast
+        from pycaw.pycaw import AudioUtilities, IAudioEndpointVolume  # type: ignore
+
+        speakers = AudioUtilities.GetSpeakers()
+        if speakers is None:
+            return None
+        endpoint = getattr(speakers, "EndpointVolume", None)
+        if endpoint is not None:
+            return endpoint
+        dev = getattr(speakers, "_dev", speakers)
+        interface = dev.Activate(IAudioEndpointVolume._iid_, comtypes.CLSCTX_ALL, None)
+        return cast(interface, POINTER(IAudioEndpointVolume))
+
     def _read_win_volume(self) -> tuple[int, bool] | None:
         """Read exact Windows master volume (0..100) and mute state via pycaw."""
         if self.dry_run or SYSTEM != "Windows":
             return None
         try:
             import comtypes  # type: ignore
-            from ctypes import POINTER, cast
-            from pycaw.pycaw import AudioUtilities, IAudioEndpointVolume  # type: ignore
 
             comtypes.CoInitialize()
             try:
-                speakers = AudioUtilities.GetSpeakers()
-                interface = speakers.Activate(IAudioEndpointVolume._iid_, comtypes.CLSCTX_ALL, None)
-                endpoint = cast(interface, POINTER(IAudioEndpointVolume))
+                endpoint = self._get_win_endpoint_volume()
+                if endpoint is None:
+                    return None
                 level = int(round(float(endpoint.GetMasterVolumeLevelScalar()) * 100.0))
                 muted = bool(endpoint.GetMute())
                 return max(0, min(100, level)), muted
@@ -770,14 +785,12 @@ class SystemController:
             return False
         try:
             import comtypes  # type: ignore
-            from ctypes import POINTER, cast
-            from pycaw.pycaw import AudioUtilities, IAudioEndpointVolume  # type: ignore
 
             comtypes.CoInitialize()
             try:
-                speakers = AudioUtilities.GetSpeakers()
-                interface = speakers.Activate(IAudioEndpointVolume._iid_, comtypes.CLSCTX_ALL, None)
-                endpoint = cast(interface, POINTER(IAudioEndpointVolume))
+                endpoint = self._get_win_endpoint_volume()
+                if endpoint is None:
+                    return False
                 endpoint.SetMasterVolumeLevelScalar(max(0.0, min(1.0, level / 100.0)), None)
                 endpoint.SetMute(1 if muted else 0, None)
                 return True
@@ -1054,6 +1067,7 @@ class SystemController:
             pass
 
         live_vol = self._read_win_volume()
+        live_bright = self._read_win_brightness()
         with self._lock:
             if live_vol is not None:
                 self._volume, self._muted = live_vol
@@ -1073,6 +1087,7 @@ class SystemController:
             "battery_percent": battery_percent,
             "volume": vol,
             "muted": muted,
+            "brightness": live_bright,
             "blackout": bool(getattr(self, "_blackout", False)),
             "now_playing": self.get_now_playing(),
             "power_timer": timer_info,
@@ -1431,8 +1446,72 @@ class SystemController:
         except Exception:
             return False
 
+    def _read_win_brightness(self) -> int | None:
+        """Read exact Windows screen brightness (0..100) via Dxva2 or WMI (cached 4s)."""
+        if self.dry_run:
+            return getattr(self, "_brightness", 70)
+        if SYSTEM != "Windows":
+            return getattr(self, "_brightness", None)
+        now = time.monotonic()
+        cached_val = getattr(self, "_brightness_cache_val", None)
+        cached_at = getattr(self, "_brightness_cache_at", 0.0)
+        if cached_val is not None and (now - cached_at) < 4.0:
+            return cached_val
+        val: int | None = None
+        # 1. Fast native Win32 Dxva2 DDC/CI (~2ms on external monitors)
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            class PHYSICAL_MONITOR(ctypes.Structure):
+                _fields_ = [("hPhysicalMonitor", wintypes.HANDLE), ("szPhysicalMonitorDescription", wintypes.WCHAR * 128)]
+
+            user32 = ctypes.windll.user32
+            dxva2 = ctypes.windll.dxva2
+            hmon = user32.MonitorFromWindow(user32.GetDesktopWindow(), 1)
+            if hmon:
+                count = wintypes.DWORD(0)
+                if dxva2.GetNumberOfPhysicalMonitorsFromHMONITOR(hmon, ctypes.byref(count)) and count.value > 0:
+                    arr = (PHYSICAL_MONITOR * count.value)()
+                    if dxva2.GetPhysicalMonitorsFromHMONITOR(hmon, count.value, arr):
+                        try:
+                            lo, cur, hi = wintypes.DWORD(0), wintypes.DWORD(0), wintypes.DWORD(0)
+                            if dxva2.GetMonitorBrightness(arr[0].hPhysicalMonitor, ctypes.byref(lo), ctypes.byref(cur), ctypes.byref(hi)):
+                                span = max(1, int(hi.value) - int(lo.value))
+                                val = max(0, min(100, int(round((int(cur.value) - int(lo.value)) * 100.0 / span))))
+                        finally:
+                            dxva2.DestroyPhysicalMonitors(count.value, arr)
+        except Exception:
+            pass
+        # 2. Fallback: WMI WmiMonitorBrightness for laptop internal displays
+        if val is None:
+            try:
+                kw: dict[str, Any] = {"capture_output": True, "text": True, "timeout": 2.5}
+                if hasattr(subprocess, "CREATE_NO_WINDOW"):
+                    kw["creationflags"] = subprocess.CREATE_NO_WINDOW
+                res = subprocess.run(
+                    [
+                        "powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command",
+                        "(Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightness | Select-Object -First 1).CurrentBrightness",
+                    ],
+                    **kw,
+                )
+                out = (res.stdout or "").strip()
+                if out.isdigit():
+                    val = max(0, min(100, int(out)))
+            except Exception:
+                pass
+        if val is not None:
+            self._brightness = val
+            self._brightness_cache_val = val
+            self._brightness_cache_at = now
+        return val if val is not None else getattr(self, "_brightness", None)
+
     def set_brightness(self, level: int) -> dict[str, Any]:
         lvl = max(5, min(100, int(level)))
+        self._brightness = lvl
+        self._brightness_cache_val = lvl
+        self._brightness_cache_at = time.monotonic()
         if self.dry_run:
             return {"brightness": lvl, "supported": True}
         supported = False
@@ -1513,16 +1592,13 @@ class SystemController:
             # Prefer pycaw IAudioEndpointVolume.SetMute(1) — strictly idempotent, never unmutes!
             try:
                 import comtypes  # type: ignore
-                from ctypes import POINTER, cast
-                from pycaw.pycaw import AudioUtilities, IAudioEndpointVolume  # type: ignore
 
                 comtypes.CoInitialize()
                 try:
-                    speakers = AudioUtilities.GetSpeakers()
-                    interface = speakers.Activate(IAudioEndpointVolume._iid_, comtypes.CLSCTX_ALL, None)
-                    endpoint = cast(interface, POINTER(IAudioEndpointVolume))
-                    endpoint.SetMute(1, None)
-                    return
+                    endpoint = self._get_win_endpoint_volume()
+                    if endpoint is not None:
+                        endpoint.SetMute(1, None)
+                        return
                 finally:
                     comtypes.CoUninitialize()
             except Exception:
