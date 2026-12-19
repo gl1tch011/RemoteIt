@@ -1301,14 +1301,122 @@ class RemoteItApp(ctk.CTk):
         except Exception:
             pass
 
-    def _on_close(self) -> None:
+    def _hide_to_tray(self) -> None:
         if self._start_tray():
             self.withdraw()
             self._append_log("Running in system tray")
         else:
-            # Never kill the background server on X if tray is unavailable; minimize instead
             self.iconify()
             self._append_log("Minimized to taskbar (use Quit button to exit)")
+
+    def _on_close(self) -> None:
+        if hasattr(self, "_close_dlg") and self._close_dlg is not None and self._close_dlg.winfo_exists():
+            self._close_dlg.lift()
+            self._close_dlg.focus_force()
+            return
+
+        dlg = ctk.CTkToplevel(self)
+        dlg.title("Close RemoteIt?")
+        self.update_idletasks()
+        w, h = 348, 204
+        px = self.winfo_rootx() + (self.winfo_width() - w) // 2
+        py = self.winfo_rooty() + (self.winfo_height() - h) // 2
+        dlg.geometry(f"{w}x{h}+{max(40, px)}+{max(40, py)}")
+        dlg.resizable(False, False)
+        dlg.configure(fg_color=BG)
+        dlg.transient(self)
+        dlg.grab_set()
+        _apply_windows_dark_titlebar(dlg)
+        _apply_window_icon(dlg, self._ico)
+        self._close_dlg = dlg
+
+        wrap = ctk.CTkFrame(dlg, fg_color="transparent")
+        wrap.pack(fill="both", expand=True, padx=20, pady=18)
+
+        ctk.CTkLabel(
+            wrap,
+            text="Close RemoteIt?",
+            text_color=TEXT,
+            font=ctk.CTkFont(size=16, weight="bold"),
+        ).pack(anchor="w")
+        ctk.CTkLabel(
+            wrap,
+            text="Keep running in the system tray so your phone stays connected, or quit completely?",
+            text_color=MUTED,
+            font=ctk.CTkFont(size=12),
+            wraplength=308,
+            justify="left",
+        ).pack(anchor="w", pady=(6, 18))
+
+        def _do_tray() -> None:
+            try:
+                dlg.destroy()
+            except Exception:
+                pass
+            self._close_dlg = None
+            self._hide_to_tray()
+
+        def _do_quit() -> None:
+            try:
+                dlg.destroy()
+            except Exception:
+                pass
+            self._close_dlg = None
+            self._quit_app()
+
+        def _do_cancel(_ev: object = None) -> None:
+            try:
+                dlg.destroy()
+            except Exception:
+                pass
+            self._close_dlg = None
+
+        row = ctk.CTkFrame(wrap, fg_color="transparent")
+        row.pack(fill="x", pady=(0, 8))
+        row.grid_columnconfigure((0, 1), weight=1)
+
+        ctk.CTkButton(
+            row,
+            text="Minimize to Tray",
+            height=38,
+            corner_radius=10,
+            fg_color=MINT,
+            hover_color="#90E6C3",
+            text_color=PRIMARY_INK,
+            font=ctk.CTkFont(size=12, weight="bold"),
+            command=_do_tray,
+        ).grid(row=0, column=0, sticky="ew", padx=(0, 6))
+
+        ctk.CTkButton(
+            row,
+            text="Quit Completely",
+            height=38,
+            corner_radius=10,
+            fg_color=ERR_BG,
+            hover_color=ERR_BORDER,
+            border_width=1,
+            border_color=ERR_BORDER,
+            text_color=ERR,
+            font=ctk.CTkFont(size=12, weight="bold"),
+            command=_do_quit,
+        ).grid(row=0, column=1, sticky="ew", padx=(6, 0))
+
+        ctk.CTkButton(
+            wrap,
+            text="Cancel",
+            height=30,
+            corner_radius=9,
+            fg_color=CARD_ALT,
+            hover_color=BORDER,
+            border_width=1,
+            border_color=BORDER,
+            text_color=MUTED,
+            font=ctk.CTkFont(size=11, weight="bold"),
+            command=_do_cancel,
+        ).pack(fill="x")
+
+        dlg.bind("<Escape>", _do_cancel)
+        dlg.protocol("WM_DELETE_WINDOW", _do_cancel)
 
     def _quit_app(self) -> None:
         self._shutting_down = True
