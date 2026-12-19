@@ -173,6 +173,61 @@
     return true;
   }
 
+  let reconnectTimer = null;
+  let reconnectStart = 0;
+  let reconnectAttempts = 0;
+  let reconnectInFlight = false;
+
+  function stopReconnect() {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+    reconnectStart = 0;
+    reconnectAttempts = 0;
+    reconnectInFlight = false;
+    st.reconnecting = false;
+  }
+
+  function scheduleReconnect(reason) {
+    if (st.mode !== 'wan' || !st.paired || !st.pin) return;
+    if (!reconnectStart) reconnectStart = Date.now();
+    if (Date.now() - reconnectStart > 60000) {
+      stopReconnect();
+      st.paired = false;
+      codeSlots.clear();
+      toast(reason || 'PC went offline');
+      render();
+      return;
+    }
+    st.reconnecting = true;
+    render();
+    if (reconnectTimer || reconnectInFlight) return;
+    const delay = Math.min(4000, 1000 + reconnectAttempts * 700);
+    reconnectTimer = setTimeout(async () => {
+      reconnectTimer = null;
+      if (st.mode !== 'wan' || !st.paired || !st.pin) return;
+      reconnectInFlight = true;
+      reconnectAttempts += 1;
+      try {
+        const sock = await openWs();
+        const info = await new Promise((resolve, reject) => {
+          pairWaiter = { resolve, reject };
+          sock.send(JSON.stringify({ type: 'pair', code: st.pin }));
+        });
+        st.hostname = info.hostname || st.hostname;
+        await e2eeHandshake().catch(() => {});
+        stopReconnect();
+        toast(`Reconnected to ${st.hostname}`);
+        render();
+        sendCmd('GET', '/api/status').then((s) => { applyStatus(s); render(); }).catch(() => {});
+      } catch {
+        reconnectInFlight = false;
+        scheduleReconnect(reason);
+      } finally {
+        reconnectInFlight = false;
+      }
+    }, delay);
+  }
+
   function closeWs() {
     e2eeReset();
     if (ws) { try { ws.close(); } catch {} ws = null; }
@@ -192,7 +247,9 @@
       sock.onerror = () => { clearTimeout(t); reject(new Error('Cannot reach WAN relay')); };
       sock.onclose = () => {
         if (ws === sock) { ws = null; e2eeReset(); }
-        if (st.mode === 'wan' && st.paired) { st.paired = false; codeSlots.clear(); toast('PC disconnected'); render(); }
+        if (st.mode === 'wan' && st.paired && st.pin) {
+          scheduleReconnect('PC disconnected');
+        }
       };
       sock.onmessage = (ev) => {
         let m; try { m = JSON.parse(ev.data); } catch { return; }
@@ -202,7 +259,12 @@
           const p = pending.get(m.reqId); pending.delete(m.reqId); p.resolve(m);
         } else if (m.type === 'agent_offline') {
           e2eeReset();
-          st.paired = false; codeSlots.clear(); toast('PC went offline'); render();
+          if (/rotated/i.test(String(m.detail || ''))) {
+            stopReconnect();
+            st.paired = false; codeSlots.clear(); toast('PC rotated pairing code'); render();
+          } else {
+            scheduleReconnect('PC went offline');
+          }
         }
       };
     });
@@ -323,11 +385,13 @@
 
   function unpair() {
     vibe(12);
+    stopReconnect();
     if (st.mode === 'wan' && ws && ws.readyState === WebSocket.OPEN) {
       try { ws.send(JSON.stringify({ type: 'unpair' })); } catch {}
     }
     e2eeReset();
     st.paired = false;
+    st.pin = '';
     st.autoScreen = false;
     if (st.deckOpen && typeof closeDeck === 'function') closeDeck(true);
     if (voiceAssistant && voiceAssistant.isOpen()) voiceAssistant.close();
@@ -432,8 +496,10 @@
     $('mTabs').hidden = !st.paired;
     $('mUnpairTop').hidden = !st.paired;
     if ($('mDeckTopBtn')) $('mDeckTopBtn').hidden = !st.paired;
-    $('mDot').classList.toggle('is-on', st.paired);
-    $('mSub').textContent = st.paired ? `${st.hostname} · ${tag}` : `${tag} · Not paired`;
+    $('mDot').classList.toggle('is-on', st.paired && !st.reconnecting);
+    $('mSub').textContent = st.paired
+      ? (st.reconnecting ? `${st.hostname} · Reconnecting…` : `${st.hostname} · ${tag}`)
+      : `${tag} · Not paired`;
 
     const vEl = $('mVolVal');
     vEl.textContent = st.muted ? 'MUTED' : `${st.volume}%`;
@@ -996,7 +1062,7 @@
       }
       render();
     }
-    if (st.mode === 'wan' && ws && ws.readyState === WebSocket.OPEN && tick % 20 === 0) {
+    if (st.mode === 'wan' && ws && ws.readyState === WebSocket.OPEN && tick % 15 === 0) {
       try { ws.send(JSON.stringify({ type: 'ping' })); } catch {}
     }
     if (st.paired && st.mode !== 'simulated' && tick % 5 === 0) {
@@ -1766,10 +1832,7 @@
       // Silent WAN auto-reconnect when waking phone browser
       if (!document.hidden && st.paired && st.mode === 'wan' && st.pin) {
         if (!ws || ws.readyState !== WebSocket.OPEN) {
-          openWs().then((sock) => new Promise((resolve, reject) => {
-            pairWaiter = { resolve, reject };
-            sock.send(JSON.stringify({ type: 'pair', code: st.pin }));
-          })).then(() => e2eeHandshake().catch(() => {})).catch(() => {});
+          scheduleReconnect('PC disconnected');
         } else {
           try { ws.send(JSON.stringify({ type: 'ping' })); } catch {}
         }

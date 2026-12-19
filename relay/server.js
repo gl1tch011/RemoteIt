@@ -446,6 +446,7 @@ function createRelayServer() {
     const pending = new Map();
 
     ws.on('message', (raw) => {
+      ws._alive = true;
       if (!checkMsgRate(ws)) {
         safeSend(ws, { type: 'error', detail: 'Rate limit exceeded' });
         ws.close(1008, 'Rate limit exceeded');
@@ -546,6 +547,7 @@ function createRelayServer() {
     let socketFails = 0;
 
     ws.on('message', (raw) => {
+      ws._alive = true;
       if (!checkMsgRate(ws)) {
         safeSend(ws, { type: 'error', detail: 'Rate limit exceeded' });
         ws.close(1008, 'Rate limit exceeded');

@@ -267,7 +267,13 @@ async def _relay_loop(
                             e2ee_sessions.clear()
                             await ws.send(json.dumps({"type": "regenerate"}))
 
+                async def _keepalive_ping() -> None:
+                    while True:
+                        await asyncio.sleep(18)
+                        await ws.send(json.dumps({"type": "ping"}))
+
                 watcher = asyncio.create_task(_watch_regen()) if regen_event is not None else None
+                keeper = asyncio.create_task(_keepalive_ping())
                 try:
                     async for raw in ws:
                         try:
@@ -360,6 +366,7 @@ async def _relay_loop(
                                 except Exception:
                                     pass
                 finally:
+                    keeper.cancel()
                     if watcher is not None:
                         watcher.cancel()
         except Exception as exc:
