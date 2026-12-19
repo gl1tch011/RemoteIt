@@ -137,3 +137,39 @@ test('rating endpoint aggregates breakdown and deduplicates per IP', async () =>
   assert.deepStrictEqual(d3.breakdown, { 1: 0, 2: 0, 3: 1, 4: 1, 5: 0 });
   assert.strictEqual(d3.myRating, 4);
 });
+
+test('trusted device auto-reconnects after agent restart and is revoked on set_trusted clear', async () => {
+  const hash = 'a'.repeat(64);
+  const agent = await openWs(`ws://127.0.0.1:${port}/ws/agent`);
+  const regP = waitMsg(agent);
+  agent.send(JSON.stringify({ type: 'register', code: '654321', hostname: 'MY-PC', os: 'Windows', trusted_hash: hash }));
+  const reg = await regP;
+  assert.strictEqual(reg.type, 'registered');
+
+  const client = await openWs(`ws://127.0.0.1:${port}/ws/client`);
+  const badP = waitMsg(client);
+  client.send(JSON.stringify({ type: 'pair_trusted', token_hash: 'b'.repeat(64), device: 'Other Phone' }));
+  const bad = await badP;
+  assert.strictEqual(bad.type, 'pair_error');
+
+  const okP = waitMsg(client);
+  client.send(JSON.stringify({ type: 'pair_trusted', token_hash: hash, device: 'My iPhone' }));
+  const ok = await okP;
+  assert.strictEqual(ok.type, 'paired');
+  assert.strictEqual(ok.hostname, 'MY-PC');
+  assert.strictEqual(ok.trusted, true);
+
+  agent.send(JSON.stringify({ type: 'set_trusted', trusted_hash: '' }));
+  await new Promise((r) => setTimeout(r, 40));
+
+  const client2 = await openWs(`ws://127.0.0.1:${port}/ws/client`);
+  const revokedP = waitMsg(client2);
+  client2.send(JSON.stringify({ type: 'pair_trusted', token_hash: hash, device: 'My iPhone' }));
+  const revoked = await revokedP;
+  assert.strictEqual(revoked.type, 'pair_error');
+
+  agent.close();
+  client.close();
+  client2.close();
+});
+

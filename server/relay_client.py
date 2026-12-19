@@ -10,16 +10,72 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import hashlib
 import json
+import os
 import platform
+import secrets
 import socket
 import threading
 import time
 import urllib.parse
+from pathlib import Path
 from typing import Any, Callable
 
 from e2ee import E2EESession
 from system_control import SystemController
+
+
+def _trusted_file_path() -> Path:
+    if platform.system() == "Windows":
+        base = Path(os.environ.get("APPDATA") or Path.home()) / "RemoteIt"
+    else:
+        base = Path.home() / ".config" / "remoteit"
+    return base / "trusted_device.json"
+
+
+def load_trusted_device() -> dict[str, Any] | None:
+    try:
+        p = _trusted_file_path()
+        if not p.exists():
+            return None
+        data = json.loads(p.read_text(encoding="utf-8"))
+        h = str(data.get("token_hash", "")).strip().lower()
+        if len(h) == 64 and all(c in "0123456789abcdef" for c in h):
+            return {
+                "token_hash": h,
+                "device_name": str(data.get("device_name", "Phone"))[:48],
+                "paired_at": int(data.get("paired_at", 0)),
+            }
+    except Exception:
+        pass
+    return None
+
+
+def save_trusted_device(device_name: str = "Phone") -> tuple[str, str]:
+    raw_token = secrets.token_hex(32)
+    token_hash = hashlib.sha256(raw_token.encode("ascii")).hexdigest()
+    p = _trusted_file_path()
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "token_hash": token_hash,
+            "device_name": str(device_name or "Phone").strip()[:48] or "Phone",
+            "paired_at": int(time.time()),
+        }
+        p.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+    return raw_token, token_hash
+
+
+def clear_trusted_device() -> None:
+    try:
+        p = _trusted_file_path()
+        if p.exists():
+            p.unlink()
+    except Exception:
+        pass
 
 
 def to_ws_url(http_or_ws_url: str) -> str:
@@ -258,6 +314,7 @@ async def _relay_loop(
                     pass
 
                 backoff = 0.25
+                saved_trust = load_trusted_device()
                 await ws.send(
                     json.dumps(
                         {
@@ -266,6 +323,7 @@ async def _relay_loop(
                             "hostname": socket.gethostname(),
                             "os": platform.system(),
                             "version": version,
+                            "trusted_hash": saved_trust["token_hash"] if saved_trust else "",
                         }
                     )
                 )
@@ -287,6 +345,7 @@ async def _relay_loop(
                         if regen_event is not None and regen_event.is_set():
                             regen_event.clear()
                             e2ee_sessions.clear()
+                            clear_trusted_device()
                             await _ws_send_json({"type": "regenerate"})
 
                 async def _keepalive_ping() -> None:
@@ -338,8 +397,32 @@ async def _relay_loop(
                                     await _ws_send_json({"type": "res", "reqId": req_id, "status": 400, "data": {"detail": "E2EE decryption failed"}})
                                     return
 
+                            if method.upper() == "POST" and path == "/api/trust-device":
+                                dev_name = str(body.get("device", "Phone") if isinstance(body, dict) else "Phone")
+                                raw_tok, tok_hash = save_trusted_device(dev_name)
+                                await _ws_send_json({"type": "set_trusted", "trusted_hash": tok_hash})
+                                out_trust: dict[str, Any] = {
+                                    "trusted": True,
+                                    "token": raw_tok,
+                                    "hostname": socket.gethostname(),
+                                }
+                                if e2ee_sess is not None:
+                                    out_trust = {"e2ee": True, **e2ee_sess.encrypt_json({"status": 200, "data": out_trust})}
+                                await _ws_send_json({"type": "res", "reqId": req_id, "status": 200, "data": out_trust})
+                                return
+
+                            if method.upper() == "DELETE" and path == "/api/trust-device":
+                                clear_trusted_device()
+                                await _ws_send_json({"type": "set_trusted", "trusted_hash": ""})
+                                out_clr: dict[str, Any] = {"trusted": False}
+                                if e2ee_sess is not None:
+                                    out_clr = {"e2ee": True, **e2ee_sess.encrypt_json({"status": 200, "data": out_clr})}
+                                await _ws_send_json({"type": "res", "reqId": req_id, "status": 200, "data": out_clr})
+                                return
+
                             if method.upper() == "POST" and path == "/api/pair/regenerate":
                                 e2ee_sessions.clear()
+                                clear_trusted_device()
                                 await _ws_send_json({"type": "regenerate"})
                                 out_data: dict[str, Any] = {"rotating": True}
                                 if e2ee_sess is not None:

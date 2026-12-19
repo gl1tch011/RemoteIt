@@ -68,6 +68,9 @@ function applySecurityHeaders(res) {
 function createRelayServer() {
   // code -> { ws, ip, hostname, os, version, clients: Set<ws>, pending: Map<serverReqId, {client, clientReqId}> }
   const agentsByCode = new Map();
+  // 64-char sha256 hex trustedHash -> agent record (allows only the exact trusted phone to auto-reconnect after PC restart)
+  const agentsByTrusted = new Map();
+  const isValidTrustedHash = (h) => typeof h === 'string' && /^[a-f0-9]{64}$/i.test(h);
   // ip -> count of active agent sockets
   const agentCountByIp = new Map();
   // ip -> { count, resetAt } for failed pairing rate limiting
@@ -442,8 +445,25 @@ function createRelayServer() {
 
   function handleAgent(ws) {
     let currentCode = null;
+    let currentTrusted = '';
     // serverReqId -> { client, clientReqId }
     const pending = new Map();
+
+    const clearTrusted = () => {
+      if (currentTrusted && agentsByTrusted.get(currentTrusted)?.ws === ws) {
+        agentsByTrusted.delete(currentTrusted);
+      }
+      currentTrusted = '';
+    };
+
+    const setTrusted = (rawHash, record) => {
+      clearTrusted();
+      if (record && isValidTrustedHash(rawHash)) {
+        const h = rawHash.toLowerCase();
+        currentTrusted = h;
+        agentsByTrusted.set(h, record);
+      }
+    };
 
     ws.on('message', (raw) => {
       ws._alive = true;
@@ -481,7 +501,7 @@ function createRelayServer() {
           ? requested
           : generateCode(agentsByCode);
         currentCode = code;
-        agentsByCode.set(code, {
+        const record = {
           ws,
           ip: ws._ip,
           hostname: reqHost,
@@ -489,14 +509,20 @@ function createRelayServer() {
           version: String(msg.version || '0.1.0').slice(0, 16),
           clients: new Set(),
           pending,
-        });
+        };
+        agentsByCode.set(code, record);
+        setTrusted(msg.trusted_hash, record);
         safeSend(ws, { type: 'registered', code, formatted: formatCode(code) });
+      } else if (msg.type === 'set_trusted') {
+        const record = currentCode ? agentsByCode.get(currentCode) : null;
+        setTrusted(msg.trusted_hash, record);
       } else if (msg.type === 'regenerate') {
         const record = currentCode ? agentsByCode.get(currentCode) : null;
         const newCode = generateCode(agentsByCode);
         if (currentCode && agentsByCode.get(currentCode)?.ws === ws) {
           agentsByCode.delete(currentCode);
         }
+        clearTrusted();
         currentCode = newCode;
         if (record) {
           // Revoke all previously paired clients on code rotation (never leak the new code!)
@@ -529,6 +555,7 @@ function createRelayServer() {
       if (nextCount <= 0) agentCountByIp.delete(ws._ip);
       else agentCountByIp.set(ws._ip, nextCount);
 
+      clearTrusted();
       if (currentCode && agentsByCode.get(currentCode)?.ws === ws) {
         const record = agentsByCode.get(currentCode);
         agentsByCode.delete(currentCode);
@@ -547,6 +574,40 @@ function createRelayServer() {
   function handleClient(ws) {
     ws._pairedAgent = null;
     let socketFails = 0;
+
+    const attachToAgent = (agent, deviceRaw, trusted = false) => {
+      if (ws._pairedAgent !== agent && agent.clients.size >= MAX_CLIENTS_PER_AGENT) {
+        safeSend(ws, { type: 'pair_error', status: 429, detail: 'Too many devices paired with this PC' });
+        return;
+      }
+      const notifyClients = (ag) => {
+        if (!ag || !ag.ws || ag.ws.readyState !== WebSocket.OPEN) return;
+        const devices = [];
+        for (const c of ag.clients) {
+          devices.push(c._deviceName || 'Phone');
+        }
+        safeSend(ag.ws, { type: 'clients', devices });
+      };
+
+      if (ws._pairedAgent && ws._pairedAgent !== agent) {
+        const prev = ws._pairedAgent;
+        prev.clients.delete(ws);
+        notifyClients(prev);
+      }
+      ws._deviceName = String(deviceRaw || '').trim().slice(0, 48) || 'Phone';
+      ws._pairedAgent = agent;
+      agent.clients.add(ws);
+      failByIp.delete(ws._ip);
+      socketFails = 0;
+      notifyClients(agent);
+      safeSend(ws, {
+        type: 'paired',
+        hostname: agent.hostname,
+        os: agent.os,
+        version: agent.version,
+        trusted,
+      });
+    };
 
     ws.on('message', (raw) => {
       ws._alive = true;
@@ -583,36 +644,19 @@ function createRelayServer() {
           }
           return;
         }
-        if (ws._pairedAgent !== agent && agent.clients.size >= MAX_CLIENTS_PER_AGENT) {
-          safeSend(ws, { type: 'pair_error', status: 429, detail: 'Too many devices paired with this PC' });
+        attachToAgent(agent, msg.device, false);
+      } else if (msg.type === 'pair_trusted') {
+        if (!isValidTrustedHash(msg.token_hash)) {
+          recordFail(ws._ip);
+          safeSend(ws, { type: 'pair_error', status: 400, detail: 'Invalid trusted device token' });
           return;
         }
-        const notifyClients = (ag) => {
-          if (!ag || !ag.ws || ag.ws.readyState !== WebSocket.OPEN) return;
-          const devices = [];
-          for (const c of ag.clients) {
-            devices.push(c._deviceName || 'Phone');
-          }
-          safeSend(ag.ws, { type: 'clients', devices });
-        };
-
-        if (ws._pairedAgent && ws._pairedAgent !== agent) {
-          const prev = ws._pairedAgent;
-          prev.clients.delete(ws);
-          notifyClients(prev);
+        const agent = agentsByTrusted.get(msg.token_hash.toLowerCase());
+        if (!agent || agent.ws.readyState !== WebSocket.OPEN) {
+          safeSend(ws, { type: 'pair_error', status: 404, detail: 'Trusted PC is offline' });
+          return;
         }
-        ws._deviceName = String(msg.device || '').trim().slice(0, 48) || 'Phone';
-        ws._pairedAgent = agent;
-        agent.clients.add(ws);
-        failByIp.delete(ws._ip);
-        socketFails = 0;
-        notifyClients(agent);
-        safeSend(ws, {
-          type: 'paired',
-          hostname: agent.hostname,
-          os: agent.os,
-          version: agent.version,
-        });
+        attachToAgent(agent, msg.device, true);
       } else if (msg.type === 'unpair') {
         if (ws._pairedAgent) {
           const ag = ws._pairedAgent;

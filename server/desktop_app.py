@@ -303,7 +303,7 @@ def _set_autostart(enabled: bool) -> bool:
 
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _RUN_KEY, 0, winreg.KEY_SET_VALUE) as key:
             if enabled:
-                winreg.SetValueEx(key, "RemoteIt", 0, winreg.REG_SZ, f'"{_packaged_exe_path()}"')
+                winreg.SetValueEx(key, "RemoteIt", 0, winreg.REG_SZ, f'"{_packaged_exe_path()}" --tray')
             else:
                 try:
                     winreg.DeleteValue(key, "RemoteIt")
@@ -795,7 +795,7 @@ class RemoteItApp(ctk.CTk):
                 font=ctk.CTkFont(size=11),
             )
             self.start_min_chk.pack(side="left", padx=(10, 0))
-            if self._start_min_var.get():
+            if self._start_min_var.get() or "--tray" in sys.argv:
                 self.after(250, self._hide_to_tray)
         else:
             ctk.CTkLabel(
