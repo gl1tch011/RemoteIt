@@ -56,6 +56,7 @@
     presRunning: false,
     timerAction: 'shutdown',
     timer: { active: false, action: null, total: 0, remaining: 0 },
+    pomodoro: { active: false, label: '', remaining: 0 },
     autoScreen: false,
     activeTab: 'remote',
     e2ee: false,
@@ -419,6 +420,13 @@
         remaining: Number(s.power_timer.remaining_seconds || 0),
       };
     }
+    if (s.pomodoro) {
+      st.pomodoro = {
+        active: Boolean(s.pomodoro.active),
+        label: s.pomodoro.label || 'FOCUS',
+        remaining: Number(s.pomodoro.remaining_seconds || 0),
+      };
+    }
     if (s.shared_file) {
       st.sharedFile = s.shared_file;
       if (s.shared_file.available && s.shared_file.id && s.shared_file.id !== st.lastSharedId) {
@@ -517,11 +525,27 @@
     st.paired = false;
     st.pin = '';
     st.autoScreen = false;
+    st.presRunning = false;
+    st.pomodoro = { active: false, label: '', remaining: 0 };
+    st.lastScreenUrl = null;
+    st.lastCamUrl = null;
+    if (st.autoCam && typeof stopAutoCam === 'function') stopAutoCam();
+    if (st.lockMedia) {
+      st.lockMedia = false;
+      const aud = $('mSilentAudio');
+      if (aud) aud.pause();
+      if ('mediaSession' in navigator) {
+        try { navigator.mediaSession.playbackState = 'none'; } catch {}
+      }
+    }
     if (st.deckOpen && typeof closeDeck === 'function') closeDeck(true);
     if (voiceAssistant && voiceAssistant.isOpen()) voiceAssistant.close();
     if (typeof resetDeckApps === 'function') resetDeckApps();
     codeSlots.clear();
     $('mScreenBox').textContent = 'Tap Refresh to capture your PC screen.';
+    if ($('mSaveScreenBtn')) $('mSaveScreenBtn').hidden = true;
+    if ($('mCamBox')) $('mCamBox').textContent = 'Tap Snap to capture from your PC webcam.';
+    if ($('mSaveCamBtn')) $('mSaveCamBtn').hidden = true;
     toast('Unpaired');
     render();
   }
@@ -749,8 +773,22 @@
     }
 
     const boBtn = $('mBlackoutBtn');
-    boBtn.textContent = st.blackout ? 'Curtain: ON — Wake Screen' : 'Curtain: Off — Black Out Screen';
+    boBtn.textContent = st.blackout ? 'Curtain: On — Wake Screen' : 'Curtain: Off — Black Out Screen';
     boBtn.classList.toggle('is-warn', st.blackout);
+
+    const pomoBadge = $('mPomoBadge');
+    const pomoHint = $('mPomoHint');
+    if (pomoBadge && pomoHint) {
+      const pActive = Boolean(st.pomodoro && st.pomodoro.active && st.pomodoro.remaining > 0);
+      pomoBadge.hidden = !pActive;
+      pomoHint.hidden = pActive;
+      if (pActive) pomoBadge.textContent = `${st.pomodoro.label || 'FOCUS'} · ${fmt(st.pomodoro.remaining)}`;
+      document.querySelectorAll('[data-pomo]').forEach((b) => {
+        if (b.dataset.pomo === 'stop') return;
+        const [, lbl] = b.dataset.pomo.split(':');
+        b.classList.toggle('is-mint', pActive && st.pomodoro.label === lbl);
+      });
+    }
 
     $('mPresClock').textContent = fmt(st.presSec);
     $('mPresToggle').textContent = st.presRunning ? 'Pause' : 'Start';
@@ -868,10 +906,15 @@
       if (st.padMode !== 'laser' && st.mode !== 'simulated') sendCmd('POST', '/api/laser', { active: false }).catch(() => {});
     } else if (t.dataset.pomo) {
       if (t.dataset.pomo === 'stop') {
+        st.pomodoro = { active: false, label: '', remaining: 0 };
+        render();
         run('Focus timer stopped', 'POST', '/api/pomodoro', { action: 'stop' });
       } else {
         const [mins, label] = t.dataset.pomo.split(':');
-        run(`${mins}m ${label}`, 'POST', '/api/pomodoro', { action: 'start', minutes: Number(mins), label });
+        const m = Number(mins) || 25;
+        st.pomodoro = { active: true, label: label || 'FOCUS', remaining: m * 60 };
+        render();
+        run(`${m}m ${label}`, 'POST', '/api/pomodoro', { action: 'start', minutes: m, label });
       }
     } else if (t.dataset.macroDel !== undefined) {
       e.stopPropagation();
@@ -1271,6 +1314,16 @@
         const act = st.timer.action;
         st.timer = { active: false, action: null, total: 0, remaining: 0 };
         if (st.mode === 'simulated') toast(`Simulated ${act}`);
+      }
+      render();
+    }
+    if (st.pomodoro.active) {
+      st.pomodoro.remaining -= 1;
+      if (st.pomodoro.remaining <= 0) {
+        const doneLabel = st.pomodoro.label || 'FOCUS';
+        st.pomodoro = { active: false, label: '', remaining: 0 };
+        vibe([80, 60, 80]);
+        toast(`${doneLabel} done!`);
       }
       render();
     }

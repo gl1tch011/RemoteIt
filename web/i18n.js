@@ -307,6 +307,14 @@
     'Tap Snap to capture from your PC webcam.': 'PC kamerasından foto çekmek için Çek\'e dokun.',
     'Lock Screen: Off': 'Kilit Ekranı: Kapalı',
     'Lock Screen: On': 'Kilit Ekranı: Açık',
+    'Search Google, URL, or tap mic…': 'Google\'da ara, URL yaz veya mikrofona dokun…',
+    'Search apps…': 'Uygulama ara…',
+    'Flash a floating banner on PC…': 'PC ekranında mesaj göster…',
+    'Paste text/link here to send to PC…': 'PC\'ye göndermek için metin veya link yapıştır…',
+    'Minutes': 'Dakika',
+    'Pause': 'Duraklat',
+    'Close': 'Kapat',
+    'Update RemoteIt.exe on PC for Webcam': 'Kamera için PC\'deki RemoteIt.exe\'yi güncelle',
   };
 
   function detectDefaultLang() {

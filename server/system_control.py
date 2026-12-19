@@ -1229,12 +1229,23 @@ class SystemController:
         live_vol = self._read_win_volume()
         live_bright = self._read_win_brightness()
         hw = self._read_hardware_temps()
+        pomo_info: dict[str, Any] = {"active": False, "label": "", "remaining_seconds": 0}
         with self._lock:
             if live_vol is not None:
                 self._volume, self._muted = live_vol
             vol = self._volume
             muted = self._muted
             timer_info = self._timer_state.to_dict()
+            if self._pomodoro and self._pomodoro.get("active"):
+                rem = int(round(float(self._pomodoro.get("ends_at", 0)) - time.time()))
+                if rem > 0:
+                    pomo_info = {
+                        "active": True,
+                        "label": str(self._pomodoro.get("label", "FOCUS")),
+                        "remaining_seconds": rem,
+                    }
+                else:
+                    self._pomodoro = None
 
         return {
             "hostname": socket.gethostname(),
@@ -1256,6 +1267,7 @@ class SystemController:
             "blackout": bool(getattr(self, "_blackout", False)),
             "now_playing": self.get_now_playing(),
             "power_timer": timer_info,
+            "pomodoro": pomo_info,
             "monitor_index": self._monitor_index,
             "monitor_count": self._get_monitor_count(),
             "shared_file": self.get_shared_file_meta(),
