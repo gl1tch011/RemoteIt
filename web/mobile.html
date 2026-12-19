@@ -586,41 +586,7 @@
     }
     .e2ee-badge[hidden] { display: none; }
     .seg-4 { grid-template-columns: repeat(4, 1fr); }
-    .seg-5 { grid-template-columns: repeat(5, 1fr); }
-    .seg-5 button { font-size: 11px; padding: 8px 2px; }
     .icon-pill.is-on { color: var(--mint); border-color: rgba(118, 220, 180, 0.42); background: var(--mint-soft); }
-
-    /* Gyro Air Mouse */
-    .air-pad {
-      position: relative;
-      height: 185px;
-      border-radius: 20px;
-      background:
-        radial-gradient(circle at 50% 50%, rgba(118, 220, 180, 0.10), transparent 65%),
-        radial-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1px) 0 0 / 18px 18px,
-        rgba(8, 10, 16, 0.88);
-      border: 1px solid var(--line-strong);
-      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
-      overflow: hidden; text-align: center; padding: 14px;
-      transition: border-color 0.2s, box-shadow 0.2s;
-    }
-    .air-pad.is-live {
-      border-color: rgba(118, 220, 180, 0.55);
-      box-shadow: 0 0 28px rgba(118, 220, 180, 0.14) inset;
-    }
-    .air-reticle {
-      position: absolute; top: 50%; left: 50%;
-      width: 22px; height: 22px; border-radius: 50%;
-      border: 2px solid var(--mint);
-      background: rgba(118, 220, 180, 0.28);
-      box-shadow: 0 0 18px rgba(118, 220, 180, 0.75);
-      transform: translate(-50%, -50%);
-      pointer-events: none;
-      transition: transform 0.06s linear;
-    }
-    .air-reticle[hidden] { display: none; }
-    .air-hint { position: relative; z-index: 1; font-size: 12px; color: var(--muted); max-width: 26ch; line-height: 1.4; }
-    .air-pad.is-live .air-hint { color: var(--mint); font-weight: 600; }
 
     /* Hardware Temperature Pill */
     .temp-pill {
@@ -1340,39 +1306,11 @@
 
       <!-- TOUCHPAD, LASER & PRESENTER -->
       <section id="mp-pad" class="panel" hidden>
-        <div class="seg seg-5" style="max-width:none;width:100%" role="group" aria-label="Pad mode">
+        <div class="seg seg-4" style="max-width:none;width:100%" role="group" aria-label="Pad mode">
           <button type="button" class="active" data-pmode="mouse">Mouse</button>
-          <button type="button" data-pmode="air">Air</button>
           <button type="button" data-pmode="laser">Laser</button>
           <button type="button" data-pmode="draw">Draw</button>
           <button type="button" data-pmode="present">Present</button>
-        </div>
-
-        <div id="pm-air" style="display:none;flex-direction:column;gap:14px">
-          <div class="card">
-            <div class="row">
-              <span class="card-kicker">Gyro Air Mouse</span>
-              <div style="display:flex;gap:5px">
-                <button type="button" class="icon-pill" data-airsens="14">Low</button>
-                <button type="button" class="icon-pill is-on" data-airsens="24">Mid</button>
-                <button type="button" class="icon-pill" data-airsens="38">High</button>
-              </div>
-            </div>
-            <div id="mAirPad" class="air-pad">
-              <span id="mAirReticle" class="air-reticle" hidden></span>
-              <span id="mAirHint" class="air-hint">Tap Start and wave your phone in the air to move the PC cursor</span>
-            </div>
-            <button type="button" id="mAirToggleBtn" class="tbtn is-row is-mint">Start Air Mouse</button>
-            <div class="grid-3">
-              <button type="button" class="tbtn" style="min-height:48px" data-mclick="left">Left</button>
-              <button type="button" class="tbtn" style="min-height:48px" data-mdbl="1">2× Click</button>
-              <button type="button" class="tbtn" style="min-height:48px" data-mclick="right">Right</button>
-            </div>
-            <div class="grid-2">
-              <button type="button" class="tbtn is-row" style="min-height:44px" data-airscroll="240">Scroll ↑</button>
-              <button type="button" class="tbtn is-row" style="min-height:44px" data-airscroll="-240">Scroll ↓</button>
-            </div>
-          </div>
         </div>
 
         <div id="pm-mouse" style="display:flex;flex-direction:column;gap:14px">
@@ -1929,8 +1867,8 @@
   <script src="code-slots.js"></script>
   <script src="crystalized-ball.js"></script>
   <script src="voice-assistant.js"></script>
-  <script src="mobile.js?v=3"></script>
-  <script src="i18n.js?v=3"></script>
+  <script src="mobile.js?v=4"></script>
+  <script src="i18n.js?v=4"></script>
   <script>try{if(location.protocol!=='file:'&&/^\/(web\/)?mobile(\.html)?$/i.test(location.pathname))history.replaceState(null,'','/remote'+location.search+location.hash);}catch(e){}</script>
 </body>
 </html>

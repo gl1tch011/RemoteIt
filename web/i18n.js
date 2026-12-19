@@ -301,20 +301,7 @@
     'Got it': 'Anladım',
     'Added to Home Screen!': 'Ana ekrana eklendi!',
 
-    // Gyro Air Mouse, Webcam Peek & Lock Screen Media
-    'Air': 'Hava',
-    'Gyro Air Mouse': 'Jiroskop Hava Faresi',
-    'Low': 'Düşük',
-    'Mid': 'Orta',
-    'High': 'Yüksek',
-    'Tap Start and wave your phone in the air to move the PC cursor':
-      'Başlat\'a dokun ve PC imlecini hareket ettirmek için telefonu havada salla',
-    'Air Mouse live — wave phone to move cursor':
-      'Hava Faresi aktif — imleci oynatmak için telefonu salla',
-    'Start Air Mouse': 'Hava Faresini Başlat',
-    'Stop Air Mouse': 'Hava Faresini Durdur',
-    'Scroll ↑': 'Kaydır ↑',
-    'Scroll ↓': 'Kaydır ↓',
+    // Webcam Peek & Lock Screen Media
     'PC Webcam': 'PC Kamerası',
     'Snap': 'Çek',
     'Tap Snap to capture from your PC webcam.': 'PC kamerasından foto çekmek için Çek\'e dokun.',

@@ -47,8 +47,6 @@
     camIndex: 0,
     autoCam: false,
     lastCamUrl: null,
-    airMouse: false,
-    airSens: 24,
     lockMedia: false,
     nowPlaying: { playing: false, source: null, title: '', artist: '' },
     blackout: false,
@@ -830,20 +828,12 @@
       vibe(6);
       st.padMode = t.dataset.pmode;
       document.querySelectorAll('[data-pmode]').forEach((b) => b.classList.toggle('active', b === t));
-      ['mouse', 'air', 'laser', 'draw', 'present'].forEach((m) => {
+      ['mouse', 'laser', 'draw', 'present'].forEach((m) => {
         const el = $(`pm-${m}`);
         if (el) el.style.display = m === st.padMode ? 'flex' : 'none';
       });
       if (st.padMode === 'draw') resizeDrawCanvas();
-      if (st.padMode !== 'air' && typeof stopAirMouse === 'function') stopAirMouse();
       if (st.padMode !== 'laser' && st.mode !== 'simulated') sendCmd('POST', '/api/laser', { active: false }).catch(() => {});
-    } else if (t.dataset.airsens) {
-      vibe(6);
-      st.airSens = Number(t.dataset.airsens) || 24;
-      document.querySelectorAll('[data-airsens]').forEach((b) => b.classList.toggle('is-on', b === t));
-    } else if (t.dataset.airscroll) {
-      vibe(6);
-      fireMouse({ action: 'scroll', delta: Number(t.dataset.airscroll) });
     } else if (t.dataset.pomo) {
       if (t.dataset.pomo === 'stop') {
         run('Focus timer stopped', 'POST', '/api/pomodoro', { action: 'stop' });
@@ -899,7 +889,6 @@
       st.activeTab = t.dataset.mtab;
       document.querySelectorAll('.panel').forEach((p) => { p.hidden = p.id !== `mp-${t.dataset.mtab}`; });
       document.querySelectorAll('.dock-btn').forEach((b) => b.classList.toggle('active', b === t));
-      if (st.activeTab !== 'pad' && typeof stopAirMouse === 'function') stopAirMouse();
       if (st.activeTab !== 'screen' && st.autoCam && typeof stopAutoCam === 'function') stopAutoCam();
       if (st.activeTab === 'screen' && st.paired) loadMonitors();
       if (st.activeTab === 'apps' && st.paired) loadWindows();
@@ -2252,109 +2241,6 @@
     });
 
     syncInstallUi();
-  })();
-
-  // --- Gyro Air Mouse (LG Magic Remote / Wii-style gyroscope cursor) ---
-  let stopAirMouse = () => {};
-  (() => {
-    const pad = $('mAirPad');
-    const reticle = $('mAirReticle');
-    const hint = $('mAirHint');
-    const toggleBtn = $('mAirToggleBtn');
-    if (!pad || !toggleBtn) return;
-
-    let lastAlpha = null, lastBeta = null;
-    let accX = 0, accY = 0, flushT = 0;
-    let retX = 0, retY = 0;
-
-    function flushAir() {
-      flushT = 0;
-      const dx = Math.round(accX);
-      const dy = Math.round(accY);
-      accX = 0; accY = 0;
-      if (dx || dy) fireMouse({ action: 'move', dx, dy });
-    }
-
-    function onOrient(e) {
-      if (!st.airMouse || !st.paired) return;
-      const a = e.alpha, b = e.beta;
-      if (a == null || b == null) return;
-      if (lastAlpha === null || lastBeta === null) {
-        lastAlpha = a; lastBeta = b;
-        return;
-      }
-      let da = a - lastAlpha;
-      if (da > 180) da -= 360;
-      if (da < -180) da += 360;
-      const db = b - lastBeta;
-      lastAlpha = a; lastBeta = b;
-
-      // Deadzone filter to keep cursor steady when hand is still
-      const dead = 0.14;
-      const moveX = Math.abs(da) > dead ? -da * (st.airSens / 2.2) : 0;
-      const moveY = Math.abs(db) > dead ? -db * (st.airSens / 2.2) : 0;
-      if (!moveX && !moveY) return;
-
-      accX += moveX;
-      accY += moveY;
-      retX = Math.max(-75, Math.min(75, retX * 0.85 + moveX * 1.4));
-      retY = Math.max(-55, Math.min(55, retY * 0.85 + moveY * 1.4));
-      if (reticle) reticle.style.transform = `translate(calc(-50% + ${retX.toFixed(1)}px), calc(-50% + ${retY.toFixed(1)}px))`;
-      if (!flushT) flushT = setTimeout(flushAir, 26);
-    }
-
-    function updateAirUi() {
-      pad.classList.toggle('is-live', st.airMouse);
-      if (reticle) reticle.hidden = !st.airMouse;
-      if (hint) {
-        hint.textContent = st.airMouse
-          ? 'Air Mouse live — wave phone to move cursor'
-          : 'Tap Start and wave your phone in the air to move the PC cursor';
-      }
-      toggleBtn.textContent = st.airMouse ? 'Stop Air Mouse' : 'Start Air Mouse';
-      toggleBtn.classList.toggle('is-danger', st.airMouse);
-      toggleBtn.classList.toggle('is-mint', !st.airMouse);
-      if (window.RemoteItI18n && window.RemoteItI18n.apply) window.RemoteItI18n.apply($('pm-air'));
-    }
-
-    stopAirMouse = () => {
-      if (!st.airMouse) return;
-      st.airMouse = false;
-      lastAlpha = null; lastBeta = null;
-      accX = 0; accY = 0; retX = 0; retY = 0;
-      if (flushT) { clearTimeout(flushT); flushT = 0; }
-      window.removeEventListener('deviceorientation', onOrient);
-      updateAirUi();
-    };
-
-    async function startAirMouse() {
-      if (typeof DeviceOrientationEvent === 'undefined') {
-        return toast('Gyroscope unavailable on this device');
-      }
-      if (typeof DeviceOrientationEvent.requestPermission === 'function') {
-        try {
-          const perm = await DeviceOrientationEvent.requestPermission();
-          if (perm !== 'granted') return toast('Motion permission denied');
-        } catch {
-          return toast('Motion sensor unavailable');
-        }
-      }
-      lastAlpha = null; lastBeta = null;
-      retX = 0; retY = 0;
-      st.airMouse = true;
-      window.addEventListener('deviceorientation', onOrient);
-      updateAirUi();
-      toast('Air Mouse active');
-    }
-
-    toggleBtn.addEventListener('click', () => {
-      vibe(10);
-      if (st.airMouse) stopAirMouse();
-      else startAirMouse();
-    });
-    document.addEventListener('visibilitychange', () => {
-      if (document.hidden && st.airMouse) stopAirMouse();
-    });
   })();
 
   // --- PC Webcam Peek ---
