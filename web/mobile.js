@@ -169,7 +169,7 @@
     const kp = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
     const pubRaw = new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey));
     const sid = crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    const res = await rawSendWan('POST', '/api/e2ee/hello', { sid, public_key: b64FromBytes(pubRaw) });
+    const res = await rawSendWan('POST', '/api/e2ee/hello', { sid, public_key: b64FromBytes(pubRaw) }, 4000);
     if (res.status >= 400 || !res.data?.ok || !res.data?.public_key) return false;
     const peerRaw = bytesFromB64(res.data.public_key);
     const peerKey = await crypto.subtle.importKey('raw', peerRaw, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
@@ -243,13 +243,13 @@
       reconnectInFlight = true;
       reconnectAttempts += 1;
       try {
-        // Always open a clean socket if the current one isn't open
+        if (reconnectAttempts >= 2) closeWs();
         const sock = (ws && ws.readyState === WebSocket.OPEN) ? ws : await openWs();
         const info = await new Promise((resolve, reject) => {
           const pt = setTimeout(() => {
             if (pairWaiter && pairWaiter.resolve === resolve) pairWaiter = null;
             reject(new Error('Re-pair timed out'));
-          }, 6000);
+          }, 5000);
           pairWaiter = {
             resolve: (v) => { clearTimeout(pt); resolve(v); },
             reject: (e) => { clearTimeout(pt); reject(e); },
@@ -672,8 +672,12 @@
     }
 
     $('mAutoScreenBtn').textContent = st.autoScreen ? 'Auto: On' : 'Auto: Off';
+    $('mAutoScreenBtn').classList.toggle('is-on', st.autoScreen);
     if ($('mCamIdxBtn')) $('mCamIdxBtn').textContent = `Cam ${st.camIndex + 1}`;
-    if ($('mAutoCamBtn')) $('mAutoCamBtn').textContent = st.autoCam ? 'Auto: On' : 'Auto: Off';
+    if ($('mAutoCamBtn')) {
+      $('mAutoCamBtn').textContent = st.autoCam ? 'Auto: On' : 'Auto: Off';
+      $('mAutoCamBtn').classList.toggle('is-on', st.autoCam);
+    }
     $('mDevHost').textContent = st.hostname;
     $('mDevMode').textContent = tag;
     $('mCpuTxt').textContent = `${st.cpu}%`;
@@ -1239,16 +1243,20 @@
   $('mRefreshScreenBtn').addEventListener('click', () => captureScreen(false));
   $('mAutoScreenBtn').addEventListener('click', () => {
     st.autoScreen = !st.autoScreen;
+    if (st.autoScreen && st.autoCam && typeof stopAutoCam === 'function') stopAutoCam();
     render();
     if (st.autoScreen) captureScreen(true);
   });
 
-  // Fast auto-screen loop (~600ms with in-flight guard)
+  // Auto-screen loop (1400ms on WAN to avoid saturating E2EE/mobile, 600ms on LAN)
+  let lastAutoScreenAt = 0;
   setInterval(() => {
-    if (st.paired && st.mode !== 'simulated' && st.autoScreen && st.activeTab === 'screen') {
-      captureScreen(true);
-    }
-  }, 600);
+    if (!st.paired || st.mode === 'simulated' || !st.autoScreen || st.activeTab !== 'screen' || st.reconnecting || document.hidden) return;
+    const gap = st.mode === 'lan' ? 600 : 1400;
+    if (Date.now() - lastAutoScreenAt < gap) return;
+    lastAutoScreenAt = Date.now();
+    captureScreen(true);
+  }, 350);
 
   let tick = 0;
   setInterval(() => {
@@ -1269,7 +1277,7 @@
     if (st.mode === 'wan' && ws && ws.readyState === WebSocket.OPEN && tick % 15 === 0) {
       try { ws.send(JSON.stringify({ type: 'ping' })); } catch {}
     }
-    if (st.paired && st.mode !== 'simulated' && tick % 5 === 0) {
+    if (st.paired && st.mode !== 'simulated' && !st.reconnecting && !document.hidden && !screenBusy && tick % 5 === 0) {
       sendCmd('GET', '/api/status').then((s) => {
         applyStatus(s);
         if (st.cpuAlert) {
@@ -2325,6 +2333,7 @@
           : rawMsg;
         if (!silent) toast(friendly);
         if (!st.lastCamUrl) camBox.textContent = friendly;
+        if (st.autoCam) stopAutoCam();
       } finally {
         camBusy = false;
       }
@@ -2351,13 +2360,14 @@
         if (st.autoCam) {
           stopAutoCam();
         } else {
+          if (st.autoScreen) st.autoScreen = false;
           st.autoCam = true;
           render();
           captureWebcam(false);
           camTimer = setInterval(() => {
-            if (!st.paired || document.hidden || st.activeTab !== 'screen') return;
+            if (!st.paired || document.hidden || st.activeTab !== 'screen' || st.reconnecting) return;
             captureWebcam(true);
-          }, 2200);
+          }, 2500);
         }
       });
     }

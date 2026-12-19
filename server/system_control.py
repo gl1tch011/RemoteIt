@@ -1338,55 +1338,65 @@ class SystemController:
                     elif SYSTEM == "Darwin":
                         cmd = [ff, "-y", "-f", "avfoundation", "-framerate", "30", "-i", f"{idx}", "-frames:v", "1", "-vf", f"scale='min({max_width},iw)':-1", "-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1"]
                     if cmd:
-                        data = subprocess.check_output(cmd, stderr=subprocess.DEVNULL, timeout=5.0, creationflags=win_flags)
+                        data = subprocess.check_output(cmd, stderr=subprocess.DEVNULL, timeout=3.5, creationflags=win_flags)
                         if data and data[:2] == b"\xff\xd8":
                             return data
                 except Exception:
                     pass
 
-            # Strategy 3: Zero-dependency Windows VFW (avicap32.dll) + Pillow
+            # Strategy 3: Isolated Windows WinRT/VFW subprocess with hard 3.5s kill timeout
+            # (Never call avicap32 in-process on a worker thread, as Win10/11 drivers can deadlock.)
             if SYSTEM == "Windows":
-                import ctypes
                 import tempfile
                 from PIL import Image  # type: ignore
 
                 tmp_path = os.path.join(tempfile.gettempdir(), f"remoteit_cam_{os.getpid()}.bmp")
-                hwnd = None
                 try:
-                    avicap = ctypes.windll.avicap32
-                    u32 = ctypes.windll.user32
-                    hwnd = avicap.capCreateCaptureWindowW("RemoteItCam", 0, 0, 0, 640, 480, 0, 0)
-                    if hwnd:
-                        WM_CAP_DRIVER_CONNECT = 0x040A
-                        WM_CAP_DRIVER_DISCONNECT = 0x040B
-                        WM_CAP_GRAB_FRAME = 0x043C
-                        WM_CAP_FILE_SAVEDIBW = 0x0419
-                        if u32.SendMessageW(hwnd, WM_CAP_DRIVER_CONNECT, idx, 0):
-                            try:
-                                for _ in range(3):
-                                    u32.SendMessageW(hwnd, WM_CAP_GRAB_FRAME, 0, 0)
-                                    time.sleep(0.08)
-                                path_buf = ctypes.create_unicode_buffer(tmp_path)
-                                u32.SendMessageW(hwnd, WM_CAP_FILE_SAVEDIBW, 0, ctypes.addressof(path_buf))
-                            finally:
-                                u32.SendMessageW(hwnd, WM_CAP_DRIVER_DISCONNECT, 0, 0)
-                        if os.path.exists(tmp_path) and os.path.getsize(tmp_path) > 100:
-                            with Image.open(tmp_path) as raw_img:
-                                img = raw_img.convert("RGB")
-                                if img.width > max_width:
-                                    ratio = max_width / img.width
-                                    img = img.resize((max_width, int(img.height * ratio)))
-                                buf = io.BytesIO()
-                                img.save(buf, format="JPEG", quality=quality, optimize=True)
-                                return buf.getvalue()
+                    if os.path.exists(tmp_path):
+                        os.remove(tmp_path)
+                    win_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+                    ps_cam = (
+                        f"$p = '{tmp_path.replace(chr(39), chr(39)*2)}'; "
+                        "Add-Type -TypeDefinition @'\n"
+                        "using System; using System.Runtime.InteropServices;\n"
+                        "public class CamCap {\n"
+                        "  [DllImport(\"avicap32.dll\", CharSet=CharSet.Unicode)]\n"
+                        "  public static extern IntPtr capCreateCaptureWindowW(string n, int s, int x, int y, int w, int h, IntPtr p, int id);\n"
+                        "  [DllImport(\"user32.dll\", CharSet=CharSet.Unicode)]\n"
+                        "  public static extern IntPtr SendMessageW(IntPtr h, int m, IntPtr w, IntPtr l);\n"
+                        "  [DllImport(\"user32.dll\")] public static extern bool DestroyWindow(IntPtr h);\n"
+                        "}\n'@; "
+                        f"$h = [CamCap]::capCreateCaptureWindowW('RCam', 0, 0, 0, 640, 480, [IntPtr]::Zero, 0); "
+                        "if ($h -ne [IntPtr]::Zero) { "
+                        f"  if ([CamCap]::SendMessageW($h, 0x040A, [IntPtr]{idx}, [IntPtr]::Zero) -ne [IntPtr]::Zero) {{ "
+                        "    Start-Sleep -Milliseconds 120; "
+                        "    [CamCap]::SendMessageW($h, 0x043C, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null; "
+                        "    $ptr = [System.Runtime.InteropServices.Marshal]::StringToHGlobalUni($p); "
+                        "    try { [CamCap]::SendMessageW($h, 0x0419, [IntPtr]::Zero, $ptr) | Out-Null } finally { [System.Runtime.InteropServices.Marshal]::FreeHGlobal($ptr) }; "
+                        "    [CamCap]::SendMessageW($h, 0x040B, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null; "
+                        "  }; "
+                        "  [CamCap]::DestroyWindow($h) | Out-Null; "
+                        "}"
+                    )
+                    subprocess.run(
+                        ["powershell", "-NoProfile", "-STA", "-Command", ps_cam],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        timeout=3.5,
+                        creationflags=win_flags,
+                    )
+                    if os.path.exists(tmp_path) and os.path.getsize(tmp_path) > 100:
+                        with Image.open(tmp_path) as raw_img:
+                            img = raw_img.convert("RGB")
+                            if img.width > max_width:
+                                ratio = max_width / img.width
+                                img = img.resize((max_width, int(img.height * ratio)))
+                            buf = io.BytesIO()
+                            img.save(buf, format="JPEG", quality=quality, optimize=True)
+                            return buf.getvalue()
                 except Exception:
                     pass
                 finally:
-                    if hwnd:
-                        try:
-                            ctypes.windll.user32.DestroyWindow(hwnd)
-                        except Exception:
-                            pass
                     try:
                         if os.path.exists(tmp_path):
                             os.remove(tmp_path)
