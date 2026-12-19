@@ -743,6 +743,29 @@ class SystemController:
             pass
 
     @staticmethod
+    def _com_enter() -> bool:
+        import comtypes  # type: ignore
+
+        try:
+            comtypes.CoInitialize()
+            return True
+        except OSError as exc:
+            # RPC_E_CHANGED_MODE (-2147417850): COM already initialized on this thread (MTA)
+            if getattr(exc, "winerror", None) == -2147417850:
+                return False
+            raise
+
+    @staticmethod
+    def _com_exit(did_init: bool) -> None:
+        if did_init:
+            try:
+                import comtypes  # type: ignore
+
+                comtypes.CoUninitialize()
+            except Exception:
+                pass
+
+    @staticmethod
     def _get_win_endpoint_volume():
         """Return Windows IAudioEndpointVolume across pycaw 2024 and 2025+ APIs."""
         import comtypes  # type: ignore
@@ -763,41 +786,37 @@ class SystemController:
         """Read exact Windows master volume (0..100) and mute state via pycaw."""
         if self.dry_run or SYSTEM != "Windows":
             return None
+        did_init = False
         try:
-            import comtypes  # type: ignore
-
-            comtypes.CoInitialize()
-            try:
-                endpoint = self._get_win_endpoint_volume()
-                if endpoint is None:
-                    return None
-                level = int(round(float(endpoint.GetMasterVolumeLevelScalar()) * 100.0))
-                muted = bool(endpoint.GetMute())
-                return max(0, min(100, level)), muted
-            finally:
-                comtypes.CoUninitialize()
+            did_init = self._com_enter()
+            endpoint = self._get_win_endpoint_volume()
+            if endpoint is None:
+                return None
+            level = int(round(float(endpoint.GetMasterVolumeLevelScalar()) * 100.0))
+            muted = bool(endpoint.GetMute())
+            return max(0, min(100, level)), muted
         except Exception:
             return None
+        finally:
+            self._com_exit(did_init)
 
     def _set_win_volume(self, level: int, muted: bool) -> bool:
         """Set exact Windows master volume (0..100) and mute state via pycaw."""
         if self.dry_run or SYSTEM != "Windows":
             return False
+        did_init = False
         try:
-            import comtypes  # type: ignore
-
-            comtypes.CoInitialize()
-            try:
-                endpoint = self._get_win_endpoint_volume()
-                if endpoint is None:
-                    return False
-                endpoint.SetMasterVolumeLevelScalar(max(0.0, min(1.0, level / 100.0)), None)
-                endpoint.SetMute(1 if muted else 0, None)
-                return True
-            finally:
-                comtypes.CoUninitialize()
+            did_init = self._com_enter()
+            endpoint = self._get_win_endpoint_volume()
+            if endpoint is None:
+                return False
+            endpoint.SetMasterVolumeLevelScalar(max(0.0, min(1.0, level / 100.0)), None)
+            endpoint.SetMute(1 if muted else 0, None)
+            return True
         except Exception:
             return False
+        finally:
+            self._com_exit(did_init)
 
     def _apply_os_volume(
         self,
@@ -1416,33 +1435,114 @@ class SystemController:
 
     # --- Screen Brightness ---
 
+    @staticmethod
+    def _win_dxva2_handles():
+        """Return (user32, dxva2, PHYSICAL_MONITOR, hmonitors[]) with proper 64-bit ctypes types."""
+        import ctypes
+        from ctypes import wintypes
+
+        class PHYSICAL_MONITOR(ctypes.Structure):
+            _fields_ = [("hPhysicalMonitor", wintypes.HANDLE), ("szPhysicalMonitorDescription", wintypes.WCHAR * 128)]
+
+        user32 = ctypes.windll.user32
+        dxva2 = ctypes.windll.dxva2
+
+        user32.GetDesktopWindow.restype = wintypes.HWND
+        user32.MonitorFromWindow.argtypes = [wintypes.HWND, wintypes.DWORD]
+        user32.MonitorFromWindow.restype = wintypes.HMONITOR
+
+        dxva2.GetNumberOfPhysicalMonitorsFromHMONITOR.argtypes = [wintypes.HMONITOR, ctypes.POINTER(wintypes.DWORD)]
+        dxva2.GetNumberOfPhysicalMonitorsFromHMONITOR.restype = wintypes.BOOL
+        dxva2.GetPhysicalMonitorsFromHMONITOR.argtypes = [wintypes.HMONITOR, wintypes.DWORD, ctypes.POINTER(PHYSICAL_MONITOR)]
+        dxva2.GetPhysicalMonitorsFromHMONITOR.restype = wintypes.BOOL
+        dxva2.GetMonitorBrightness.argtypes = [
+            wintypes.HANDLE,
+            ctypes.POINTER(wintypes.DWORD),
+            ctypes.POINTER(wintypes.DWORD),
+            ctypes.POINTER(wintypes.DWORD),
+        ]
+        dxva2.GetMonitorBrightness.restype = wintypes.BOOL
+        dxva2.SetMonitorBrightness.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        dxva2.SetMonitorBrightness.restype = wintypes.BOOL
+        dxva2.DestroyPhysicalMonitors.argtypes = [wintypes.DWORD, ctypes.POINTER(PHYSICAL_MONITOR)]
+        dxva2.DestroyPhysicalMonitors.restype = wintypes.BOOL
+
+        hmonitors: list[int] = []
+        MONITORENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HMONITOR, wintypes.HDC, ctypes.POINTER(wintypes.RECT), wintypes.LPARAM)
+
+        def _cb(hmon, _hdc, _rect, _lparam):
+            if hmon:
+                hmonitors.append(int(hmon))
+            return True
+
+        user32.EnumDisplayMonitors.argtypes = [wintypes.HDC, ctypes.c_void_p, MONITORENUMPROC, wintypes.LPARAM]
+        user32.EnumDisplayMonitors.restype = wintypes.BOOL
+        user32.EnumDisplayMonitors(None, None, MONITORENUMPROC(_cb), 0)
+        if not hmonitors:
+            hmon = user32.MonitorFromWindow(user32.GetDesktopWindow(), 1)
+            if hmon:
+                hmonitors.append(int(hmon))
+        return dxva2, PHYSICAL_MONITOR, hmonitors
+
     def _set_brightness_dxva2(self, lvl: int) -> bool:
         try:
             import ctypes
             from ctypes import wintypes
 
-            class PHYSICAL_MONITOR(ctypes.Structure):
-                _fields_ = [("hPhysicalMonitor", wintypes.HANDLE), ("szPhysicalMonitorDescription", wintypes.WCHAR * 128)]
+            dxva2, PHYSICAL_MONITOR, hmonitors = self._win_dxva2_handles()
+            ok = False
+            for hmon in hmonitors:
+                count = wintypes.DWORD(0)
+                if not dxva2.GetNumberOfPhysicalMonitorsFromHMONITOR(wintypes.HMONITOR(hmon), ctypes.byref(count)) or count.value == 0:
+                    continue
+                arr = (PHYSICAL_MONITOR * count.value)()
+                if not dxva2.GetPhysicalMonitorsFromHMONITOR(wintypes.HMONITOR(hmon), count.value, arr):
+                    continue
+                try:
+                    for i in range(count.value):
+                        lo, cur, hi = wintypes.DWORD(0), wintypes.DWORD(0), wintypes.DWORD(100)
+                        if dxva2.GetMonitorBrightness(arr[i].hPhysicalMonitor, ctypes.byref(lo), ctypes.byref(cur), ctypes.byref(hi)):
+                            target = int(round(int(lo.value) + (int(hi.value) - int(lo.value)) * (lvl / 100.0)))
+                        else:
+                            target = lvl
+                        if dxva2.SetMonitorBrightness(arr[i].hPhysicalMonitor, wintypes.DWORD(target)):
+                            ok = True
+                finally:
+                    dxva2.DestroyPhysicalMonitors(count.value, arr)
+            return ok
+        except Exception:
+            return False
+
+    @staticmethod
+    def _set_brightness_gamma(lvl: int) -> bool:
+        """Software GDI gamma-ramp fallback when neither DDC/CI nor WMI is supported."""
+        try:
+            import ctypes
+            from ctypes import wintypes
 
             user32 = ctypes.windll.user32
-            dxva2 = ctypes.windll.dxva2
-            hmon = user32.MonitorFromWindow(user32.GetDesktopWindow(), 1)
-            if not hmon:
+            gdi32 = ctypes.windll.gdi32
+            user32.GetDC.argtypes = [wintypes.HWND]
+            user32.GetDC.restype = wintypes.HDC
+            user32.ReleaseDC.argtypes = [wintypes.HWND, wintypes.HDC]
+            gdi32.SetDeviceGammaRamp.argtypes = [wintypes.HDC, ctypes.c_void_p]
+            gdi32.SetDeviceGammaRamp.restype = wintypes.BOOL
+
+            # Keep minimum visible floor (30%) so screen never goes completely unreadable
+            scale = 0.30 + 0.70 * (max(5, min(100, lvl)) / 100.0)
+            ramp = (ctypes.c_uint16 * (3 * 256))()
+            for i in range(256):
+                val = min(65535, int(round(i * 257 * scale)))
+                ramp[i] = val
+                ramp[256 + i] = val
+                ramp[512 + i] = val
+            hdc = user32.GetDC(None)
+            if not hdc:
                 return False
-            count = wintypes.DWORD(0)
-            if not dxva2.GetNumberOfPhysicalMonitorsFromHMONITOR(hmon, ctypes.byref(count)) or count.value == 0:
-                return False
-            arr = (PHYSICAL_MONITOR * count.value)()
-            if not dxva2.GetPhysicalMonitorsFromHMONITOR(hmon, count.value, arr):
-                return False
-            ok = False
             try:
-                for i in range(count.value):
-                    if dxva2.SetMonitorBrightness(arr[i].hPhysicalMonitor, wintypes.DWORD(lvl)):
-                        ok = True
+                return bool(gdi32.SetDeviceGammaRamp(hdc, ctypes.byref(ramp)))
             finally:
-                dxva2.DestroyPhysicalMonitors(count.value, arr)
-            return ok
+                user32.ReleaseDC(None, hdc)
         except Exception:
             return False
 
@@ -1458,29 +1558,27 @@ class SystemController:
         if cached_val is not None and (now - cached_at) < 4.0:
             return cached_val
         val: int | None = None
-        # 1. Fast native Win32 Dxva2 DDC/CI (~2ms on external monitors)
+        # 1. Fast native 64-bit Win32 Dxva2 DDC/CI (~2ms on external monitors)
         try:
             import ctypes
             from ctypes import wintypes
 
-            class PHYSICAL_MONITOR(ctypes.Structure):
-                _fields_ = [("hPhysicalMonitor", wintypes.HANDLE), ("szPhysicalMonitorDescription", wintypes.WCHAR * 128)]
-
-            user32 = ctypes.windll.user32
-            dxva2 = ctypes.windll.dxva2
-            hmon = user32.MonitorFromWindow(user32.GetDesktopWindow(), 1)
-            if hmon:
+            dxva2, PHYSICAL_MONITOR, hmonitors = self._win_dxva2_handles()
+            for hmon in hmonitors:
                 count = wintypes.DWORD(0)
-                if dxva2.GetNumberOfPhysicalMonitorsFromHMONITOR(hmon, ctypes.byref(count)) and count.value > 0:
-                    arr = (PHYSICAL_MONITOR * count.value)()
-                    if dxva2.GetPhysicalMonitorsFromHMONITOR(hmon, count.value, arr):
-                        try:
-                            lo, cur, hi = wintypes.DWORD(0), wintypes.DWORD(0), wintypes.DWORD(0)
-                            if dxva2.GetMonitorBrightness(arr[0].hPhysicalMonitor, ctypes.byref(lo), ctypes.byref(cur), ctypes.byref(hi)):
-                                span = max(1, int(hi.value) - int(lo.value))
-                                val = max(0, min(100, int(round((int(cur.value) - int(lo.value)) * 100.0 / span))))
-                        finally:
-                            dxva2.DestroyPhysicalMonitors(count.value, arr)
+                if not dxva2.GetNumberOfPhysicalMonitorsFromHMONITOR(wintypes.HMONITOR(hmon), ctypes.byref(count)) or count.value == 0:
+                    continue
+                arr = (PHYSICAL_MONITOR * count.value)()
+                if not dxva2.GetPhysicalMonitorsFromHMONITOR(wintypes.HMONITOR(hmon), count.value, arr):
+                    continue
+                try:
+                    lo, cur, hi = wintypes.DWORD(0), wintypes.DWORD(0), wintypes.DWORD(0)
+                    if dxva2.GetMonitorBrightness(arr[0].hPhysicalMonitor, ctypes.byref(lo), ctypes.byref(cur), ctypes.byref(hi)):
+                        span = max(1, int(hi.value) - int(lo.value))
+                        val = max(0, min(100, int(round((int(cur.value) - int(lo.value)) * 100.0 / span))))
+                        break
+                finally:
+                    dxva2.DestroyPhysicalMonitors(count.value, arr)
         except Exception:
             pass
         # 2. Fallback: WMI WmiMonitorBrightness for laptop internal displays
@@ -1520,9 +1618,11 @@ class SystemController:
             if not supported:
                 cmd = [
                     "powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command",
-                    f"(Get-WmiObject -Namespace root/WMI -Class WmiMonitorBrightnessMethods).WmiSetBrightness(1,{lvl})",
+                    f"Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightnessMethods | Invoke-CimMethod -MethodName WmiSetBrightness -Arguments @{{Timeout=1;Brightness={lvl}}} | Out-Null",
                 ]
                 supported = self._run_quiet(cmd)
+            if not supported:
+                supported = self._set_brightness_gamma(lvl)
         elif SYSTEM == "Linux" and shutil.which("brightnessctl"):
             supported = self._run_quiet(["brightnessctl", "set", f"{lvl}%"])
         return {"brightness": lvl, "supported": supported}
@@ -1590,19 +1690,17 @@ class SystemController:
             return
         if SYSTEM == "Windows":
             # Prefer pycaw IAudioEndpointVolume.SetMute(1) — strictly idempotent, never unmutes!
+            did_init = False
             try:
-                import comtypes  # type: ignore
-
-                comtypes.CoInitialize()
-                try:
-                    endpoint = self._get_win_endpoint_volume()
-                    if endpoint is not None:
-                        endpoint.SetMute(1, None)
-                        return
-                finally:
-                    comtypes.CoUninitialize()
+                did_init = self._com_enter()
+                endpoint = self._get_win_endpoint_volume()
+                if endpoint is not None:
+                    endpoint.SetMute(1, None)
+                    return
             except Exception:
                 pass
+            finally:
+                self._com_exit(did_init)
             if not was_muted:
                 self._win_tap_key(0xAD, 1)
             return
