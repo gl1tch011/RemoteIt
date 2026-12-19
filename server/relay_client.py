@@ -217,6 +217,7 @@ async def _relay_loop(
     clear_logs: Callable[[], None] | None = None,
     on_status: Callable[[str, str | None], None] | None = None,
     regen_event: threading.Event | None = None,
+    on_clients: Callable[[list[str]], None] | None = None,
 ) -> None:
     import websockets  # type: ignore
 
@@ -291,6 +292,13 @@ async def _relay_loop(
                             if on_status:
                                 on_status("online", code)
                             print(f"[WAN Relay] Connected! Pairing Code: {formatted}", flush=True)
+                        elif mtype == "clients":
+                            if on_clients:
+                                try:
+                                    devs = [str(d).strip()[:48] for d in (msg.get("devices") or []) if str(d).strip()]
+                                    on_clients(devs)
+                                except Exception:
+                                    pass
                         elif mtype == "cmd":
                             req_id = msg.get("reqId")
                             method = str(msg.get("method", "GET"))
@@ -375,6 +383,11 @@ async def _relay_loop(
                     on_status("offline", None)
                 except Exception:
                     pass
+            if on_clients:
+                try:
+                    on_clients([])
+                except Exception:
+                    pass
             print(f"[WAN Relay] Disconnected ({exc}). Reconnecting in {backoff}s...", flush=True)
             await asyncio.sleep(backoff)
             backoff = min(10, backoff * 2)
@@ -391,6 +404,7 @@ def start_relay_thread(
     clear_logs: Callable[[], None] | None = None,
     on_status: Callable[[str, str | None], None] | None = None,
     regen_event: threading.Event | None = None,
+    on_clients: Callable[[list[str]], None] | None = None,
 ) -> threading.Thread | None:
     if not relay_url.strip():
         return None
@@ -406,7 +420,7 @@ def start_relay_thread(
         asyncio.run(
             _relay_loop(
                 relay_url, controller, get_pin, set_pin, version,
-                on_log, get_logs, clear_logs, on_status, regen_event,
+                on_log, get_logs, clear_logs, on_status, regen_event, on_clients,
             )
         )
 

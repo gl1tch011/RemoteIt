@@ -187,6 +187,27 @@
     st.reconnecting = false;
   }
 
+  function detectDeviceName() {
+    const ua = navigator.userAgent || '';
+    let dev = 'Phone';
+    if (/iPhone/i.test(ua)) dev = 'iPhone';
+    else if (/iPad/i.test(ua)) dev = 'iPad';
+    else if (/SM-[A-Z0-9]+|Samsung/i.test(ua)) dev = 'Samsung Galaxy';
+    else if (/Pixel/i.test(ua)) dev = 'Google Pixel';
+    else if (/Redmi|Xiaomi|POCO|Mi \d/i.test(ua)) dev = 'Xiaomi';
+    else if (/OnePlus/i.test(ua)) dev = 'OnePlus';
+    else if (/Huawei|HONOR/i.test(ua)) dev = 'Huawei';
+    else if (/Android/i.test(ua)) dev = 'Android';
+    else if (/Macintosh/i.test(ua)) dev = 'Mac';
+    else if (/Windows/i.test(ua)) dev = 'Windows';
+    let browser = '';
+    if (/CriOS|Chrome/i.test(ua) && !/Edg|OPR/i.test(ua)) browser = 'Chrome';
+    else if (/Safari/i.test(ua) && !/Chrome|CriOS/i.test(ua)) browser = 'Safari';
+    else if (/Firefox|FxiOS/i.test(ua)) browser = 'Firefox';
+    else if (/Edg/i.test(ua)) browser = 'Edge';
+    return browser ? `${dev} · ${browser}` : dev;
+  }
+
   function scheduleReconnect(reason) {
     if (st.mode !== 'wan' || !st.paired || !st.pin) return;
     if (!reconnectStart) reconnectStart = Date.now();
@@ -211,7 +232,7 @@
         const sock = await openWs();
         const info = await new Promise((resolve, reject) => {
           pairWaiter = { resolve, reject };
-          sock.send(JSON.stringify({ type: 'pair', code: st.pin }));
+          sock.send(JSON.stringify({ type: 'pair', code: st.pin, device: detectDeviceName() }));
         });
         st.hostname = info.hostname || st.hostname;
         await e2eeHandshake().catch(() => {});
@@ -373,12 +394,12 @@
         const sock = await openWs();
         const info = await new Promise((resolve, reject) => {
           pairWaiter = { resolve, reject };
-          sock.send(JSON.stringify({ type: 'pair', code }));
+          sock.send(JSON.stringify({ type: 'pair', code, device: detectDeviceName() }));
         });
         st.hostname = info.hostname || 'PC';
         await e2eeHandshake().catch(() => {});
       } else {
-        const info = await sendCmd('POST', '/api/pair', { code });
+        const info = await sendCmd('POST', '/api/pair', { code, device: detectDeviceName() });
         st.hostname = info.hostname || 'PC';
       }
       codeSlots.setStatus('success');

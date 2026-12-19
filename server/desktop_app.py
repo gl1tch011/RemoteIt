@@ -440,7 +440,26 @@ class RemoteItApp(ctk.CTk):
             text="Enter this code on your phone to connect",
             text_color=MUTED,
             font=ctk.CTkFont(size=12),
-        ).pack(pady=(0, 16))
+        ).pack(pady=(0, 10))
+
+        self._connected_devices: list[str] = []
+        self.device_bar = ctk.CTkFrame(
+            code_card,
+            fg_color=TILE,
+            border_width=1,
+            border_color=BORDER,
+            corner_radius=999,
+        )
+        self.device_bar.pack(pady=(0, 14))
+        self.device_lbl = ctk.CTkLabel(
+            self.device_bar,
+            text="○ Waiting for phone…",
+            text_color=MUTED,
+            padx=12,
+            pady=4,
+            font=ctk.CTkFont(size=11, weight="bold"),
+        )
+        self.device_lbl.pack()
 
         btn_row = ctk.CTkFrame(code_card, fg_color="transparent")
         btn_row.pack(fill="x", padx=18, pady=(0, 18))
@@ -1058,6 +1077,8 @@ class RemoteItApp(ctk.CTk):
             )
             self._append_log(f"{method} {path} → {status} ({ms}ms)")
 
+        agent_main.on_lan_pair = lambda dev: self._set_connected_devices([dev])
+
         if self.relay_url:
             start_relay_thread(
                 relay_url=self.relay_url,
@@ -1070,6 +1091,7 @@ class RemoteItApp(ctk.CTk):
                 clear_logs=agent_main.request_logs.clear,
                 on_status=self._set_status,
                 regen_event=self.regen_event,
+                on_clients=self._set_connected_devices,
             )
 
         def _run_lan() -> None:
@@ -1082,6 +1104,37 @@ class RemoteItApp(ctk.CTk):
 
         threading.Thread(target=_run_lan, name="remoteit-lan", daemon=True).start()
         self._append_log(f"LAN agent ready on {self.lan_url}")
+
+    def _set_connected_devices(self, devices: list[str]) -> None:
+        cleaned = [str(d).strip()[:48] for d in (devices or []) if str(d).strip()]
+
+        def _apply() -> None:
+            prev = list(getattr(self, "_connected_devices", []))
+            self._connected_devices = cleaned
+            if cleaned:
+                label = f"● Connected: {cleaned[0]}" if len(cleaned) == 1 else f"● Connected ({len(cleaned)}): {', '.join(cleaned[:2])}"
+                self.device_bar.configure(fg_color=MINT_BG, border_color=MINT_BORDER)
+                self.device_lbl.configure(text=label, text_color=MINT)
+                if self._tray_icon is not None:
+                    try:
+                        self._tray_icon.title = f"RemoteIt · {cleaned[0]}"
+                    except Exception:
+                        pass
+                for dev in cleaned:
+                    if dev not in prev:
+                        self._append_log(f"Device connected: {dev}")
+            else:
+                self.device_bar.configure(fg_color=TILE, border_color=BORDER)
+                self.device_lbl.configure(text="○ Waiting for phone…", text_color=MUTED)
+                if self._tray_icon is not None:
+                    try:
+                        self._tray_icon.title = "RemoteIt · Running in background"
+                    except Exception:
+                        pass
+                if prev:
+                    self._append_log("Phone disconnected")
+
+        self._post_ui(_apply)
 
     def _pick_share_file(self) -> None:
         path = filedialog.askopenfilename(title="Share a file with your phone (max 5 MB)")
@@ -1254,42 +1307,87 @@ class RemoteItApp(ctk.CTk):
         self._update_exe_url: str = ""
         self._update_sha_url: str = ""
         self._updating: bool = False
+        self._banner_shown: bool = False
+
+        def _local_exe_sha256() -> str:
+            if platform.system() != "Windows" or not _is_packaged():
+                return ""
+            try:
+                import hashlib
+
+                p = Path(_packaged_exe_path())
+                if not p.is_file():
+                    return ""
+                h = hashlib.sha256()
+                with p.open("rb") as f:
+                    for chunk in iter(lambda: f.read(131072), b""):
+                        h.update(chunk)
+                return h.hexdigest().lower()
+            except Exception:
+                return ""
+
+        def _check_once(local_sha: str) -> bool:
+            req = urllib.request.Request(
+                "https://api.github.com/repos/gl1tch011/RemoteIt/releases/latest",
+                headers={"User-Agent": f"RemoteIt/{agent_main.APP_VERSION}", "Accept": "application/vnd.github+json"},
+            )
+            with urllib.request.urlopen(req, timeout=6) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            remote_ver = _parse_version(data.get("name") or data.get("tag_name") or "")
+            local_ver = _parse_version(agent_main.APP_VERSION)
+            url = str(data.get("html_url") or self._update_url)
+            exe_url = ""
+            sha_url = ""
+            for asset in data.get("assets") or []:
+                aname = str(asset.get("name") or "")
+                dl = str(asset.get("browser_download_url") or "")
+                if aname.lower() == "remoteit.exe":
+                    exe_url = dl
+                elif aname.lower() == "remoteit.exe.sha256":
+                    sha_url = dl
+
+            has_newer_build = remote_ver > local_ver
+            if not has_newer_build and local_sha and sha_url:
+                try:
+                    req_sha = urllib.request.Request(
+                        sha_url,
+                        headers={"User-Agent": f"RemoteIt/{agent_main.APP_VERSION}"},
+                    )
+                    with urllib.request.urlopen(req_sha, timeout=6) as r:
+                        remote_sha = r.read().decode("utf-8", errors="ignore").strip().split()[0].lower()
+                    if len(remote_sha) == 64 and remote_sha != local_sha:
+                        has_newer_build = True
+                except Exception:
+                    pass
+
+            if not has_newer_build:
+                return False
+
+            ver_str = ".".join(str(x) for x in remote_ver) if any(remote_ver) else agent_main.APP_VERSION
+
+            def _show() -> None:
+                self._update_url = url
+                self._update_exe_url = exe_url
+                self._update_sha_url = sha_url
+                if not getattr(self, "_updating", False):
+                    action_lbl = "Update Now" if (platform.system() == "Windows" and _is_packaged() and exe_url) else "Download"
+                    self.update_banner.configure(text=f"Auto Update Available (v{ver_str}) → {action_lbl}")
+                    if not self._banner_shown:
+                        self._banner_shown = True
+                        self.update_banner.pack(fill="x", pady=(0, 10), before=self._header)
+
+            self._post_ui(_show)
+            return True
 
         def _worker() -> None:
             time.sleep(3)
-            try:
-                req = urllib.request.Request(
-                    "https://api.github.com/repos/gl1tch011/RemoteIt/releases/latest",
-                    headers={"User-Agent": f"RemoteIt/{agent_main.APP_VERSION}", "Accept": "application/vnd.github+json"},
-                )
-                with urllib.request.urlopen(req, timeout=5) as resp:
-                    data = json.loads(resp.read().decode("utf-8"))
-                remote_ver = _parse_version(data.get("name") or data.get("tag_name") or "")
-                local_ver = _parse_version(agent_main.APP_VERSION)
-                if remote_ver > local_ver:
-                    url = str(data.get("html_url") or self._update_url)
-                    ver_str = ".".join(str(x) for x in remote_ver)
-                    exe_url = ""
-                    sha_url = ""
-                    for asset in data.get("assets") or []:
-                        aname = str(asset.get("name") or "")
-                        dl = str(asset.get("browser_download_url") or "")
-                        if aname.lower() == "remoteit.exe":
-                            exe_url = dl
-                        elif aname.lower() == "remoteit.exe.sha256":
-                            sha_url = dl
-
-                    def _show() -> None:
-                        self._update_url = url
-                        self._update_exe_url = exe_url
-                        self._update_sha_url = sha_url
-                        action_lbl = "Update Now" if (platform.system() == "Windows" and _is_packaged() and exe_url) else "Download"
-                        self.update_banner.configure(text=f"RemoteIt v{ver_str} available → {action_lbl}")
-                        self.update_banner.pack(fill="x", pady=(0, 10), before=self._header)
-
-                    self._post_ui(_show)
-            except Exception:
-                pass
+            local_sha = _local_exe_sha256()
+            while True:
+                try:
+                    _check_once(local_sha)
+                except Exception:
+                    pass
+                time.sleep(600)
 
         threading.Thread(target=_worker, name="remoteit-updater", daemon=True).start()
 

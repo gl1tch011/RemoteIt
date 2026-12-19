@@ -119,6 +119,10 @@ def require_pin(request: Request, x_remoteit_pin: str | None = Header(default=No
 
 class PairRequest(BaseModel):
     code: str = Field(min_length=4, max_length=12)
+    device: str | None = Field(default=None, max_length=48)
+
+
+on_lan_pair: Any = None
 
 
 class VolumeRequest(BaseModel):
@@ -165,6 +169,12 @@ def pair_device(request: Request, body: PairRequest) -> dict[str, Any]:
         _record_lan_fail(ip)
         raise HTTPException(status_code=401, detail="Incorrect pairing code")
     _lan_fails.pop(ip, None)
+    if callable(on_lan_pair):
+        try:
+            dev_name = (body.device or "").strip()[:48] or f"LAN ({ip})"
+            on_lan_pair(dev_name)
+        except Exception:
+            pass
     info = controller.get_status()
     return {
         "paired": True,

@@ -585,13 +585,26 @@ function createRelayServer() {
           safeSend(ws, { type: 'pair_error', status: 429, detail: 'Too many devices paired with this PC' });
           return;
         }
+        const notifyClients = (ag) => {
+          if (!ag || !ag.ws || ag.ws.readyState !== WebSocket.OPEN) return;
+          const devices = [];
+          for (const c of ag.clients) {
+            devices.push(c._deviceName || 'Phone');
+          }
+          safeSend(ag.ws, { type: 'clients', devices });
+        };
+
         if (ws._pairedAgent && ws._pairedAgent !== agent) {
-          ws._pairedAgent.clients.delete(ws);
+          const prev = ws._pairedAgent;
+          prev.clients.delete(ws);
+          notifyClients(prev);
         }
+        ws._deviceName = String(msg.device || '').trim().slice(0, 48) || 'Phone';
         ws._pairedAgent = agent;
         agent.clients.add(ws);
         failByIp.delete(ws._ip);
         socketFails = 0;
+        notifyClients(agent);
         safeSend(ws, {
           type: 'paired',
           hostname: agent.hostname,
@@ -600,8 +613,12 @@ function createRelayServer() {
         });
       } else if (msg.type === 'unpair') {
         if (ws._pairedAgent) {
-          ws._pairedAgent.clients.delete(ws);
+          const ag = ws._pairedAgent;
+          ag.clients.delete(ws);
           ws._pairedAgent = null;
+          if (ag.ws && ag.ws.readyState === WebSocket.OPEN) {
+            safeSend(ag.ws, { type: 'clients', devices: [...ag.clients].map((c) => c._deviceName || 'Phone') });
+          }
         }
         safeSend(ws, { type: 'unpaired' });
       } else if (msg.type === 'cmd') {
@@ -638,8 +655,12 @@ function createRelayServer() {
 
     ws.on('close', () => {
       if (ws._pairedAgent) {
-        ws._pairedAgent.clients.delete(ws);
+        const ag = ws._pairedAgent;
+        ag.clients.delete(ws);
         ws._pairedAgent = null;
+        if (ag.ws && ag.ws.readyState === WebSocket.OPEN) {
+          safeSend(ag.ws, { type: 'clients', devices: [...ag.clients].map((c) => c._deviceName || 'Phone') });
+        }
       }
     });
   }
