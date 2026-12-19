@@ -759,6 +759,11 @@ class RemoteItApp(ctk.CTk):
         self.autostart_chk = None
         self.start_min_chk = None
         if platform.system() == "Windows":
+            if _is_packaged() and not _load_pref("autostart_v2", False):
+                if _load_pref("autostart_user_off", False):
+                    _save_pref("autostart_v2", True)
+                elif _set_autostart(True):
+                    _save_pref("autostart_v2", True)
             self._autostart_var = tk.BooleanVar(value=_get_autostart())
             self.autostart_chk = ctk.CTkCheckBox(
                 footer,
@@ -1509,6 +1514,8 @@ class RemoteItApp(ctk.CTk):
             self._autostart_var.set(not want)
             self._append_log("Could not update Windows startup entry")
         else:
+            _save_pref("autostart_v2", True)
+            _save_pref("autostart_user_off", not want)
             self._append_log("Auto-start enabled" if want else "Auto-start disabled")
 
     def _start_update_check(self) -> None:
