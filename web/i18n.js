@@ -380,8 +380,12 @@
   };
 
   function boot() {
-    document.querySelectorAll('[data-lang-toggle]').forEach((btn) => {
-      btn.addEventListener('click', toggleLang);
+    document.addEventListener('click', (e) => {
+      const btn = e.target && e.target.closest ? e.target.closest('[data-lang-toggle]') : null;
+      if (!btn) return;
+      e.preventDefault();
+      e.stopPropagation();
+      toggleLang();
     });
     apply(document.body);
     // Re-apply once after dynamic components (pill-nav, etc.) finish mounting
