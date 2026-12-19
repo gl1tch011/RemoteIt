@@ -39,6 +39,14 @@ jobs:
           node --check web/voice-assistant.js
           node --check web/crystalized-ball.js
 
+      - name: Cache Nuitka C++ compiler outputs
+        uses: actions/cache@v4
+        with:
+          path: ~/AppData/Local/Nuitka/Nuitka/Cache
+          key: nuitka-win-py312-${{ hashFiles('server/requirements.txt') }}
+          restore-keys: |
+            nuitka-win-py312-
+
       - name: Build native C++ RemoteIt.exe with Nuitka (MSVC)
         shell: pwsh
         run: |
@@ -49,20 +57,18 @@ jobs:
             --onefile-tempdir-spec="{CACHE_DIR}\RemoteIt\1.1.0" `
             --windows-console-mode=disable `
             --msvc=latest `
+            --lto=no `
             --assume-yes-for-downloads `
             --enable-plugin=tk-inter `
             --include-package-data=customtkinter `
-            --include-package=uvicorn.logging `
-            --include-package=uvicorn.loops `
-            --include-package=uvicorn.protocols `
-            --include-package=uvicorn.lifespan `
-            --include-package=websockets `
-            --include-package=pycaw `
-            --include-package=comtypes `
-            --include-package=pystray `
-            --include-package=mss `
-            --include-package=qrcode `
-            --include-package=cryptography `
+            --nofollow-import-to=comtypes.test,doctest,unittest,pytest,PIL.ImageQt `
+            --include-module=uvicorn.logging `
+            --include-module=uvicorn.loops.auto `
+            --include-module=uvicorn.protocols.http.auto `
+            --include-module=uvicorn.protocols.websockets.auto `
+            --include-module=uvicorn.lifespan.on `
+            --include-module=pystray._win32 `
+            --include-module=mss.windows `
             --include-data-dir=web=web `
             --include-data-dir=server/assets=assets `
             --windows-icon-from-ico=server/assets/remoteit.ico `
