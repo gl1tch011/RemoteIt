@@ -68,14 +68,18 @@
     },
   };
 
-  // Visual states for CrystalizedBall
+  // Visual states for CrystalizedBall (pinned particleCount = 0ms GPU state switches, zero buffer rebuilds)
+  const ORB_PARTICLES = 7000;
   const ORB_STATES = {
-    idle: { preset: 'abyss', color: '#76DCB4', crackle: 0.45, flares: 0.45, glow: 0.8, sparks: 0.3, speed: 0.85, dustSpeed: 0.85, motion: 'orbit', fill: 0.55 },
-    listening: { preset: 'plasma', color: '#F25BD0', crackle: 0.95, flares: 0.85, glow: 1.15, sparks: 0.75, speed: 1.45, dustSpeed: 1.35, motion: 'rise', fill: 0.62 },
-    thinking: { preset: 'nebula', color: '#9478FF', crackle: 1.1, flares: 0.75, glow: 1.1, sparks: 0.8, speed: 1.8, dustSpeed: 1.6, motion: 'orbit', fill: 0.5 },
-    success: { preset: 'aurora', color: '#5CFFC8', crackle: 0.7, flares: 0.7, glow: 1.05, sparks: 0.5, speed: 1.1, dustSpeed: 1.1, motion: 'rise', fill: 0.65 },
-    error: { preset: 'ember', color: '#FF6B4A', crackle: 1.0, flares: 0.9, glow: 1.0, sparks: 0.85, speed: 1.3, dustSpeed: 1.4, motion: 'rise', fill: 0.4 },
+    idle: { preset: 'abyss', color: '#76DCB4', particleCount: ORB_PARTICLES, crackle: 0.45, flares: 0.45, glow: 0.85, sparks: 0.3, speed: 0.9, dustSpeed: 0.9, motion: 'orbit', fill: 0.55 },
+    listening: { preset: 'plasma', color: '#F25BD0', particleCount: ORB_PARTICLES, crackle: 0.95, flares: 0.85, glow: 1.15, sparks: 0.75, speed: 1.5, dustSpeed: 1.4, motion: 'rise', fill: 0.62 },
+    thinking: { preset: 'nebula', color: '#9478FF', particleCount: ORB_PARTICLES, crackle: 1.1, flares: 0.75, glow: 1.1, sparks: 0.8, speed: 1.9, dustSpeed: 1.6, motion: 'orbit', fill: 0.5 },
+    success: { preset: 'aurora', color: '#5CFFC8', particleCount: ORB_PARTICLES, crackle: 0.7, flares: 0.7, glow: 1.05, sparks: 0.5, speed: 1.15, dustSpeed: 1.15, motion: 'rise', fill: 0.65 },
+    error: { preset: 'ember', color: '#FF6B4A', particleCount: ORB_PARTICLES, crackle: 1.0, flares: 0.9, glow: 1.0, sparks: 0.85, speed: 1.3, dustSpeed: 1.4, motion: 'rise', fill: 0.4 },
   };
+
+  // Exact short commands that can execute after 280ms of interim stability (no waiting for browser silence timeout)
+  const INSTANT_CMD_RE = /^(durdur|duraklat|oynat|devam|devam et|dayandir|sessize al|sesi kapat|sessiz|susdur|sesi artir|sesi yukselt|sesi kis|sesi azalt|sesi fulle|sonraki|sonraki sarki|onceki|onceki sarki|novbeti|kilitle|ekrani kilitle|bilgisayari kilitle|sinema modu|patron geldi|panik|asagi kaydir|yukari kaydir|sonraki slayt|onceki slayt|kopyala|yapistir|geri al|kaydet|tam ekran|sekmeyi kapat|yeni sekme|pause|play|resume|mute|unmute|volume up|volume down|louder|quieter|next|next song|next track|skip|previous|prev|lock|lock pc|boss key|cinema mode|scroll down|scroll up|next slide|previous slide|copy|paste|undo|save|fullscreen|close tab|new tab)$/;
 
   // Normalize Turkish & Azerbaijani characters for tolerant regex matching
   function fold(str) {
@@ -269,7 +273,7 @@
       clearTimeout(resetTimer);
       resetTimer = setTimeout(() => {
         if (isOpen && state !== 'listening') setOrbState('idle');
-      }, 2600);
+      }, 1500);
     }
 
     function syncUiLanguage() {
@@ -676,7 +680,11 @@
       }
     }
 
+    let commitTimer = null;
+
     function stopListening() {
+      clearTimeout(commitTimer);
+      commitTimer = null;
       if (rec) {
         try { rec.abort(); } catch {}
         rec = null;
@@ -701,6 +709,8 @@
       }
       try { window.speechSynthesis?.cancel(); } catch {}
       clearTimeout(resetTimer);
+      clearTimeout(commitTimer);
+      commitTimer = null;
       lastTranscript = '';
       if ($('mVoiceTranscript')) { $('mVoiceTranscript').textContent = ''; $('mVoiceTranscript').hidden = true; }
       if ($('mVoiceReply')) { $('mVoiceReply').textContent = ''; $('mVoiceReply').hidden = true; }
@@ -711,16 +721,31 @@
       rec.continuous = false;
       rec.maxAlternatives = 1;
 
-      let gotFinal = false;
+      let committed = false;
+      const commitNow = (text) => {
+        const cmd = String(text || '').trim();
+        if (committed || !cmd) return;
+        committed = true;
+        clearTimeout(commitTimer);
+        commitTimer = null;
+        const activeRec = rec;
+        rec = null;
+        if (activeRec) { try { activeRec.abort(); } catch {} }
+        matchAndExecute(cmd);
+      };
+
+      // Optimistic instant listening state right on tap
+      ctx.vibe(10);
+      setOrbState('listening');
 
       rec.onstart = () => {
-        ctx.vibe(12);
-        setOrbState('listening');
+        if (state !== 'listening' && !committed) setOrbState('listening');
       };
       rec.onspeechstart = () => {
         if (ball) ball.pulse(0.75);
       };
       rec.onresult = (ev) => {
+        if (committed) return;
         let interim = '';
         let finalText = '';
         for (let i = ev.resultIndex; i < ev.results.length; i++) {
@@ -739,15 +764,21 @@
           if (ball) ball.pulse(0.5);
         }
         if (finalText.trim()) {
-          gotFinal = true;
-          const cmd = finalText.trim();
-          try { rec.stop(); } catch {}
-          matchAndExecute(cmd);
+          commitNow(finalText);
+          return;
+        }
+        if (live) {
+          clearTimeout(commitTimer);
+          const delay = INSTANT_CMD_RE.test(fold(live)) ? 260 : 560;
+          commitTimer = setTimeout(() => commitNow(lastTranscript), delay);
         }
       };
       rec.onerror = (ev) => {
         const code = ev?.error || '';
+        clearTimeout(commitTimer);
+        commitTimer = null;
         rec = null;
+        if (committed) return;
         if (code === 'aborted') {
           if (state === 'listening') setOrbState('idle');
           return;
@@ -761,11 +792,12 @@
         }
       };
       rec.onend = () => {
+        clearTimeout(commitTimer);
+        commitTimer = null;
         rec = null;
-        if (!gotFinal && lastTranscript) {
-          gotFinal = true;
-          matchAndExecute(lastTranscript);
-        } else if (!gotFinal && state === 'listening') {
+        if (!committed && lastTranscript) {
+          commitNow(lastTranscript);
+        } else if (!committed && state === 'listening') {
           setOrbState('idle');
         }
       };
@@ -790,27 +822,30 @@
       document.body.classList.add('voice-open');
       if (ctx.onOpenChange) ctx.onOpenChange(true);
 
-      // Mount CrystalizedBall lazily once overlay is visible so clientWidth/Height are non-zero
+      syncUiLanguage();
+
+      // Start listening synchronously inside the user tap gesture (0ms delay + iOS Safari friendly!)
+      if (autoListen && SR) {
+        startListening();
+      } else {
+        setOrbState('idle');
+      }
+
+      // Mount CrystalizedBall immediately with pinned 7000 particles and fast intro
       if (!ball && window.mountCrystalizedBall && $('mVoiceBallMount')) {
         ball = window.mountCrystalizedBall($('mVoiceBallMount'), {
-          ...ORB_STATES.idle,
-          size: 0.76,
+          ...(ORB_STATES[state] || ORB_STATES.idle),
+          size: 0.78,
           interactive: true,
           hoverStrength: 0.85,
           intro: true,
         });
       } else if (ball) {
-        ball.update({ paused: false });
+        ball.update({ ...(ORB_STATES[state] || ORB_STATES.idle), paused: false });
       }
 
-      // Preload installed PC apps in background so "open Steam" / "OBS aç" works immediately
+      // Preload installed PC apps in background
       ctx.ensureInstalledApps().catch(() => {});
-
-      syncUiLanguage();
-      setOrbState('idle');
-      if (autoListen && SR) {
-        setTimeout(() => { if (isOpen) startListening(); }, 180);
-      }
     }
 
     function close() {

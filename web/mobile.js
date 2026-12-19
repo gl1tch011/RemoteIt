@@ -304,7 +304,7 @@
       codeSlots.setStatus('success');
       vibe([12, 40, 12]);
       sendCmd('GET', '/api/status').then((s) => { applyStatus(s); render(); }).catch(() => {});
-      setTimeout(() => { st.paired = true; toast(`Paired with ${st.hostname}`); render(); }, 650);
+      setTimeout(() => { st.paired = true; toast(`Paired with ${st.hostname}`); render(); loadInstalledApps(false).catch(() => {}); }, 650);
     } catch (err) {
       e2eeReset();
       st.paired = false;

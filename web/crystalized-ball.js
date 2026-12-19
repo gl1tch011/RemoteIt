@@ -60,9 +60,9 @@
   const MAX_ARCS = 4;
   const MAX_PARTICLES = 40000;
   const STATE_WIDTH = 256;
-  const PIXEL_BUDGET = 4.5e6;
-  const INTRO_SECONDS = 1.4;
-  const SETTLE_SECONDS = 7;
+  const PIXEL_BUDGET = 2.4e6;
+  const INTRO_SECONDS = 0.35;
+  const SETTLE_SECONDS = 5;
   const WHITE = [1, 1, 1];
   const BLACK = [0, 0, 0];
 
@@ -1052,7 +1052,7 @@ void main() {
     const applyResize = () => {
       width = Math.max(1, container.clientWidth);
       height = Math.max(1, container.clientHeight);
-      dpr = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(PIXEL_BUDGET / (width * height)));
+      dpr = Math.min(window.devicePixelRatio || 1, 1.5, Math.sqrt(PIXEL_BUDGET / (width * height)));
       const cw = Math.max(1, Math.round(width * dpr));
       const ch = Math.max(1, Math.round(height * dpr));
       canvas.width = cw;
