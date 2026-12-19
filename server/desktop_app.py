@@ -1192,6 +1192,35 @@ class RemoteItApp(ctk.CTk):
         os._exit(0)
 
 
+_SINGLE_INSTANCE_HANDLE: int | None = None
+
+
+def _ensure_single_instance() -> bool:
+    """Ensure only one RemoteIt desktop instance runs on Windows; focus existing window if already open."""
+    global _SINGLE_INSTANCE_HANDLE
+    if platform.system() != "Windows":
+        return True
+    try:
+        kernel32 = ctypes.windll.kernel32
+        user32 = ctypes.windll.user32
+        handle = kernel32.CreateMutexW(None, False, "Local\\RemoteItDesktopAgentMutex")
+        if not handle:
+            return True
+        if kernel32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
+            kernel32.CloseHandle(handle)
+            hwnd = user32.FindWindowW(None, "RemoteIt")
+            if hwnd:
+                user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+                user32.SetForegroundWindow(hwnd)
+            return False
+        _SINGLE_INSTANCE_HANDLE = int(handle)
+    except Exception:
+        pass
+    return True
+
+
 if __name__ == "__main__":
+    if not _ensure_single_instance():
+        sys.exit(0)
     app = RemoteItApp()
     app.mainloop()

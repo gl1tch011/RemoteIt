@@ -15,17 +15,17 @@ Control your computer remotely from your phone — over **WAN** (anywhere, no po
 ## Features
 
 - **End-to-End Encryption (E2EE)** — Ephemeral ECDH P-256 + AES-256-GCM encryption between your phone and PC over the WAN relay.
-- **Volume & Per-App Mixer** — Master volume slider, mute, equalizer feedback, per-app volume/mute controls (Windows), and audio output switcher.
+- **Siri-Style Voice Assistant (TR / EN)** — Bilingual Turkish & English voice control with an interactive WebGL2 `<CrystalizedBall />` orb, fast speech commit, optional spoken replies, and Windows system commands.
+- **Landscape Stream Deck** — Full-screen horizontal app & macro deck that automatically scans installed PC applications, highlights running apps, and supports pinned favorites.
+- **Deep Windows System Controls** — Battery saver & power plans, dark/light mode, Wi-Fi & Bluetooth, Windows settings, Recycle Bin, quick folders, window snapping, and audio output switching.
+- **Volume, Brightness & Per-App Mixer** — Master volume & screen brightness sliders, mute, equalizer feedback, per-app volume/mute controls (Windows), and audio output switcher.
 - **Touchpad, Keyboard & Shortcuts** — 1-finger move/tap, 2-finger scroll/right-click, Unicode text input, and common OS shortcuts.
 - **Live Screen & Multi-Monitor** — On-demand or auto-refresh screen capture, tap-to-click, snapshot saving, and monitor switching.
 - **Air Laser, Air Draw & Presenter** — On-screen click-through laser pointer, live freehand annotation overlay, and PowerPoint controls with stopwatch.
-- **Apps, Stream Deck & Task Switcher** — Quick app launcher, custom macro tiles (shortcuts or URLs), and open window focus/close.
 - **Media & Now Playing** — Play/pause, next/previous, and live track display for Spotify, YouTube, YouTube Music, SoundCloud, and VLC.
-- **Quick Drop & Reverse Drop** — Send files up to 5 MB from phone to PC (`Downloads`) or share a file from PC back to your phone.
-- **Clipboard Sync & Voice Control** — Two-way clipboard sync and voice commands (EN / AZ / TR).
-- **Power, Timers & Focus Overlay** — Lock, sleep, restart, shutdown, countdown timer, Wake-on-LAN, and on-screen Pomodoro pill.
-- **Privacy & Safety** — Screen curtain (blackout), Boss Key (with optional shake-to-trigger), quick scenes, and live activity log.
-- **Desktop Convenience** — Minimize to system tray, optional start with Windows, and automatic update notifications.
+- **Quick Drop, Reverse Drop & Clipboard Sync** — Send files up to 5 MB from phone to PC (`Downloads`), share files from PC back to your phone, and sync clipboards both ways.
+- **Power, Timers & Focus Overlay** — Lock, sleep, hibernate, restart, shutdown, countdown timer, Wake-on-LAN, and on-screen Pomodoro pill.
+- **Privacy, Safety & Reliability** — Screen curtain (blackout), idempotent Boss Key (mute + pause + minimize all), single-instance desktop lock, background system tray persistence, and seamless WAN auto-reconnect.
 
 ## Repository Structure
 
@@ -70,6 +70,14 @@ cd relay
 npm install
 npm start
 ```
+
+## Code Signing Policy
+
+Free code signing is provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+
+- **Maintainer / Approver:** [@gl1tch011](https://github.com/gl1tch011)
+- **Privacy Policy:** [remoteit.app/privacy](https://remoteit.app/privacy) (zero accounts, no telemetry, no stored user data)
+- **Build & Provenance:** Official Windows binaries (`RemoteIt.exe`) are built directly from this repository via GitHub Actions ([`.github/workflows/build-exe.yml`](.github/workflows/build-exe.yml)) and published alongside their SHA-256 checksum.
 
 ## Security
 

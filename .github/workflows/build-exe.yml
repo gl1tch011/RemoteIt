@@ -29,6 +29,10 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r server/requirements.txt pyinstaller
 
+      - name: Run Python compile sanity check
+        run: |
+          python -m py_compile server/desktop_app.py server/main.py server/relay_client.py server/system_control.py server/e2ee.py
+
       - name: Build standalone RemoteIt.exe
         run: |
           pyinstaller --noconfirm --onefile --windowed --noupx --name RemoteIt `
@@ -98,7 +102,7 @@ jobs:
             "Unsigned open-source build (no commercial code-signing certificate configured yet). If Windows SmartScreen warns, click More info → Run anyway, or verify the SHA-256 below / run server/desktop_app.py directly from source."
           }
           $notes = @(
-            "Standalone Windows executable (v1.0.0) — no Python or installation required."
+            "Standalone Windows executable (v1.1.0) — no Python or installation required."
             "Double-click **RemoteIt.exe** and enter the 6-digit pairing code on https://remoteit.app"
             ""
             "- **Status:** $sigNote"
@@ -113,6 +117,6 @@ jobs:
           git tag -f $tag
           git push -f origin $tag
           gh release create $tag dist/RemoteIt.exe dist/RemoteIt.exe.sha256 `
-            --title "RemoteIt Desktop v1.0.0" `
+            --title "RemoteIt Desktop v1.1.0" `
             --notes $notes `
             --latest
