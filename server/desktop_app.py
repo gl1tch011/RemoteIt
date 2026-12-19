@@ -82,6 +82,8 @@ _UI_STRINGS: dict[str, dict[str, str]] = {
         "live_activity": "LIVE ACTIVITY",
         "visible_log": "● Visible log",
         "autostart": "Start with Windows",
+        "start_min": "Start in tray",
+        "quit": "Quit",
         "close_title": "Close RemoteIt?",
         "close_body": "Keep running in the system tray so your phone stays connected, or quit completely?",
         "min_tray": "Minimize to Tray",
@@ -103,6 +105,8 @@ _UI_STRINGS: dict[str, dict[str, str]] = {
         "live_activity": "CANLI AKIŞ",
         "visible_log": "● Canlı kayıt",
         "autostart": "Windows ile Başlat",
+        "start_min": "Tepside başlat",
+        "quit": "Çıkış",
         "close_title": "RemoteIt Kapatılsın mı?",
         "close_body": "Telefon bağlantısının kopmaması için sistem tepsisine küçültülsün mü, yoksa tamamen çıkılsın mı?",
         "min_tray": "Tepsiye Küçült",
@@ -112,15 +116,36 @@ _UI_STRINGS: dict[str, dict[str, str]] = {
 }
 
 
-def _load_ui_lang() -> str:
+def _load_pref(key: str, default: object = None) -> object:
     try:
         if _PREFS_FILE.is_file():
             data = json.loads(_PREFS_FILE.read_text(encoding="utf-8"))
-            val = str(data.get("lang", "")).lower()
-            if val in _UI_STRINGS:
-                return val
+            if key in data:
+                return data[key]
     except Exception:
         pass
+    return default
+
+
+def _save_pref(key: str, val: object) -> None:
+    try:
+        _PREFS_FILE.parent.mkdir(parents=True, exist_ok=True)
+        data: dict = {}
+        if _PREFS_FILE.is_file():
+            try:
+                data = json.loads(_PREFS_FILE.read_text(encoding="utf-8"))
+            except Exception:
+                data = {}
+        data[key] = val
+        _PREFS_FILE.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def _load_ui_lang() -> str:
+    val = str(_load_pref("lang", "") or "").lower()
+    if val in _UI_STRINGS:
+        return val
     try:
         import locale
 
@@ -133,18 +158,7 @@ def _load_ui_lang() -> str:
 
 
 def _save_ui_lang(lang: str) -> None:
-    try:
-        _PREFS_FILE.parent.mkdir(parents=True, exist_ok=True)
-        data: dict = {}
-        if _PREFS_FILE.is_file():
-            try:
-                data = json.loads(_PREFS_FILE.read_text(encoding="utf-8"))
-            except Exception:
-                data = {}
-        data["lang"] = lang
-        _PREFS_FILE.write_text(json.dumps(data, indent=2), encoding="utf-8")
-    except Exception:
-        pass
+    _save_pref("lang", lang)
 
 
 def _asset_path(name: str) -> Path:
@@ -562,7 +576,19 @@ class RemoteItApp(ctk.CTk):
             pady=4,
             font=ctk.CTkFont(size=11, weight="bold"),
         )
-        self.device_lbl.pack()
+        self.device_lbl.pack(side="left")
+        self.device_disc_btn = ctk.CTkButton(
+            self.device_bar,
+            text="×",
+            width=22,
+            height=22,
+            corner_radius=999,
+            fg_color="transparent",
+            hover_color=ERR_BG,
+            text_color=ERR,
+            font=ctk.CTkFont(size=12, weight="bold"),
+            command=self._regen_code,
+        )
 
         btn_row = ctk.CTkFrame(code_card, fg_color="transparent")
         btn_row.pack(fill="x", padx=18, pady=(0, 18))
@@ -723,6 +749,7 @@ class RemoteItApp(ctk.CTk):
         footer = ctk.CTkFrame(wrap, fg_color="transparent")
         footer.pack(fill="x")
         self.autostart_chk = None
+        self.start_min_chk = None
         if platform.system() == "Windows":
             self._autostart_var = tk.BooleanVar(value=_get_autostart())
             self.autostart_chk = ctk.CTkCheckBox(
@@ -740,7 +767,28 @@ class RemoteItApp(ctk.CTk):
                 checkmark_color=PRIMARY_INK,
                 text_color=MUTED,
                 font=ctk.CTkFont(size=11),
-            ).pack(side="left")
+            )
+            self.autostart_chk.pack(side="left")
+            self._start_min_var = tk.BooleanVar(value=bool(_load_pref("start_min", False)))
+            self.start_min_chk = ctk.CTkCheckBox(
+                footer,
+                text=self._tr("start_min"),
+                variable=self._start_min_var,
+                command=lambda: _save_pref("start_min", bool(self._start_min_var.get())),
+                checkbox_width=16,
+                checkbox_height=16,
+                corner_radius=4,
+                border_width=1,
+                border_color=BORDER_STRONG,
+                fg_color=MINT,
+                hover_color=MINT,
+                checkmark_color=PRIMARY_INK,
+                text_color=MUTED,
+                font=ctk.CTkFont(size=11),
+            )
+            self.start_min_chk.pack(side="left", padx=(10, 0))
+            if self._start_min_var.get():
+                self.after(250, self._hide_to_tray)
         else:
             ctk.CTkLabel(
                 footer,
@@ -748,9 +796,9 @@ class RemoteItApp(ctk.CTk):
                 text_color=MUTED,
                 font=ctk.CTkFont(size=11),
             ).pack(side="left")
-        ctk.CTkButton(
+        self.quit_btn = ctk.CTkButton(
             footer,
-            text="Quit",
+            text=self._tr("quit"),
             width=68,
             height=28,
             corner_radius=8,
@@ -761,7 +809,8 @@ class RemoteItApp(ctk.CTk):
             text_color=ERR,
             font=ctk.CTkFont(size=12, weight="bold"),
             command=self._quit_app,
-        ).pack(side="right")
+        )
+        self.quit_btn.pack(side="right")
 
     def _info_row(self, parent: ctk.CTkFrame, label: str, value: str, top: bool = False, bottom: bool = False) -> None:
         row = ctk.CTkFrame(parent, fg_color="transparent")
@@ -1239,6 +1288,10 @@ class RemoteItApp(ctk.CTk):
             self.act_vis_lbl.configure(text=self._tr("visible_log"))
             if self.autostart_chk is not None:
                 self.autostart_chk.configure(text=self._tr("autostart"))
+            if self.start_min_chk is not None:
+                self.start_min_chk.configure(text=self._tr("start_min"))
+            if hasattr(self, "quit_btn") and self.quit_btn is not None:
+                self.quit_btn.configure(text=self._tr("quit"))
             devs = list(getattr(self, "_connected_devices", []))
             if devs:
                 lbl = self._tr("connected_one", dev=devs[0]) if len(devs) == 1 else self._tr("connected_many", n=len(devs), devs=", ".join(devs[:2]))
@@ -1258,6 +1311,8 @@ class RemoteItApp(ctk.CTk):
                 label = self._tr("connected_one", dev=cleaned[0]) if len(cleaned) == 1 else self._tr("connected_many", n=len(cleaned), devs=", ".join(cleaned[:2]))
                 self.device_bar.configure(fg_color=MINT_BG, border_color=MINT_BORDER)
                 self.device_lbl.configure(text=label, text_color=MINT)
+                if not self.device_disc_btn.winfo_ismapped():
+                    self.device_disc_btn.pack(side="left", padx=(0, 6))
                 if self._tray_icon is not None:
                     try:
                         self._tray_icon.title = f"RemoteIt · {cleaned[0]}"
@@ -1269,6 +1324,8 @@ class RemoteItApp(ctk.CTk):
             else:
                 self.device_bar.configure(fg_color=TILE, border_color=BORDER)
                 self.device_lbl.configure(text=self._tr("waiting_phone"), text_color=MUTED)
+                if self.device_disc_btn.winfo_ismapped():
+                    self.device_disc_btn.pack_forget()
                 if self._tray_icon is not None:
                     try:
                         self._tray_icon.title = "RemoteIt · Running in background"

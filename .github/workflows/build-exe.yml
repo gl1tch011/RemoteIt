@@ -108,8 +108,16 @@ jobs:
             "Unsigned open-source build (no commercial code-signing certificate configured yet). If Windows SmartScreen warns, click More info → Run anyway, or verify the SHA-256 below / run server/desktop_app.py directly from source."
           }
           $notes = @(
-            "Standalone Windows executable (v1.1.0) — no Python or installation required."
+            "Standalone Windows executable (v1.3.0) — no Python or installation required."
             "Double-click **RemoteIt.exe** and enter the 6-digit pairing code on https://remoteit.app"
+            ""
+            "### What's new in v1.3.0"
+            "- Universal multilingual Voice Assistant (Auto + 15 languages, 5-alternative matching)"
+            "- Full Turkish & English (`TR / EN`) UI across main site, mobile controller, and desktop app"
+            "- Exact Windows master volume (`pycaw` 2025+ COM-safe) and 3-layer screen brightness (`Dxva2` + WMI + GDI gamma)"
+            "- Live connected phone name in desktop app with 1-click disconnect + Start in tray option"
+            "- SHA-256 verified 1-click Auto-Updater"
+            "- Full PWA installability, flicker-free live screen, and 60-minute Cloud Run WebSocket stability"
             ""
             "- **Status:** $sigNote"
             "- **SHA-256:** ``$hash``"
@@ -123,6 +131,6 @@ jobs:
           git tag -f $tag
           git push -f origin $tag
           gh release create $tag dist/RemoteIt.exe dist/RemoteIt.exe.sha256 `
-            --title "RemoteIt Desktop v1.1.0" `
+            --title "RemoteIt Desktop v1.3.0" `
             --notes $notes `
             --latest

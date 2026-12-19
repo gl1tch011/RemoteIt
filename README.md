@@ -15,17 +15,18 @@ Control your computer remotely from your phone — over **WAN** (anywhere, no po
 ## Features
 
 - **End-to-End Encryption (E2EE)** — Ephemeral ECDH P-256 + AES-256-GCM encryption between your phone and PC over the WAN relay.
-- **Siri-Style Voice Assistant (TR / EN)** — Bilingual Turkish & English voice control with an interactive WebGL2 `<CrystalizedBall />` orb, fast speech commit, optional spoken replies, and Windows system commands.
-- **Landscape Stream Deck** — Full-screen horizontal app & macro deck that automatically scans installed PC applications, highlights running apps, and supports pinned favorites.
+- **Siri-Style Multilingual Voice Assistant** — Universal voice control (Auto + 15 languages, 5-alternative matching) with an interactive WebGL2 `<CrystalizedBall />` orb, optional spoken replies, and Windows system commands.
+- **Full Turkish & English UI (`TR / EN`)** — Instant language toggle across the desktop website, mobile PWA controller, and Windows desktop app.
+- **Landscape Stream Deck** — Curated daily apps with real Windows PNG icons, custom PC app shortcuts (`+ Deck Apps`), running highlights, and pinned favorites.
 - **Deep Windows System Controls** — Battery saver & power plans, dark/light mode, Wi-Fi & Bluetooth, Windows settings, Recycle Bin, quick folders, window snapping, and audio output switching.
-- **Volume, Brightness & Per-App Mixer** — Master volume & screen brightness sliders, mute, equalizer feedback, per-app volume/mute controls (Windows), and audio output switcher.
-- **Touchpad, Keyboard & Shortcuts** — 1-finger move/tap, 2-finger scroll/right-click, Unicode text input, and common OS shortcuts.
-- **Live Screen & Multi-Monitor** — On-demand or auto-refresh screen capture, tap-to-click, snapshot saving, and monitor switching.
+- **Exact Volume, 3-Layer Brightness & Per-App Mixer** — Real-time Windows master volume (`pycaw`), 3-layer screen brightness (`Dxva2` DDC/CI + WMI + GDI gamma fallback), per-app mixer, and audio output switcher.
+- **Touchpad, Keyboard & Shortcuts** — 1-finger move/tap, 2-finger scroll/right-click, Unicode text input, and quick Windows shortcuts (`Alt+Tab`, `Win+Shift+S`, `Ctrl+Shift+Esc`, `F11`).
+- **Live Screen & Multi-Monitor** — Flicker-free live screen preview, tap-to-click, snapshot saving, and monitor switching.
 - **Air Laser, Air Draw & Presenter** — On-screen click-through laser pointer, live freehand annotation overlay, and PowerPoint controls with stopwatch.
-- **Media & Now Playing** — Play/pause, next/previous, and live track display for Spotify, YouTube, YouTube Music, SoundCloud, and VLC.
+- **Media & Now Playing** — Global media keys (works on Desktop & background), dynamic play/pause state, and live track display for Spotify, YouTube, YouTube Music, SoundCloud, and VLC.
 - **Quick Drop, Reverse Drop & Clipboard Sync** — Send files up to 5 MB from phone to PC (`Downloads`), share files from PC back to your phone, and sync clipboards both ways.
 - **Power, Timers & Focus Overlay** — Lock, sleep, hibernate, restart, shutdown, countdown timer, Wake-on-LAN, and on-screen Pomodoro pill.
-- **Privacy, Safety & Reliability** — Screen curtain (blackout), idempotent Boss Key (mute + pause + minimize all), single-instance desktop lock, background system tray persistence, and seamless WAN auto-reconnect.
+- **Desktop Quality-of-Life & Reliability** — Live connected phone name + 1-click disconnect, SHA-256 verified 1-click Auto-Updater, Start-in-tray option, close-to-tray dialog, idempotent Boss Key, full PWA installability, and 60-minute Cloud Run WebSocket stability with 250ms auto-reconnect.
 
 ## Repository Structure
 

@@ -17,7 +17,7 @@
     'Support': 'Destek',
     'Privacy': 'Gizlilik',
     'Terms': 'Koşullar',
-    'v1.1 · Open source · Windows, macOS & Linux': 'v1.1 · Açık kaynak · Windows, macOS & Linux',
+    'v1.3 · Open source · Windows, macOS & Linux': 'v1.3 · Açık kaynak · Windows, macOS & Linux',
     'Remote control for your own computer.': 'Kendi bilgisayarın için uzaktan kumanda.',
     'Volume, touchpad, keyboard, PowerPoint presenter, Air Laser, live screen, and shutdown timer from your phone—no accounts, no router setup, just a 6-digit pairing code.':
       'Telefondan ses, dokunmatik yüzey, klavye, sunum kumandası, lazer işaretçi, canlı ekran ve kapatma zamanlayıcısı — hesap yok, modem ayarı yok, sadece 6 haneli kod.',
