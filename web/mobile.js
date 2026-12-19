@@ -307,9 +307,14 @@
     return d;
   }
 
+  let volDragging = false;
+  let lastVolEditAt = 0;
+
   function applyStatus(s) {
-    st.volume = s.volume ?? st.volume;
-    st.muted = Boolean(s.muted);
+    if (!volDragging && Date.now() - lastVolEditAt > 1800) {
+      if (s.volume !== undefined && s.volume !== null) st.volume = Number(s.volume);
+      st.muted = Boolean(s.muted);
+    }
     st.cpu = Math.round(s.cpu_percent ?? st.cpu);
     st.ram = Math.round(s.memory_percent ?? st.ram);
     st.battery = s.battery_percent ?? null;
@@ -404,6 +409,7 @@
 
   async function vol(action, value) {
     vibe(8);
+    lastVolEditAt = Date.now();
     if (action === 'up') { st.volume = Math.min(100, st.volume + 10); st.muted = false; }
     else if (action === 'down') st.volume = Math.max(0, st.volume - 10);
     else if (action === 'mute') st.muted = !st.muted;
@@ -555,6 +561,15 @@
       ? { playing: true, source: 'Spotify', title: 'Blinding Lights', artist: 'The Weeknd' }
       : st.nowPlaying;
     const npEl = $('mNowPlaying');
+    const isPlaying = Boolean(np && np.playing);
+    const ppBtn = $('mPlayPauseBtn');
+    if (ppBtn) {
+      ppBtn.classList.toggle('is-playing', isPlaying);
+      ppBtn.setAttribute('aria-label', isPlaying ? 'Pause' : 'Play');
+      ppBtn.innerHTML = isPlaying
+        ? '<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4.5" height="16" rx="1.4"/><rect x="13.5" y="4" width="4.5" height="16" rx="1.4"/></svg>'
+        : '<svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>';
+    }
     if (np && np.playing && np.title) {
       const colors = { Spotify: '#1DB954', YouTube: '#FF4E45', 'YouTube Music': '#FF4E45', SoundCloud: '#FF8800', VLC: '#F97316' };
       npEl.style.setProperty('--np-color', colors[np.source] || '#76dcb4');
@@ -651,7 +666,13 @@
   document.addEventListener('click', (e) => {
     const t = e.target.closest('button'); if (!t) return;
     if (t.dataset.vol) vol(t.dataset.vol);
-    else if (t.dataset.media) run(`Media: ${t.dataset.media.replace('_', ' ')}`, 'POST', '/api/media', { action: t.dataset.media });
+    else if (t.dataset.media) {
+      if (t.dataset.media === 'play_pause') {
+        st.nowPlaying = { ...st.nowPlaying, playing: !st.nowPlaying?.playing };
+        render();
+      }
+      run(`Media: ${t.dataset.media.replace('_', ' ')}`, 'POST', '/api/media', { action: t.dataset.media });
+    }
     else if (t.dataset.power) run(`Sent ${t.dataset.power}`, 'POST', '/api/power', { action: t.dataset.power });
     else if (t.dataset.scene) runScene(t.dataset.scene);
     else if (t.dataset.pres) {
@@ -1011,8 +1032,17 @@
     try { await sendCmd('POST', '/api/blackout', { active: st.blackout }); } catch (e) { toast(e.message); }
   });
 
-  $('mVolSlider').addEventListener('change', (e) => vol('set', Number(e.target.value)));
+  $('mVolSlider').addEventListener('pointerdown', () => { volDragging = true; });
+  $('mVolSlider').addEventListener('pointerup', () => { volDragging = false; lastVolEditAt = Date.now(); });
+  $('mVolSlider').addEventListener('pointercancel', () => { volDragging = false; });
+  $('mVolSlider').addEventListener('change', (e) => {
+    volDragging = false;
+    lastVolEditAt = Date.now();
+    vol('set', Number(e.target.value));
+  });
   $('mVolSlider').addEventListener('input', (e) => {
+    volDragging = true;
+    lastVolEditAt = Date.now();
     st.volume = Number(e.target.value);
     if (st.volume > 0) st.muted = false;
     render();

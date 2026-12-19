@@ -924,8 +924,8 @@
         }
         if (live) {
           clearTimeout(commitTimer);
-          const delay = INSTANT_CMD_RE.test(fold(live)) ? 260 : 560;
-          commitTimer = setTimeout(() => commitNow(lastTranscript), delay);
+          // Let native isFinal handle normal speech; only auto-commit after 1150ms of silence if browser stalls
+          commitTimer = setTimeout(() => commitNow(lastTranscript), 1150);
         }
       };
       rec.onerror = (ev) => {

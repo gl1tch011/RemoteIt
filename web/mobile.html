@@ -337,6 +337,7 @@
       box-shadow: 0 10px 26px rgba(118, 220, 180, 0.28);
     }
     .media-play svg { transform: translateX(1.5px); }
+    .media-play.is-playing svg { transform: none; }
 
     /* Apps Grid */
     .app-tile {
@@ -1107,7 +1108,7 @@
             <button type="button" class="media-btn" data-media="prev" aria-label="Previous">
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/></svg>
             </button>
-            <button type="button" class="media-btn media-play" data-media="play_pause" aria-label="Play or Pause">
+            <button type="button" id="mPlayPauseBtn" class="media-btn media-play" data-media="play_pause" aria-label="Play or Pause">
               <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
             </button>
             <button type="button" class="media-btn" data-media="next" aria-label="Next">

@@ -726,17 +726,65 @@ class SystemController:
 
     # --- Volume ---
 
-    def _win_tap_key(self, vk_code: int, times: int = 1) -> None:
-        """Send a virtual key press directly via Win32 user32.dll (~1ms vs ~600ms PowerShell)."""
+    def _win_tap_key(self, vk_code: int, times: int = 1, extended: bool = False) -> None:
+        """Send a virtual key press directly via Win32 user32.dll with proper scan code & extended flag."""
         try:
             import ctypes  # type: ignore
 
             user32 = ctypes.windll.user32
+            scan = int(user32.MapVirtualKeyW(vk_code, 0)) & 0xFF
+            down_flags = 0x0001 if extended else 0  # KEYEVENTF_EXTENDEDKEY
+            up_flags = down_flags | 0x0002          # KEYEVENTF_KEYUP
             for _ in range(times):
-                user32.keybd_event(vk_code, 0, 0, 0)
-                user32.keybd_event(vk_code, 0, 2, 0)  # KEYEVENTF_KEYUP
+                user32.keybd_event(vk_code, scan, down_flags, 0)
+                time.sleep(0.015)
+                user32.keybd_event(vk_code, scan, up_flags, 0)
         except Exception:
             pass
+
+    def _read_win_volume(self) -> tuple[int, bool] | None:
+        """Read exact Windows master volume (0..100) and mute state via pycaw."""
+        if self.dry_run or SYSTEM != "Windows":
+            return None
+        try:
+            import comtypes  # type: ignore
+            from ctypes import POINTER, cast
+            from pycaw.pycaw import AudioUtilities, IAudioEndpointVolume  # type: ignore
+
+            comtypes.CoInitialize()
+            try:
+                speakers = AudioUtilities.GetSpeakers()
+                interface = speakers.Activate(IAudioEndpointVolume._iid_, comtypes.CLSCTX_ALL, None)
+                endpoint = cast(interface, POINTER(IAudioEndpointVolume))
+                level = int(round(float(endpoint.GetMasterVolumeLevelScalar()) * 100.0))
+                muted = bool(endpoint.GetMute())
+                return max(0, min(100, level)), muted
+            finally:
+                comtypes.CoUninitialize()
+        except Exception:
+            return None
+
+    def _set_win_volume(self, level: int, muted: bool) -> bool:
+        """Set exact Windows master volume (0..100) and mute state via pycaw."""
+        if self.dry_run or SYSTEM != "Windows":
+            return False
+        try:
+            import comtypes  # type: ignore
+            from ctypes import POINTER, cast
+            from pycaw.pycaw import AudioUtilities, IAudioEndpointVolume  # type: ignore
+
+            comtypes.CoInitialize()
+            try:
+                speakers = AudioUtilities.GetSpeakers()
+                interface = speakers.Activate(IAudioEndpointVolume._iid_, comtypes.CLSCTX_ALL, None)
+                endpoint = cast(interface, POINTER(IAudioEndpointVolume))
+                endpoint.SetMasterVolumeLevelScalar(max(0.0, min(1.0, level / 100.0)), None)
+                endpoint.SetMute(1 if muted else 0, None)
+                return True
+            finally:
+                comtypes.CoUninitialize()
+        except Exception:
+            return False
 
     def _apply_os_volume(
         self,
@@ -762,26 +810,31 @@ class SystemController:
                     ["amixer", "-q", "sset", "Master", "mute" if muted else "unmute"]
                 )
         elif SYSTEM == "Windows":
-            # VK_VOLUME_MUTE=0xAD (173), VK_VOLUME_DOWN=0xAE (174), VK_VOLUME_UP=0xAF (175)
-            # Each Windows key press changes volume by 2%.
+            if self._set_win_volume(level, muted):
+                return
+            # Fallback to virtual keys only if pycaw is unavailable
             if action == "mute":
-                self._win_tap_key(0xAD, 1)
+                self._win_tap_key(0xAD, 1, extended=True)
             elif action == "up":
                 delta = max(1, round(((level - (prev_level or 0)) or 10) / 2))
-                self._win_tap_key(0xAF, delta)
+                self._win_tap_key(0xAF, delta, extended=True)
             elif action == "down":
                 delta = max(1, round((((prev_level or 0) - level) or 10) / 2))
-                self._win_tap_key(0xAE, delta)
+                self._win_tap_key(0xAE, delta, extended=True)
             else:
-                self._win_tap_key(0xAE, 50)
+                self._win_tap_key(0xAE, 50, extended=True)
                 steps = round(level / 2)
                 if steps > 0:
-                    self._win_tap_key(0xAF, steps)
+                    self._win_tap_key(0xAF, steps, extended=True)
                 if muted:
-                    self._win_tap_key(0xAD, 1)
+                    self._win_tap_key(0xAD, 1, extended=True)
 
     def set_volume(self, action: str, value: int | None = None, step: int = 10) -> dict[str, Any]:
+        # Sync real Windows volume first so up/down/mute always act on the true OS level
+        live = self._read_win_volume()
         with self._lock:
+            if live is not None:
+                self._volume, self._muted = live
             prev = self._volume
             if action == "up":
                 self._volume = min(100, self._volume + step)
@@ -815,8 +868,9 @@ class SystemController:
                 self._run_quiet(["playerctl", mapping[action]])
             elif SYSTEM == "Windows":
                 # VK_MEDIA_NEXT_TRACK=0xB0, VK_MEDIA_PREV_TRACK=0xB1, VK_MEDIA_PLAY_PAUSE=0xB3
+                # KEYEVENTF_EXTENDEDKEY=True ensures global SMTC media control works even on Desktop!
                 codes = {"play_pause": 0xB3, "next": 0xB0, "prev": 0xB1}
-                self._win_tap_key(codes[action], 1)
+                self._win_tap_key(codes[action], 1, extended=True)
             elif SYSTEM == "Darwin":
                 if action == "play_pause":
                     self._run_quiet(["osascript", "-e", 'tell application "Music" to playpause'])
@@ -999,7 +1053,10 @@ class SystemController:
         except Exception:
             pass
 
+        live_vol = self._read_win_volume()
         with self._lock:
+            if live_vol is not None:
+                self._volume, self._muted = live_vol
             vol = self._volume
             muted = self._muted
             timer_info = self._timer_state.to_dict()
