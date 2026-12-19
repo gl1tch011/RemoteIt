@@ -1255,7 +1255,7 @@
             <span class="card-kicker">Media Playback</span>
             <button type="button" id="mLockMediaBtn" class="icon-pill" title="Show Play/Pause controls on phone lock screen">Lock Screen: Off</button>
           </div>
-          <audio id="mSilentAudio" playsinline loop hidden></audio>
+          <audio id="mSilentAudio" playsinline webkit-playsinline preload="auto" loop style="position:fixed;width:1px;height:1px;opacity:0.001;pointer-events:none"></audio>
           <div id="mNowPlaying" class="np-bar" hidden>
             <div class="np-eq" aria-hidden="true"><span></span><span></span><span></span></div>
             <div class="np-info">
@@ -1879,7 +1879,7 @@
   <script src="code-slots.js"></script>
   <script src="crystalized-ball.js"></script>
   <script src="voice-assistant.js"></script>
-  <script src="mobile.js?v=8"></script>
+  <script src="mobile.js?v=9"></script>
   <script src="i18n.js?v=6"></script>
   <script>try{if(location.protocol!=='file:'&&/^\/(web\/)?mobile(\.html)?$/i.test(location.pathname))history.replaceState(null,'','/remote'+location.search+location.hash);}catch(e){}</script>
 </body>

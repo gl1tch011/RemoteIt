@@ -2479,51 +2479,75 @@
     const lockBtn = $('mLockMediaBtn');
     if (!audioEl || !lockBtn) return;
 
+    // 30-second 16-bit mono PCM WAV with -90dB (±1 LSB) dither:
+    // completely inaudible to humans, yet long & non-zero so iOS Safari/PWA
+    // and Android Chrome reliably show the Lock Screen & Control Center widget.
     function createSilentWavUrl() {
       const sampleRate = 8000;
-      const numSamples = sampleRate; // 1 second
-      const buf = new ArrayBuffer(44 + numSamples);
+      const seconds = 30;
+      const numSamples = sampleRate * seconds;
+      const dataBytes = numSamples * 2;
+      const buf = new ArrayBuffer(44 + dataBytes);
       const v = new DataView(buf);
       const writeStr = (off, s) => { for (let i = 0; i < s.length; i++) v.setUint8(off + i, s.charCodeAt(i)); };
       writeStr(0, 'RIFF');
-      v.setUint32(4, 36 + numSamples, true);
+      v.setUint32(4, 36 + dataBytes, true);
       writeStr(8, 'WAVE');
       writeStr(12, 'fmt ');
       v.setUint32(16, 16, true);
       v.setUint16(20, 1, true); // PCM
       v.setUint16(22, 1, true); // Mono
       v.setUint32(24, sampleRate, true);
-      v.setUint32(28, sampleRate, true);
-      v.setUint16(32, 1, true);
-      v.setUint16(34, 8, true); // 8-bit unsigned
+      v.setUint32(28, sampleRate * 2, true);
+      v.setUint16(32, 2, true);
+      v.setUint16(34, 16, true); // 16-bit signed
       writeStr(36, 'data');
-      v.setUint32(40, numSamples, true);
-      new Uint8Array(buf, 44).fill(128); // silence in 8-bit PCM
+      v.setUint32(40, dataBytes, true);
+      for (let i = 0; i < numSamples; i += 32) {
+        v.setInt16(44 + i * 2, (i & 32) ? 1 : -1, true);
+      }
       return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
     }
 
     let wavUrl = null;
     let lastMetaKey = '';
 
+    function updatePosition(playing) {
+      if (!('mediaSession' in navigator) || typeof navigator.mediaSession.setPositionState !== 'function') return;
+      try {
+        navigator.mediaSession.setPositionState({
+          duration: 30,
+          playbackRate: playing ? 1 : 0,
+          position: Math.min(29, Math.max(0, Number(audioEl.currentTime || 0))),
+        });
+      } catch {}
+    }
+
     function bindHandlers() {
       if (!('mediaSession' in navigator)) return;
-      const fireMedia = (action, label) => {
+      const sendMedia = (action, label) => {
         if (!st.paired) return;
         run(label, 'POST', '/api/media', { action });
-        if (action === 'play_pause' && st.nowPlaying) {
-          st.nowPlaying.playing = !st.nowPlaying.playing;
-          render();
-        }
-        // Keep silent anchor playing so lock screen widget stays alive
-        if (st.lockMedia && audioEl.paused) {
-          audioEl.play().catch(() => {});
-        }
       };
       try {
-        navigator.mediaSession.setActionHandler('play', () => fireMedia('play_pause', 'Play'));
-        navigator.mediaSession.setActionHandler('pause', () => fireMedia('play_pause', 'Pause'));
-        navigator.mediaSession.setActionHandler('previoustrack', () => fireMedia('prev', 'Previous'));
-        navigator.mediaSession.setActionHandler('nexttrack', () => fireMedia('next', 'Next'));
+        navigator.mediaSession.setActionHandler('play', () => {
+          audioEl.play().catch(() => {});
+          if (st.nowPlaying) st.nowPlaying.playing = true;
+          try { navigator.mediaSession.playbackState = 'playing'; } catch {}
+          updatePosition(true);
+          sendMedia('play_pause', 'Play');
+          render();
+        });
+        navigator.mediaSession.setActionHandler('pause', () => {
+          audioEl.pause();
+          if (st.nowPlaying) st.nowPlaying.playing = false;
+          try { navigator.mediaSession.playbackState = 'paused'; } catch {}
+          updatePosition(false);
+          sendMedia('play_pause', 'Pause');
+          render();
+        });
+        navigator.mediaSession.setActionHandler('previoustrack', () => sendMedia('prev', 'Previous'));
+        navigator.mediaSession.setActionHandler('nexttrack', () => sendMedia('next', 'Next'));
       } catch {}
     }
 
@@ -2531,12 +2555,13 @@
       if (!st.lockMedia || !('mediaSession' in navigator)) return;
       const title = (np && np.title) || `${st.hostname || 'PC'} Remote`;
       const artist = (np && (np.artist || np.source)) || 'RemoteIt Media Control';
-      const state = np && np.playing ? 'playing' : 'paused';
+      const playing = Boolean(np && np.playing);
+      const state = playing ? 'playing' : 'paused';
       const metaKey = `${title}|${artist}`;
       if (metaKey !== lastMetaKey) {
         lastMetaKey = metaKey;
         try {
-          const base = location.origin + (location.pathname.startsWith('/web/') ? '/web/' : '/web/');
+          const base = `${location.origin}/web/`;
           navigator.mediaSession.metadata = new MediaMetadata({
             title,
             artist,
@@ -2549,6 +2574,7 @@
         } catch {}
       }
       try { navigator.mediaSession.playbackState = state; } catch {}
+      updatePosition(playing);
     };
 
     lockBtn.addEventListener('click', async () => {
@@ -2568,12 +2594,13 @@
         if (!wavUrl) {
           wavUrl = createSilentWavUrl();
           audioEl.src = wavUrl;
-          audioEl.volume = 0.01;
+          audioEl.load();
         }
         await audioEl.play();
         st.lockMedia = true;
         lastMetaKey = '';
         bindHandlers();
+        syncMediaSession(st.nowPlaying && st.nowPlaying.title ? st.nowPlaying : { playing: true, title: `${st.hostname || 'PC'} Remote`, artist: 'RemoteIt' });
         render();
         toast('Lock screen media controls active');
       } catch {
