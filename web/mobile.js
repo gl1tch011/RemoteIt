@@ -322,6 +322,7 @@
     st.paired = false;
     st.autoScreen = false;
     if (st.deckOpen && typeof closeDeck === 'function') closeDeck(true);
+    if (voiceAssistant && voiceAssistant.isOpen()) voiceAssistant.close();
     if (typeof resetDeckApps === 'function') resetDeckApps();
     codeSlots.clear();
     $('mScreenBox').textContent = 'Tap Refresh to capture your PC screen.';
@@ -352,14 +353,16 @@
     try { await sendCmd(method, path, body); } catch (e) { toast(e.message); }
   }
 
-  async function startTimer(sec) {
+  async function startTimer(sec, actionOverride) {
     vibe(12);
-    st.timer = { active: true, action: st.timerAction, total: sec, remaining: sec };
-    toast(`${st.timerAction} in ${fmt(sec)}`);
+    const act = actionOverride || st.timerAction;
+    st.timerAction = act;
+    st.timer = { active: true, action: act, total: sec, remaining: sec };
+    toast(`${act} in ${fmt(sec)}`);
     render();
     if (st.mode === 'simulated') return;
     try {
-      const d = await sendCmd('POST', '/api/power/timer', { action: st.timerAction, seconds: sec });
+      const d = await sendCmd('POST', '/api/power/timer', { action: act, seconds: sec });
       st.timer = { active: d.active, action: d.action, total: d.total_seconds, remaining: d.remaining_seconds };
       render();
     } catch (e) { toast(e.message); }
@@ -420,6 +423,7 @@
     $('mMain').hidden = !st.paired;
     $('mTabs').hidden = !st.paired;
     $('mUnpairTop').hidden = !st.paired;
+    if ($('mVoiceTopBtn')) $('mVoiceTopBtn').hidden = !st.paired;
     if ($('mDeckTopBtn')) $('mDeckTopBtn').hidden = !st.paired;
     $('mDot').classList.toggle('is-on', st.paired);
     $('mSub').textContent = st.paired ? `${st.hostname} · ${tag}` : `${tag} · Not paired`;
@@ -761,49 +765,38 @@
     toast('Snapshot saved');
   });
 
-  // Voice Control (Web Speech API — EN / AZ / TR)
-  (() => {
-    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    const btn = $('mVoiceBtn');
-    if (!SR) { btn.style.display = 'none'; return; }
-    let rec = null, listening = false;
-    function handleVoice(raw) {
-      const s = raw.toLowerCase().trim();
-      if (!s) return;
-      const num = s.match(/\d+/);
-      if (/(mute|səssiz|sessiz|susdur)/.test(s)) return vol('mute');
-      if (/(volume up|səsi artır|sesi artir|ses artir)/.test(s)) return vol('up');
-      if (/(volume down|səsi azalt|sesi azalt|ses azalt)/.test(s)) return vol('down');
-      if (/(volume|səs|ses)/.test(s) && num) return vol('set', Number(num[0]));
-      if (/(pause|play|dayandır|dayandir|davam)/.test(s)) return run('Play / Pause', 'POST', '/api/media', { action: 'play_pause' });
-      if (/(next|növbəti|novbeti|sonrakı)/.test(s)) return run('Next track', 'POST', '/api/media', { action: 'next' });
-      if (/(shutdown|söndür|sondur|kapat)/.test(s) && num) return startTimer(Number(num[0]) * 60);
-      if (/(lock|kilidlə|kilidle)/.test(s)) return run('Locked PC', 'POST', '/api/power', { action: 'lock' });
-      if (/(youtube)/.test(s)) {
-        const q = s.replace(/youtube(-da|da)?/g, '').replace(/(aç|ac|open|play)/g, '').trim();
-        return run('Opened YouTube', 'POST', '/api/open-url', { url: q ? `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}` : 'https://www.youtube.com' });
-      }
-      run(`Search: "${raw}"`, 'POST', '/api/open-url', { url: raw });
-    }
-    btn.addEventListener('click', () => {
-      if (listening && rec) { rec.stop(); return; }
-      rec = new SR();
-      rec.lang = navigator.language || 'en-US';
-      rec.interimResults = false;
-      rec.maxAlternatives = 1;
-      listening = true;
-      btn.classList.add('is-listening');
-      toast('Listening…');
-      rec.onresult = (ev) => {
-        const text = ev.results?.[0]?.[0]?.transcript || '';
-        $('mSearchInput').value = text;
-        handleVoice(text);
-      };
-      rec.onerror = () => toast('Voice failed');
-      rec.onend = () => { listening = false; btn.classList.remove('is-listening'); };
-      rec.start();
+  // Voice Control (Siri-like TR / EN Assistant with CrystalizedBall)
+  let voiceAssistant = null;
+  if (typeof window.createVoiceAssistant === 'function') {
+    voiceAssistant = window.createVoiceAssistant({
+      getState: () => st,
+      vol,
+      run,
+      sendCmd,
+      startTimer,
+      cancelTimer,
+      runScene,
+      setBlackout: async (active) => {
+        st.blackout = Boolean(active);
+        render();
+        if (st.mode !== 'simulated') await sendCmd('POST', '/api/blackout', { active: st.blackout });
+      },
+      setBrightness: async (level) => {
+        st.brightness = level;
+        if ($('mBrightSlider')) $('mBrightSlider').value = String(level);
+        if ($('mBrightVal')) $('mBrightVal').textContent = `${level}%`;
+        if (st.mode !== 'simulated') await sendCmd('POST', '/api/brightness', { level });
+      },
+      ensureInstalledApps: async () => {
+        if (!installedAppsLoaded) await loadInstalledApps(false);
+        return installedApps;
+      },
+      vibe,
+      toast,
     });
-  })();
+    $('mVoiceBtn')?.addEventListener('click', () => voiceAssistant.open(true));
+    $('mVoiceTopBtn')?.addEventListener('click', () => voiceAssistant.open(true));
+  }
 
   // Clipboard Sync
   $('mClipPushBtn').addEventListener('click', async () => {

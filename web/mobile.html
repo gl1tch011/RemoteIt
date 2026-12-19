@@ -18,6 +18,7 @@
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230d1017'/%3E%3Crect x='6' y='8' width='20' height='13' rx='2.5' fill='none' stroke='%2376dcb4' stroke-width='2.2'/%3E%3Cpath d='M12 24h8M16 21v3' stroke='%2376dcb4' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E" />
   <link rel="manifest" href="manifest.json" />
   <link rel="stylesheet" href="code-slots.css" />
+  <link rel="stylesheet" href="crystalized-ball.css" />
   <style>
     :root {
       --bg: #090b10;
@@ -801,6 +802,122 @@
       .deck-grid { grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); }
       .deck-key { min-height: 100px; }
     }
+
+    /* Siri-like Voice Assistant Overlay */
+    .top-voice-btn {
+      display: inline-flex; align-items: center; gap: 5px;
+      height: 28px; padding: 0 10px; border-radius: 999px;
+      background: linear-gradient(135deg, rgba(242, 91, 208, 0.2), rgba(148, 120, 255, 0.22));
+      border: 1px solid rgba(242, 91, 208, 0.42);
+      color: #f9a8e8; font-size: 11.5px; font-weight: 700; cursor: pointer;
+      transition: transform 0.12s, box-shadow 0.2s;
+    }
+    .top-voice-btn[hidden] { display: none; }
+    .top-voice-btn:active { transform: scale(0.94); }
+    .top-voice-btn:hover { box-shadow: 0 0 14px rgba(242, 91, 208, 0.35); }
+
+    body.voice-open { overflow: hidden; }
+    .voice-overlay {
+      position: fixed; inset: 0; z-index: 80;
+      display: flex; align-items: flex-end; justify-content: center;
+      animation: voice-fade 0.22s ease;
+    }
+    .voice-overlay[hidden] { display: none; }
+    @keyframes voice-fade { from { opacity: 0; } to { opacity: 1; } }
+    .voice-backdrop {
+      position: absolute; inset: 0;
+      background: rgba(5, 7, 13, 0.86);
+      backdrop-filter: blur(26px);
+      -webkit-backdrop-filter: blur(26px);
+    }
+    .voice-stage {
+      position: relative; z-index: 1;
+      width: 100%; max-width: 480px; height: 100%;
+      display: flex; flex-direction: column; justify-content: space-between;
+      padding: calc(16px + env(safe-area-inset-top)) 18px calc(20px + env(safe-area-inset-bottom));
+      gap: 14px;
+    }
+    .voice-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    }
+    .voice-lang {
+      display: inline-flex; padding: 3px; border-radius: 999px;
+      background: rgba(255, 255, 255, 0.06); border: 1px solid var(--line-strong);
+    }
+    .voice-lang button {
+      border: 0; background: transparent; color: var(--muted);
+      font-size: 11.5px; font-weight: 700; padding: 5px 11px; border-radius: 999px;
+      cursor: pointer; transition: background 0.16s, color 0.16s;
+    }
+    .voice-lang button.active {
+      background: rgba(242, 91, 208, 0.24); color: #ffd4f6;
+      box-shadow: 0 0 12px rgba(242, 91, 208, 0.25);
+    }
+    .voice-title { font-size: 14px; font-weight: 700; letter-spacing: -0.01em; color: var(--ink); }
+    .voice-head-right { display: flex; align-items: center; gap: 6px; }
+    .voice-ibtn {
+      width: 34px; height: 34px; border-radius: 999px;
+      border: 1px solid var(--line-strong); background: rgba(255, 255, 255, 0.06);
+      color: var(--muted); display: grid; place-items: center; cursor: pointer;
+      transition: background 0.15s, color 0.15s, border-color 0.15s;
+    }
+    .voice-ibtn:active { transform: scale(0.92); }
+    .voice-ibtn.is-on { color: var(--mint); border-color: rgba(118, 220, 180, 0.4); background: var(--mint-soft); }
+
+    .voice-center {
+      flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 14px; text-align: center; min-height: 0;
+    }
+    .voice-orb-btn {
+      position: relative; width: 270px; height: 270px; max-width: 72vw; max-height: 72vw;
+      padding: 0; border: 0; background: transparent; border-radius: 50%;
+      cursor: pointer; touch-action: manipulation;
+      display: grid; place-items: center;
+      transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .voice-orb-btn:active { transform: scale(0.96); }
+    .voice-stage[data-vstate="listening"] .voice-orb-btn { transform: scale(1.04); }
+    .voice-ball-mount {
+      position: absolute; inset: 0; width: 100%; height: 100%;
+    }
+    .voice-status {
+      font-size: 13px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;
+      color: var(--muted); min-height: 18px;
+      transition: color 0.2s;
+    }
+    .voice-stage[data-vstate="listening"] .voice-status { color: #f9a8e8; }
+    .voice-stage[data-vstate="thinking"] .voice-status { color: #b8a6ff; }
+    .voice-stage[data-vstate="success"] .voice-status { color: var(--mint); }
+    .voice-stage[data-vstate="error"] .voice-status { color: var(--danger); }
+
+    .voice-transcript {
+      font-size: 20px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.3;
+      color: var(--ink); max-width: 28ch; word-break: break-word;
+    }
+    .voice-transcript[hidden] { display: none; }
+    .voice-reply {
+      font-size: 14px; font-weight: 600; line-height: 1.45;
+      color: var(--mint); max-width: 34ch;
+      padding: 8px 14px; border-radius: 14px;
+      background: rgba(118, 220, 180, 0.1); border: 1px solid rgba(118, 220, 180, 0.25);
+    }
+    .voice-reply.is-err {
+      color: var(--danger);
+      background: var(--danger-soft); border-color: rgba(255, 133, 133, 0.28);
+    }
+    .voice-reply[hidden] { display: none; }
+
+    .voice-foot { display: flex; flex-direction: column; gap: 10px; }
+    .voice-chips {
+      display: flex; gap: 7px; overflow-x: auto; scrollbar-width: none; padding: 2px 0;
+    }
+    .voice-chips::-webkit-scrollbar { display: none; }
+    .v-chip {
+      flex-shrink: 0; padding: 7px 13px; border-radius: 999px;
+      background: rgba(255, 255, 255, 0.06); border: 1px solid var(--line-strong);
+      color: var(--ink); font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .v-chip:active { transform: scale(0.95); border-color: rgba(242, 91, 208, 0.5); }
   </style>
 </head>
 <body>
@@ -822,6 +939,10 @@
       </a>
       <div class="top-actions">
         <span id="mE2eeBadge" class="e2ee-badge" hidden>E2EE</span>
+        <button type="button" id="mVoiceTopBtn" class="top-voice-btn" hidden aria-label="Open Voice Assistant">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+          Voice
+        </button>
         <button type="button" id="mDeckTopBtn" class="top-deck-btn" hidden aria-label="Open Stream Deck">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
           Deck
@@ -1427,7 +1548,48 @@
     </div>
   </div>
 
+  <!-- Siri-like Voice Assistant Overlay -->
+  <div id="mVoiceOverlay" class="voice-overlay" hidden role="dialog" aria-modal="true" aria-label="Voice Assistant">
+    <div id="mVoiceBackdrop" class="voice-backdrop"></div>
+    <div id="mVoiceStage" class="voice-stage" data-vstate="idle">
+      <header class="voice-head">
+        <div class="voice-lang" role="group" aria-label="Voice language">
+          <button type="button" data-vlang="tr-TR" aria-pressed="true">TR</button>
+          <button type="button" data-vlang="en-US" aria-pressed="false">EN</button>
+        </div>
+        <span id="mVoiceTitle" class="voice-title">Sesli Asistan</span>
+        <div class="voice-head-right">
+          <button type="button" id="mVoiceTtsBtn" class="voice-ibtn is-on" aria-label="Toggle voice reply" title="Voice reply">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+          </button>
+          <button type="button" id="mVoiceClose" class="voice-ibtn" aria-label="Close voice assistant">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <div class="voice-center">
+        <button type="button" id="mVoiceOrbBtn" class="voice-orb-btn" aria-label="Tap to speak">
+          <div id="mVoiceBallMount" class="voice-ball-mount"></div>
+        </button>
+        <div id="mVoiceStatus" class="voice-status">Konuşmak için küreye dokun</div>
+        <div id="mVoiceTranscript" class="voice-transcript" hidden></div>
+        <div id="mVoiceReply" class="voice-reply" hidden></div>
+      </div>
+
+      <footer class="voice-foot">
+        <div id="mVoiceChips" class="voice-chips"></div>
+        <form id="mVoiceForm" class="search-bar">
+          <input id="mVoiceInput" type="text" placeholder="Veya komut yaz (örn: &quot;sesi 50 yap&quot;)…" autocomplete="off" />
+          <button type="submit" id="mVoiceSend" class="search-go" style="width:auto;padding:0 14px;font-size:12.5px;font-weight:700">Gönder</button>
+        </form>
+      </footer>
+    </div>
+  </div>
+
   <script src="code-slots.js"></script>
+  <script src="crystalized-ball.js"></script>
+  <script src="voice-assistant.js"></script>
   <script src="mobile.js"></script>
   <script>try{if(location.protocol!=='file:'&&/^\/(web\/)?mobile(\.html)?$/i.test(location.pathname))history.replaceState(null,'','/remote'+location.search+location.hash);}catch(e){}</script>
 </body>
