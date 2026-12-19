@@ -210,8 +210,13 @@
 
   function scheduleReconnect(reason) {
     if (st.mode !== 'wan' || !st.paired || !st.pin) return;
+    if (document.hidden) {
+      // Phone screen is locked; don't expire the session while sleeping
+      st.reconnecting = true;
+      return;
+    }
     if (!reconnectStart) reconnectStart = Date.now();
-    if (Date.now() - reconnectStart > 60000) {
+    if (Date.now() - reconnectStart > 90000) {
       stopReconnect();
       st.paired = false;
       codeSlots.clear();
@@ -222,7 +227,7 @@
     st.reconnecting = true;
     render();
     if (reconnectTimer || reconnectInFlight) return;
-    const delay = Math.min(4000, 1000 + reconnectAttempts * 700);
+    const delay = reconnectAttempts === 0 ? 250 : Math.min(3000, 600 + reconnectAttempts * 600);
     reconnectTimer = setTimeout(async () => {
       reconnectTimer = null;
       if (st.mode !== 'wan' || !st.paired || !st.pin) return;
@@ -237,7 +242,6 @@
         st.hostname = info.hostname || st.hostname;
         await e2eeHandshake().catch(() => {});
         stopReconnect();
-        toast(`Reconnected to ${st.hostname}`);
         render();
         sendCmd('GET', '/api/status').then((s) => { applyStatus(s); render(); }).catch(() => {});
       } catch {
@@ -291,7 +295,7 @@
     });
   }
 
-  async function sendCmd(method, path, body) {
+  async function sendCmdOnce(method, path, body) {
     if (st.mode === 'wan') {
       if (e2eeKey && e2eeSid) {
         const iv = crypto.getRandomValues(new Uint8Array(12));
@@ -326,6 +330,25 @@
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.detail || `HTTP ${r.status}`);
     return d;
+  }
+
+  async function sendCmd(method, path, body) {
+    try {
+      return await sendCmdOnce(method, path, body);
+    } catch (err) {
+      const msg = String(err?.message || '');
+      if (st.mode === 'wan' && st.paired && st.pin && /Disconnected|Not paired|offline|timed out|E2EE session expired/i.test(msg)) {
+        scheduleReconnect('Reconnecting');
+        const deadline = Date.now() + 3000;
+        while (Date.now() < deadline && (!ws || ws.readyState !== WebSocket.OPEN || st.reconnecting)) {
+          await new Promise((r) => setTimeout(r, 150));
+        }
+        if (ws && ws.readyState === WebSocket.OPEN && !st.reconnecting) {
+          return await sendCmdOnce(method, path, body);
+        }
+      }
+      throw err;
+    }
   }
 
   let volDragging = false;
@@ -1946,11 +1969,20 @@
       spikeAt = 0;
       // Silent WAN auto-reconnect when waking phone browser
       if (!document.hidden && st.paired && st.mode === 'wan' && st.pin) {
-        if (!ws || ws.readyState !== WebSocket.OPEN) {
+        reconnectStart = 0;
+        reconnectAttempts = 0;
+        if (!ws || ws.readyState !== WebSocket.OPEN || st.reconnecting) {
           scheduleReconnect('PC disconnected');
         } else {
           try { ws.send(JSON.stringify({ type: 'ping' })); } catch {}
         }
+      }
+    });
+    window.addEventListener('online', () => {
+      if (st.paired && st.mode === 'wan' && st.pin) {
+        reconnectStart = 0;
+        reconnectAttempts = 0;
+        scheduleReconnect('Network restored');
       }
     });
     window.addEventListener('devicemotion', (e) => {

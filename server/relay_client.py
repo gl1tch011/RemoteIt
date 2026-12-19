@@ -222,7 +222,7 @@ async def _relay_loop(
     import websockets  # type: ignore
 
     ws_url = to_ws_url(relay_url)
-    backoff = 1
+    backoff = 0.25
 
     while True:
         try:
@@ -233,8 +233,8 @@ async def _relay_loop(
                     pass
             async with websockets.connect(
                 ws_url,
-                ping_interval=15,
-                ping_timeout=15,
+                ping_interval=20,
+                ping_timeout=30,
                 compression=None,
                 max_size=8 * 1024 * 1024,
             ) as ws:
@@ -245,7 +245,7 @@ async def _relay_loop(
                 except Exception:
                     pass
 
-                backoff = 1
+                backoff = 0.25
                 await ws.send(
                     json.dumps(
                         {
