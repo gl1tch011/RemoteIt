@@ -285,11 +285,7 @@
       if (saved === 'tr' || saved === 'en') return saved;
     } catch {}
     const nav = (navigator.language || '').toLowerCase();
-    if (nav.startsWith('tr') || nav.startsWith('az')) return 'tr';
-    try {
-      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
-      if (tz === 'Europe/Istanbul' || tz === 'Asia/Baku') return 'tr';
-    } catch {}
+    if (nav.startsWith('tr')) return 'tr';
     return 'en';
   }
 

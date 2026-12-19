@@ -146,11 +146,19 @@ def _load_ui_lang() -> str:
     val = str(_load_pref("lang", "") or "").lower()
     if val in _UI_STRINGS:
         return val
+    if platform.system() == "Windows":
+        try:
+            lang_id = int(ctypes.windll.kernel32.GetUserDefaultUILanguage())
+            if (lang_id & 0x3FF) == 0x1F:  # Primary language Turkish (0x041F)
+                return "tr"
+            return "en"
+        except Exception:
+            return "en"
     try:
         import locale
 
-        loc = (locale.getdefaultlocale()[0] or "").lower()
-        if loc.startswith("tr") or loc.startswith("az"):
+        loc = (locale.getlocale()[0] or "").lower()
+        if loc.startswith("tr"):
             return "tr"
     except Exception:
         pass

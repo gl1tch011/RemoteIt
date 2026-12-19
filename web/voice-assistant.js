@@ -18,13 +18,8 @@
       if (saved && SUPPORTED_LANGS.has(saved)) return saved;
     } catch {}
     const nav = (navigator.language || '').toLowerCase();
+    if (nav.startsWith('tr')) return 'tr-TR';
     if (nav.startsWith('ru')) return 'ru-RU';
-    if (nav.startsWith('tr') || nav.startsWith('az')) return 'tr-TR';
-    try {
-      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
-      if (tz === 'Asia/Baku' || tz === 'Europe/Istanbul') return 'tr-TR';
-      if (tz === 'Europe/Moscow') return 'ru-RU';
-    } catch {}
     return 'en-US';
   }
 
