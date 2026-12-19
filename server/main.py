@@ -545,10 +545,20 @@ def system_action(body: SystemActionRequest) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-if getattr(sys, "frozen", False):
-    WEB_DIR = Path(getattr(sys, "_MEIPASS", ".")) / "web"
-else:
-    WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+def _resolve_web_dir() -> Path:
+    candidates: list[Path] = []
+    if hasattr(sys, "_MEIPASS"):
+        candidates.append(Path(getattr(sys, "_MEIPASS")) / "web")
+    here = Path(__file__).resolve().parent
+    candidates.append(here / "web")
+    candidates.append(here.parent / "web")
+    for cand in candidates:
+        if cand.is_dir():
+            return cand
+    return candidates[-1]
+
+
+WEB_DIR = _resolve_web_dir()
 if WEB_DIR.is_dir():
     from fastapi.responses import FileResponse
 

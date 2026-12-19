@@ -1401,17 +1401,49 @@ class SystemController:
 
     # --- Screen Brightness ---
 
+    def _set_brightness_dxva2(self, lvl: int) -> bool:
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            class PHYSICAL_MONITOR(ctypes.Structure):
+                _fields_ = [("hPhysicalMonitor", wintypes.HANDLE), ("szPhysicalMonitorDescription", wintypes.WCHAR * 128)]
+
+            user32 = ctypes.windll.user32
+            dxva2 = ctypes.windll.dxva2
+            hmon = user32.MonitorFromWindow(user32.GetDesktopWindow(), 1)
+            if not hmon:
+                return False
+            count = wintypes.DWORD(0)
+            if not dxva2.GetNumberOfPhysicalMonitorsFromHMONITOR(hmon, ctypes.byref(count)) or count.value == 0:
+                return False
+            arr = (PHYSICAL_MONITOR * count.value)()
+            if not dxva2.GetPhysicalMonitorsFromHMONITOR(hmon, count.value, arr):
+                return False
+            ok = False
+            try:
+                for i in range(count.value):
+                    if dxva2.SetMonitorBrightness(arr[i].hPhysicalMonitor, wintypes.DWORD(lvl)):
+                        ok = True
+            finally:
+                dxva2.DestroyPhysicalMonitors(count.value, arr)
+            return ok
+        except Exception:
+            return False
+
     def set_brightness(self, level: int) -> dict[str, Any]:
         lvl = max(5, min(100, int(level)))
         if self.dry_run:
             return {"brightness": lvl, "supported": True}
         supported = False
         if SYSTEM == "Windows":
-            cmd = [
-                "powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command",
-                f"(Get-WmiObject -Namespace root/WMI -Class WmiMonitorBrightnessMethods).WmiSetBrightness(1,{lvl})",
-            ]
-            supported = self._run_quiet(cmd)
+            supported = self._set_brightness_dxva2(lvl)
+            if not supported:
+                cmd = [
+                    "powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command",
+                    f"(Get-WmiObject -Namespace root/WMI -Class WmiMonitorBrightnessMethods).WmiSetBrightness(1,{lvl})",
+                ]
+                supported = self._run_quiet(cmd)
         elif SYSTEM == "Linux" and shutil.which("brightnessctl"):
             supported = self._run_quiet(["brightnessctl", "set", f"{lvl}%"])
         return {"brightness": lvl, "supported": supported}

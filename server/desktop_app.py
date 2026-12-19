@@ -180,15 +180,25 @@ def _get_autostart() -> bool:
         return False
 
 
+def _is_packaged() -> bool:
+    return bool(getattr(sys, "frozen", False) or "__compiled__" in globals())
+
+
+def _packaged_exe_path() -> str:
+    return os.environ.get("NUITKA_ONEFILE_BINARY") or (
+        sys.executable if getattr(sys, "frozen", False) else os.path.abspath(sys.argv[0])
+    )
+
+
 def _set_autostart(enabled: bool) -> bool:
-    if platform.system() != "Windows" or not getattr(sys, "frozen", False):
+    if platform.system() != "Windows" or not _is_packaged():
         return False
     try:
         import winreg  # type: ignore
 
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _RUN_KEY, 0, winreg.KEY_SET_VALUE) as key:
             if enabled:
-                winreg.SetValueEx(key, "RemoteIt", 0, winreg.REG_SZ, f'"{sys.executable}"')
+                winreg.SetValueEx(key, "RemoteIt", 0, winreg.REG_SZ, f'"{_packaged_exe_path()}"')
             else:
                 try:
                     winreg.DeleteValue(key, "RemoteIt")
@@ -1228,7 +1238,7 @@ class RemoteItApp(ctk.CTk):
         _render_list()
 
     def _toggle_autostart(self) -> None:
-        if not getattr(sys, "frozen", False):
+        if not _is_packaged():
             self._autostart_var.set(False)
             self._append_log("Auto-start is available in the standalone RemoteIt.exe")
             return
