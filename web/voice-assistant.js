@@ -18,9 +18,37 @@
     return 'auto';
   })();
 
+  const TZ_LANG_MAP = {
+    'Asia/Baku': 'az-AZ',
+    'Europe/Istanbul': 'tr-TR',
+    'Europe/Moscow': 'ru-RU',
+    'Europe/Kiev': 'uk-UA',
+    'Europe/Kyiv': 'uk-UA',
+    'Europe/Berlin': 'de-DE',
+    'Europe/Paris': 'fr-FR',
+    'Europe/Madrid': 'es-ES',
+    'Europe/Rome': 'it-IT',
+    'America/Sao_Paulo': 'pt-BR',
+    'Asia/Riyadh': 'ar-SA',
+    'Asia/Dubai': 'ar-SA',
+    'Asia/Tokyo': 'ja-JP',
+    'Asia/Seoul': 'ko-KR',
+    'Asia/Shanghai': 'zh-CN',
+    'Asia/Kolkata': 'hi-IN',
+  };
+
   function resolveLangCode(sel) {
-    if (!sel || sel === 'auto') return navigator.language || 'en-US';
-    return sel;
+    if (sel && sel !== 'auto') return sel;
+    const navLangs = Array.isArray(navigator.languages) ? navigator.languages : [];
+    const primary = navigator.language || navLangs[0] || '';
+    if (primary && !primary.toLowerCase().startsWith('en')) return primary;
+    const secondaryLocal = navLangs.find((l) => l && !String(l).toLowerCase().startsWith('en'));
+    if (secondaryLocal) return secondaryLocal;
+    try {
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      if (tz && TZ_LANG_MAP[tz]) return TZ_LANG_MAP[tz];
+    } catch {}
+    return primary || 'en-US';
   }
 
   function uiLocaleOf(sel) {
@@ -309,7 +337,14 @@
         $('mVoiceStatus').textContent = SR ? copy.idleHint : copy.noSpeech;
       }
       const sel = $('mVoiceLangSel');
-      if (sel && sel.value !== lang) sel.value = lang;
+      if (sel) {
+        const autoOpt = sel.querySelector && sel.querySelector('option[value="auto"]');
+        if (autoOpt) {
+          const shortCode = resolveLangCode('auto').split('-')[0].toUpperCase();
+          autoOpt.textContent = `🌐 Auto (${shortCode})`;
+        }
+        if (sel.value !== lang) sel.value = lang;
+      }
       const ttsBtn = $('mVoiceTtsBtn');
       if (ttsBtn) {
         ttsBtn.classList.toggle('is-on', ttsEnabled);
@@ -352,7 +387,7 @@
       }
     }
 
-    async function matchAndExecute(rawInput) {
+    async function matchAndExecute(rawInput, opts = {}) {
       const raw = String(rawInput || '').trim();
       if (!raw) return;
       const f = fold(raw)
@@ -560,22 +595,22 @@
         }
 
         // 8. Screen Curtain / Blackout
-        if (/(ekrani karart|perdeyi kapat|ekran perdesi|blackout|black out|screen curtain|turn off screen|выключи экран|погаси экран)/.test(f)) {
+        if (/(ekrani karart|ekrani qaralt|ekrani sondur|ekrani bagla|perdeyi kapat|ekran perdesi|blackout|black out|screen curtain|turn off screen|выключи экран|погаси экран)/.test(f)) {
           await ctx.setBlackout(true);
           return showReply(raw, msg('Ekran karartıldı.', 'Screen curtain enabled.'), true);
         }
-        if (/(ekrani uyandir|ekrani geri ac|perdeyi ac|wake screen|turn on screen|unblackout|включи экран)/.test(f)) {
+        if (/(ekrani uyandir|ekrani oyat|ekrani geri ac|ekrani ac|perdeyi ac|wake screen|turn on screen|unblackout|включи экран)/.test(f)) {
           await ctx.setBlackout(false);
           return showReply(raw, msg('Ekran uyandırıldı.', 'Screen awake.'), true);
         }
 
         // 9. Brightness
-        if (/(parlaklik|parlakligi|isigi|brightness|helligkeit|luminosite|brillo|яркость|السطوع)/.test(f)) {
+        if (/(parlaklik|parlakligi|parlaqliq|parlaqligi|parlaqligini|isigi|isigini|ekran isigi|brightness|helligkeit|luminosite|brillo|яркост|السطوع)/.test(f)) {
           let level = extractNumber(f);
           if (/(maksimum|max|fulle|full|en yuksek|tam|максимум)/.test(f)) level = 100;
           else if (/(minimum|min|en dusuk|минимум)/.test(f)) level = 10;
-          else if (/(artir|yukselt|ac|up|higher|brighter|increase|больше|выше|heller|subir)/.test(f) && level === null) level = Math.min(100, (st.brightness || 70) + 15);
-          else if (/(azalt|kis|dusur|down|lower|dim|decrease|меньше|ниже|dunkler|bajar)/.test(f) && level === null) level = Math.max(10, (st.brightness || 70) - 15);
+          else if (/(artir|yukselt|qaldir|coxalt|ac|up|higher|brighter|increase|больше|выше|ярче|heller|subir)/.test(f) && level === null) level = Math.min(100, (st.brightness || 70) + 15);
+          else if (/(azalt|kis|dusur|endir|down|lower|dim|decrease|меньше|ниже|темнее|dunkler|bajar)/.test(f) && level === null) level = Math.max(10, (st.brightness || 70) - 15);
           if (level !== null) {
             level = Math.max(5, Math.min(100, level));
             await ctx.setBrightness(level);
@@ -596,23 +631,23 @@
           await ctx.run('Restarting PC', 'POST', '/api/power', { action: 'restart' });
           return showReply(raw, msg('Bilgisayar yeniden başlatılıyor.', 'Restarting computer.'), true);
         }
-        if (/(bilgisayari kapat|pc kapat|pc yi kapat|bilgisayari sondur|\bsondur\b|shutdown|shut down|turn off pc|turn off computer|power off|выключи компьютер|выключи пк|herunterfahren|eteindre|apagar|إيقاف التشغيل)/.test(f)) {
+        if (/(bilgisayari kapat|pc kapat|pc yi kapat|bilgisayari sondur|komputeri sondur|\bsondur\b|shutdown|shut down|turn off pc|turn off computer|power off|выключи компьютер|выключи пк|herunterfahren|eteindre|apagar|إيقاف التشغيل)/.test(f)) {
           await ctx.run('Shutting down PC', 'POST', '/api/power', { action: 'shutdown' });
           return showReply(raw, msg('Bilgisayar kapatılıyor.', 'Shutting down computer.'), true);
         }
 
         // 11. Volume
-        if (/(sessize al|sesi kapat|sessiz|susdur|\bmute\b|без звука|выключи звук|stumm|muet|silenciar|silencio|كتم)/.test(f) && !/(unmute|sesi ac|geri ac|включи звук)/.test(f)) {
+        if (/(sessize al|sesi kapat|sesi kes|sesi bagla|sesi sondur|sessiz|susdur|\bmute\b|без звука|выключи звук|stumm|muet|silenciar|silencio|كتم)/.test(f) && !/(unmute|sesi ac|sesi geri ac|включи звук)/.test(f)) {
           if (!st.muted) await ctx.vol('mute');
           return showReply(raw, msg('Ses kapatıldı.', 'Muted.'), true);
         }
-        if (/(unmute|sesi geri ac|sessizden cikar|включи звук)/.test(f)) {
+        if (/(unmute|sesi geri ac|sesi yandir|sessizden cikar|включи звук)/.test(f) || (st.muted && /^sesi ac$/.test(f))) {
           if (st.muted) await ctx.vol('mute');
           return showReply(raw, msg('Ses açıldı.', 'Unmuted.'), true);
         }
-        if (/(ses|sesi|volume|vol|sound|lautstarke|volumen|громкость|звук|громче|тише|lauter|leiser|الصوت)/.test(f) || /(louder|quieter|turn up|turn down|plus fort|moins fort)/.test(f)) {
+        if (/(ses|sesi|volume|vol|sound|lautstarke|volumen|громкост|звук|громче|тише|lauter|leiser|الصوت)/.test(f) || /(louder|quieter|turn up|turn down|plus fort|moins fort)/.test(f)) {
           const num = extractNumber(f);
-          if (/(maksimum|max|fulle|full|son ses|en yuksek|максимум)/.test(f)) {
+          if (/(maksimum|max|fulle|full|son ses|en yuksek|tam|максимум)/.test(f)) {
             await ctx.vol('set', 100);
             return showReply(raw, msg('Ses %100 yapıldı.', 'Volume set to 100%.'), true);
           }
@@ -625,11 +660,11 @@
             await ctx.vol('set', clamped);
             return showReply(raw, msg(`Ses %${clamped} yapıldı.`, `Volume set to ${clamped}%.`), true);
           }
-          if (/(artir|yukselt|ac|up|louder|increase|turn up|higher|громче|прибавь|lauter|plus fort|subir|ارفع)/.test(f)) {
+          if (/(artir|yukselt|qaldir|coxalt|ac|up|louder|increase|turn up|higher|громче|прибавь|больше|lauter|plus fort|subir|ارفع)/.test(f)) {
             await ctx.vol('up');
             return showReply(raw, msg(`Ses artırıldı (%${ctx.getState().volume}).`, `Volume up (${ctx.getState().volume}%).`), true);
           }
-          if (/(azalt|kis|dusur|down|quieter|lower|decrease|turn down|тише|убавь|leiser|moins fort|bajar|اخفض)/.test(f)) {
+          if (/(azalt|kis|dusur|endir|asagi|down|quieter|lower|decrease|turn down|тише|убавь|меньше|leiser|moins fort|bajar|اخفض)/.test(f)) {
             await ctx.vol('down');
             return showReply(raw, msg(`Ses azaltıldı (%${ctx.getState().volume}).`, `Volume down (${ctx.getState().volume}%).`), true);
           }
@@ -776,12 +811,12 @@
           return showReply(raw, msg('Spotify açıldı.', 'Opened Spotify.'), true);
         }
 
-        // 20. Explicit Google Search
+        // 20. Explicit Google Search (multilingual)
         const googleMatch =
-          raw.match(/^(?:google['’]?(?:da|de)?\s+)(.+?)(?:\s+(?:ara|arat|bul|search))?$/i) ||
-          raw.match(/^(?:search(?:\s+google)?(?:\s+for)?|google)\s+(.+)$/i) ||
-          raw.match(/^(.+?)\s+(?:ara|arat|google['’]?da\s+ara)$/i);
-        if (googleMatch && googleMatch[1].trim() && !/^(ac|open)$/i.test(googleMatch[1].trim())) {
+          raw.match(/^(?:google['’]?(?:da|de)?\s+)(.+?)(?:\s+(?:ara|arat|axtar|bul|search))?$/i) ||
+          raw.match(/^(?:search(?:\s+google)?(?:\s+for)?|google|axtar|ara|найди|поищи|гугл|suche|buscar|busca|cherche|chercher|ابحث(?:\s+عن)?)\s+(.+)$/i) ||
+          raw.match(/^(.+?)\s+(?:ara|arat|axtar|google['’]?da\s+(?:ara|axtar))$/i);
+        if (googleMatch && googleMatch[1].trim() && !/^(ac|aç|open)$/i.test(googleMatch[1].trim())) {
           const q = googleMatch[1].trim();
           await ctx.run(`Search: ${q}`, 'POST', '/api/open-url', { url: `https://www.google.com/search?q=${encodeURIComponent(q)}` });
           return showReply(raw, msg(`Google'da "${q}" aranıyor.`, `Searching Google for "${q}".`), true);
@@ -796,7 +831,10 @@
         }
 
         // 22. Open Built-in App, Installed PC App, or Popular Site
-        const wantsOpen = /\b(ac|baslat|calistir|open|launch|start|run)\b/.test(f) || f.split(' ').length <= 3;
+        const wantsOpen =
+          /\b(ac|baslat|calistir|ise sal|open|launch|start|run|ouvre|ouvrir|offne|abre|abrir)\b/.test(f) ||
+          /(открой|запусти|افتح)/.test(f) ||
+          f.split(' ').length <= 3;
         if (wantsOpen) {
           // Built-in apps
           for (const [re, id, name] of BUILTIN_APP_ALIASES) {
@@ -828,21 +866,20 @@
           }
         }
 
-        // 23. Smart Fallback -> Don't Google-search unrecognized OS/device commands!
-        const looksLikeControlCmd =
-          /^(switch|turn|enable|disable|toggle|activate|deactivate|set|change|open|close|start|stop)\s+(on|off|the|my|windows|pc|computer|screen|system|mode)\b/.test(f) ||
-          /\b(mode|modu|modunu|ayari|ayarini|etkinlestir|devre disi)\b/.test(f);
-        if (looksLikeControlCmd) {
-          return showReply(
-            raw,
-            msg('Bu komutu anlayamadım. Farklı şekilde söyler misin?', 'I didn\'t recognize that control command. Try phrasing it differently.'),
-            false
-          );
-        }
-        await ctx.run(`Search: "${raw}"`, 'POST', '/api/open-url', { url: raw });
-        return showReply(raw, msg(`Bilgisayarda "${raw}" aranıyor.`, `Searching "${raw}" on PC.`), true);
+        // 23. Unrecognized speech: NEVER hijack PC with random Google searches!
+        if (opts && opts.silentMiss) return false;
+        showReply(
+          raw,
+          msg(
+            `Anlamadım: “${raw}”. Yukarıdan konuştuğun dili seç veya aramak için “Google ${raw}” de.`,
+            `Didn't catch a command: “${raw}”. Pick your spoken language above, or say “Google ${raw}” to search.`
+          ),
+          false
+        );
+        return false;
       } catch (err) {
         showReply(raw, err?.message || msg('Komut çalıştırılamadı.', 'Command failed.'), false);
+        return true;
       }
     }
 
@@ -882,22 +919,28 @@
       if ($('mVoiceReply')) { $('mVoiceReply').textContent = ''; $('mVoiceReply').hidden = true; }
 
       rec = new SR();
-      rec.lang = lang === 'auto' ? (navigator.language || '') : lang;
+      rec.lang = resolveLangCode(lang);
       rec.interimResults = true;
       rec.continuous = false;
-      rec.maxAlternatives = 1;
+      rec.maxAlternatives = 5;
 
       let committed = false;
-      const commitNow = (text) => {
-        const cmd = String(text || '').trim();
-        if (committed || !cmd) return;
+      let lastAlts = [];
+      const commitNow = async (altsOrText) => {
+        const list = Array.isArray(altsOrText) ? altsOrText : [altsOrText];
+        const unique = [...new Set(list.map((t) => String(t || '').trim()).filter(Boolean))];
+        if (committed || !unique.length) return;
         committed = true;
         clearTimeout(commitTimer);
         commitTimer = null;
         const activeRec = rec;
         rec = null;
         if (activeRec) { try { activeRec.abort(); } catch {} }
-        matchAndExecute(cmd);
+        for (let i = 0; i < unique.length; i++) {
+          const isLast = i === unique.length - 1;
+          const matched = await matchAndExecute(unique[i], { silentMiss: !isLast });
+          if (matched !== false) return;
+        }
       };
 
       // Optimistic instant listening state right on tap
@@ -913,15 +956,22 @@
       rec.onresult = (ev) => {
         if (committed) return;
         let interim = '';
-        let finalText = '';
+        let finalAlts = [];
         for (let i = ev.resultIndex; i < ev.results.length; i++) {
           const res = ev.results[i];
-          if (res.isFinal) finalText += res[0]?.transcript || '';
-          else interim += res[0]?.transcript || '';
+          if (res.isFinal) {
+            for (let a = 0; a < res.length; a++) {
+              const t = (res[a]?.transcript || '').trim();
+              if (t) finalAlts.push(t);
+            }
+          } else {
+            interim += res[0]?.transcript || '';
+          }
         }
-        const live = (finalText || interim).trim();
+        const live = (finalAlts[0] || interim).trim();
         if (live) {
           lastTranscript = live;
+          lastAlts = finalAlts.length ? finalAlts : [live];
           const trEl = $('mVoiceTranscript');
           if (trEl) {
             trEl.textContent = `“${live}”`;
@@ -929,14 +979,14 @@
           }
           if (ball) ball.pulse(0.5);
         }
-        if (finalText.trim()) {
-          commitNow(finalText);
+        if (finalAlts.length) {
+          commitNow(finalAlts);
           return;
         }
         if (live) {
           clearTimeout(commitTimer);
           // Let native isFinal handle normal speech; only auto-commit after 1150ms of silence if browser stalls
-          commitTimer = setTimeout(() => commitNow(lastTranscript), 1150);
+          commitTimer = setTimeout(() => commitNow(lastAlts.length ? lastAlts : [lastTranscript]), 1150);
         }
       };
       rec.onerror = (ev) => {
