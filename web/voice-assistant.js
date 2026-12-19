@@ -1,8 +1,8 @@
 // Copyright (c) 2026 gl1tch011 — RemoteIt (MIT License)
 /**
- * Siri-like bilingual (Turkish + English) Voice Assistant for RemoteIt.
- * Uses Web Speech API (tr-TR / en-US), optional SpeechSynthesis voice replies,
- * and drives the <CrystalizedBall /> WebGL2 orb reactively.
+ * Siri-like multilingual Voice Assistant for RemoteIt.
+ * Uses Web Speech API (Auto device language + 15 selectable languages), optional SpeechSynthesis
+ * voice replies, and drives the <CrystalizedBall /> WebGL2 orb reactively.
  */
 (() => {
   'use strict';
@@ -13,20 +13,29 @@
   const DEFAULT_LANG = (() => {
     try {
       const saved = localStorage.getItem(LANG_STORAGE_KEY);
-      if (saved === 'tr-TR' || saved === 'en-US') return saved;
+      if (saved) return saved;
     } catch {}
-    const nav = String(navigator.language || '').toLowerCase();
-    return nav.startsWith('tr') || nav.startsWith('az') ? 'tr-TR' : 'en-US';
+    return 'auto';
   })();
+
+  function resolveLangCode(sel) {
+    if (!sel || sel === 'auto') return navigator.language || 'en-US';
+    return sel;
+  }
+
+  function uiLocaleOf(sel) {
+    const code = resolveLangCode(sel).toLowerCase();
+    if (code.startsWith('tr') || code.startsWith('az')) return 'tr-TR';
+    return 'en-US';
+  }
 
   const UI_COPY = {
     'tr-TR': {
-      badge: 'TR',
       title: 'Sesli Asistan',
       idleHint: 'Konuşmak için küreye dokun',
       listening: 'Dinliyorum…',
       thinking: 'Uygulanıyor…',
-      placeholder: 'Veya komut yaz (örn: "sesi 50 yap")…',
+      placeholder: 'Herhangi bir dilde komut yaz…',
       send: 'Gönder',
       noSpeech: 'Tarayıcı ses tanımayı desteklemiyor — aşağıdan yazabilirsin.',
       micDenied: 'Mikrofon izni reddedildi.',
@@ -38,18 +47,17 @@
         'Sesi 50 yap',
         'YouTube\'da müzik aç',
         'Spotify aç',
-        '30 dk sonra kapat',
+        'Pil tasarrufunu aç',
         'Ekranı kilitle',
         'Sistem durumu',
       ],
     },
     'en-US': {
-      badge: 'EN',
       title: 'Voice Assistant',
       idleHint: 'Tap the orb to speak',
       listening: 'Listening…',
       thinking: 'Running…',
-      placeholder: 'Or type a command (e.g. "volume 50")…',
+      placeholder: 'Type a command in any language…',
       send: 'Go',
       noSpeech: 'Speech recognition unavailable — type a command below.',
       micDenied: 'Microphone permission denied.',
@@ -61,7 +69,7 @@
         'Volume 50',
         'Play lofi on YouTube',
         'Open Spotify',
-        'Shutdown in 30m',
+        'Battery saver on',
         'Lock PC',
         'System status',
       ],
@@ -78,21 +86,26 @@
     error: { preset: 'ember', color: '#FF6B4A', particleCount: ORB_PARTICLES, crackle: 1.0, flares: 0.9, glow: 1.0, sparks: 0.85, speed: 1.3, dustSpeed: 1.4, motion: 'rise', fill: 0.4 },
   };
 
-  // Exact short commands that can execute after 280ms of interim stability (no waiting for browser silence timeout)
-  const INSTANT_CMD_RE = /^(durdur|duraklat|oynat|devam|devam et|dayandir|sessize al|sesi kapat|sessiz|susdur|sesi artir|sesi yukselt|sesi kis|sesi azalt|sesi fulle|sonraki|sonraki sarki|onceki|onceki sarki|novbeti|kilitle|ekrani kilitle|bilgisayari kilitle|sinema modu|patron geldi|panik|asagi kaydir|yukari kaydir|sonraki slayt|onceki slayt|kopyala|yapistir|geri al|kaydet|tam ekran|sekmeyi kapat|yeni sekme|pause|play|resume|mute|unmute|volume up|volume down|louder|quieter|next|next song|next track|skip|previous|prev|lock|lock pc|boss key|cinema mode|scroll down|scroll up|next slide|previous slide|copy|paste|undo|save|fullscreen|close tab|new tab)$/;
-
-  // Normalize Turkish & Azerbaijani characters for tolerant regex matching
+  // Normalize Latin diacritics & Turkic chars while keeping Cyrillic, Arabic, CJK intact
   function fold(str) {
     return String(str || '')
-      .toLocaleLowerCase('tr-TR')
+      .toLowerCase()
       .replace(/ç/g, 'c')
       .replace(/ğ/g, 'g')
       .replace(/ı/g, 'i')
-      .replace(/İ/g, 'i')
       .replace(/ö/g, 'o')
       .replace(/ş/g, 's')
       .replace(/ü/g, 'u')
       .replace(/ə/g, 'e')
+      .replace(/ä/g, 'a')
+      .replace(/ß/g, 'ss')
+      .replace(/[éèêë]/g, 'e')
+      .replace(/[áàâã]/g, 'a')
+      .replace(/[íìîï]/g, 'i')
+      .replace(/[óòôõ]/g, 'o')
+      .replace(/[úùû]/g, 'u')
+      .replace(/ñ/g, 'n')
+      .replace(/ё/g, 'е')
       .replace(/[’'`]/g, "'")
       .replace(/\s+/g, ' ')
       .trim();
@@ -225,7 +238,8 @@
     let pulseInterval = null;
     let lastTranscript = '';
 
-    const isTr = () => lang === 'tr-TR';
+    const getCopy = () => UI_COPY[uiLocaleOf(lang)] || UI_COPY['en-US'];
+    const isTr = () => uiLocaleOf(lang) === 'tr-TR';
     const msg = (tr, en) => (isTr() ? tr : en);
 
     function speak(text) {
@@ -233,7 +247,7 @@
       try {
         window.speechSynthesis.cancel();
         const u = new SpeechSynthesisUtterance(text);
-        u.lang = lang;
+        u.lang = resolveLangCode(lang);
         u.rate = 1.05;
         u.pitch = 1.0;
         window.speechSynthesis.speak(u);
@@ -259,7 +273,7 @@
       }
       const micLbl = $('mVoiceStatus');
       if (micLbl) {
-        const copy = UI_COPY[lang];
+        const copy = getCopy();
         if (next === 'listening') micLbl.textContent = copy.listening;
         else if (next === 'thinking') micLbl.textContent = copy.thinking;
         else if (next === 'idle') micLbl.textContent = copy.idleHint;
@@ -287,18 +301,15 @@
     }
 
     function syncUiLanguage() {
-      const copy = UI_COPY[lang];
+      const copy = getCopy();
       if ($('mVoiceTitle')) $('mVoiceTitle').textContent = copy.title;
       if ($('mVoiceInput')) $('mVoiceInput').placeholder = copy.placeholder;
       if ($('mVoiceSend')) $('mVoiceSend').textContent = copy.send;
       if (state === 'idle' && $('mVoiceStatus')) {
         $('mVoiceStatus').textContent = SR ? copy.idleHint : copy.noSpeech;
       }
-      document.querySelectorAll('[data-vlang]').forEach((b) => {
-        const active = b.dataset.vlang === lang;
-        b.classList.toggle('active', active);
-        b.setAttribute('aria-pressed', active ? 'true' : 'false');
-      });
+      const sel = $('mVoiceLangSel');
+      if (sel && sel.value !== lang) sel.value = lang;
       const ttsBtn = $('mVoiceTtsBtn');
       if (ttsBtn) {
         ttsBtn.classList.toggle('is-on', ttsEnabled);
@@ -350,23 +361,23 @@
         .trim();
       const st = ctx.getState();
       if (!st.paired) {
-        showReply(raw, UI_COPY[lang].pairFirst, false);
+        showReply(raw, getCopy().pairFirst, false);
         return;
       }
 
       setOrbState('thinking');
       ctx.vibe(10);
 
-      const wantsOff = /\b(kapat|kapali|durdur|devre disi|iptal|off|disable|deactivate|turn off|switch off)\b/.test(f);
-      const wantsOn = /\b(ac|acik|etkinlestir|baslat|on|enable|activate|turn on|switch on)\b/.test(f);
+      const wantsOff = /\b(kapat|kapali|durdur|devre disi|iptal|off|disable|deactivate|turn off|switch off|aus|ausschalten|desactivar|apagar|eteindre|desactiver)\b|(выключ|отключ|убрать|إيقاف|إلغاء)/.test(f);
+      const wantsOn = /\b(ac|acik|etkinlestir|baslat|on|enable|activate|turn on|switch on|ein|einschalten|activar|encender|allumer|activer)\b|(включ|активир|تشغيل|تفعيل)/.test(f);
       const toggleState = wantsOff ? 'off' : wantsOn ? 'on' : 'toggle';
 
       try {
         // 1. Greeting / Help
-        if (/^(merhaba|selam|hey siri|hey remote|hello|hi|hey)\b/.test(f) && f.split(' ').length <= 3) {
+        if (/^(merhaba|selam|salam|hey siri|hey remote|hello|hi|hey|hallo|bonjour|hola|привет|здравствуй|مرحبا)\b/.test(f) && f.split(' ').length <= 3) {
           return showReply(raw, msg('Dinliyorum! Ne yapmamı istersin?', 'I\'m listening! What would you like me to do?'), true);
         }
-        if (/(ne yapabilirsin|yardim|komutlar|what can you do|help me)\b/.test(f)) {
+        if (/(ne yapabilirsin|yardim|komutlar|what can you do|help me|hilfe|aide|ayuda|что ты умеешь|помощь)/.test(f)) {
           return showReply(
             raw,
             msg(
@@ -378,7 +389,7 @@
         }
 
         // 2. Windows System Controls (Battery Saver, Power Plans, Dark Mode, Wi-Fi, Bluetooth, Settings, Folders, Recycle Bin, Audio Switch, Hibernate)
-        if (/(low battery|battery saver|power saver|energy saver|low power|pil tasarruf|guc tasarruf|enerji tasarruf|dusuk guc|dusuk pil|batarya tasarruf)/.test(f)) {
+        if (/(low battery|battery saver|power saver|energy saver|low power|pil tasarruf|guc tasarruf|enerji tasarruf|enerji qenaet|dusuk guc|dusuk pil|batarya tasarruf|energiespar|economie d'energie|ahorro de bateria|экономия заряда|энергосбережен|توفير الطاقة)/.test(f)) {
           const target = wantsOff ? 'off' : 'on';
           return await runSystemAction(
             'battery_saver',
@@ -388,13 +399,13 @@
             raw
           );
         }
-        if (/(high performance|yuksek performans|performans modu)/.test(f)) {
+        if (/(high performance|yuksek performans|performans modu|hochstleistung|alto rendimiento|высок(?:ая|ую)\s+производительност)/.test(f)) {
           return await runSystemAction('high_performance', 'on', 'Yüksek performans güç planı aktif.', 'Switched to High Performance power plan.', raw);
         }
-        if (/(balanced mode|balanced power|dengeli mod|dengeli guc)/.test(f)) {
+        if (/(balanced mode|balanced power|dengeli mod|dengeli guc|сбалансирован)/.test(f)) {
           return await runSystemAction('balanced', 'on', 'Dengeli güç planı aktif.', 'Switched to Balanced power plan.', raw);
         }
-        if (/(dark mode|dark theme|karanlik mod|koyu tema|koyu mod|gece modu)/.test(f)) {
+        if (/(dark mode|dark theme|karanlik mod|qaranliq|koyu tema|koyu mod|gece modu|dunkelmodus|mode sombre|modo oscuro|темн(?:ая|ую|ый)\s+тем|темн(?:ый|ую)\s+режим|الوضع الداكن)/.test(f)) {
           const target = wantsOff ? 'off' : 'on';
           return await runSystemAction(
             'dark_mode',
@@ -404,20 +415,20 @@
             raw
           );
         }
-        if (/(light mode|light theme|aydinlik mod|acik tema|gunduz modu)/.test(f)) {
+        if (/(light mode|light theme|aydinlik mod|isiqli|acik tema|gunduz modu|hellmodus|mode clair|modo claro|светл(?:ая|ую|ый)\s+тем|светл(?:ый|ую)\s+режим)/.test(f)) {
           return await runSystemAction('dark_mode', 'off', 'Windows aydınlık tema açıldı.', 'Windows Light Mode enabled.', raw);
         }
-        if (/(night light|gece isigi|mavi isik)/.test(f)) {
+        if (/(night light|gece isigi|mavi isik|nachtlicht|eclairage nocturne|luz nocturna|ночной свет)/.test(f)) {
           return await runSystemAction('night_light', 'open', 'Gece ışığı ayarları açıldı.', 'Opened Night Light settings.', raw);
         }
-        if (/(do not disturb|focus assist|rahatsiz etme|odaklanma yardimi)/.test(f)) {
+        if (/(do not disturb|focus assist|rahatsiz etme|odaklanma yardimi|nicht storen|ne pas deranger|no molestar|не беспокоить)/.test(f)) {
           return await runSystemAction('do_not_disturb', 'open', 'Rahatsız Etme ayarları açıldı.', 'Opened Do Not Disturb settings.', raw);
         }
-        if (/(airplane mode|ucak modu)/.test(f)) {
+        if (/(airplane mode|ucak modu|teyyare modu|flugmodus|mode avion|modo avion|режим полета|авиарежим)/.test(f)) {
           return await runSystemAction('airplane_mode', 'open', 'Uçak modu ayarları açıldı.', 'Opened Airplane Mode settings.', raw);
         }
-        if (/\b(wi-?fi|vayfay)\b/.test(f)) {
-          if (/(ayar|settings)/.test(f)) {
+        if (/(wi-?fi|vayfay|вайфай|واي فاي)/.test(f)) {
+          if (/(ayar|settings|настройк|einstellung|parametre|ajustes)/.test(f)) {
             return await runSystemAction('settings_wifi', 'open', 'Wi-Fi ayarları açıldı.', 'Opened Wi-Fi settings.', raw);
           }
           return await runSystemAction(
@@ -428,8 +439,8 @@
             raw
           );
         }
-        if (/\b(bluetooth|blutut)\b/.test(f)) {
-          if (/(ayar|settings)/.test(f)) {
+        if (/(bluetooth|blutut|блютуз|بلوتوث)/.test(f)) {
+          if (/(ayar|settings|настройк|einstellung|parametre|ajustes)/.test(f)) {
             return await runSystemAction('settings_bluetooth', 'open', 'Bluetooth ayarları açıldı.', 'Opened Bluetooth settings.', raw);
           }
           return await runSystemAction(
@@ -440,45 +451,45 @@
             raw
           );
         }
-        if (/(cop kutusunu bosalt|geri donusumu bosalt|empty recycle bin|empty trash|clear recycle bin)/.test(f)) {
+        if (/(cop kutusunu bosalt|geri donusumu bosalt|empty recycle bin|empty trash|clear recycle bin|papierkorb leeren|vider la corbeille|vaciar papelera|очистить корзину)/.test(f)) {
           return await runSystemAction('empty_recycle_bin', 'open', 'Çöp kutusu boşaltıldı.', 'Recycle Bin emptied.', raw);
         }
-        if (/(cop kutusunu ac|geri donusum|open recycle bin|recycle bin|trash)/.test(f)) {
+        if (/(cop kutusunu ac|geri donusum|open recycle bin|recycle bin|trash|корзин)/.test(f)) {
           return await runSystemAction('open_recycle_bin', 'open', 'Çöp kutusu açıldı.', 'Opened Recycle Bin.', raw);
         }
-        if (/(indirilenler|downloads folder|open downloads)/.test(f)) {
+        if (/(indirilenler|yuklemeler|downloads folder|open downloads|загрузки|телеchargement|descargas)/.test(f)) {
           return await runSystemAction('open_downloads', 'open', 'İndirilenler klasörü açıldı.', 'Opened Downloads folder.', raw);
         }
-        if (/(belgeler|documents folder|open documents)/.test(f)) {
+        if (/(belgeler|senedler|documents folder|open documents|документы|dokumente|documentos)/.test(f)) {
           return await runSystemAction('open_documents', 'open', 'Belgeler klasörü açıldı.', 'Opened Documents folder.', raw);
         }
-        if (/(denetim masasi|control panel)/.test(f)) {
+        if (/(denetim masasi|control panel|панель управления|systemsteuerung)/.test(f)) {
           return await runSystemAction('open_control_panel', 'open', 'Denetim Masası açıldı.', 'Opened Control Panel.', raw);
         }
-        if (/(windows update|guncelleme|guncellemeleri)/.test(f)) {
+        if (/(windows update|guncelleme|guncellemeleri|обновление windows)/.test(f)) {
           return await runSystemAction('settings_update', 'open', 'Windows Update açıldı.', 'Opened Windows Update.', raw);
         }
-        if (/(ses cikisini degistir|kulakliga gec|hoparlore gec|switch audio|switch output|switch to headphones|switch to speakers|change audio)/.test(f)) {
+        if (/(ses cikisini degistir|kulakliga gec|hoparlore gec|switch audio|switch output|switch to headphones|switch to speakers|change audio|переключи звук|наушники|колонки)/.test(f)) {
           return await runSystemAction('switch_audio_next', 'toggle', 'Ses çıkışı değiştirildi.', 'Switched audio output.', raw);
         }
-        if (/(hazirda beklet|hibernate)/.test(f)) {
+        if (/(hazirda beklet|hibernate|гибернация|ruhezustand)/.test(f)) {
           return await runSystemAction('hibernate', 'on', 'Bilgisayar hazırda bekletiliyor.', 'Hibernating PC.', raw);
         }
-        if (/(pil ayarlari|battery settings|power settings)/.test(f)) {
+        if (/(pil ayarlari|battery settings|power settings|настройки питания)/.test(f)) {
           return await runSystemAction('settings_battery', 'open', 'Pil ayarları açıldı.', 'Opened Battery & Power settings.', raw);
         }
-        if (/(ekran ayarlari|display settings)/.test(f)) {
+        if (/(ekran ayarlari|display settings|настройки экрана)/.test(f)) {
           return await runSystemAction('settings_display', 'open', 'Ekran ayarları açıldı.', 'Opened Display settings.', raw);
         }
-        if (/(ses ayarlari|sound settings|audio settings)/.test(f)) {
+        if (/(ses ayarlari|sound settings|audio settings|настройки звука)/.test(f)) {
           return await runSystemAction('settings_sound', 'open', 'Ses ayarları açıldı.', 'Opened Sound settings.', raw);
         }
-        if (/\b(ayarlari ac|ayarlar|open settings|windows settings|\bsettings\b)\b/.test(f) && !/(quick|hizli)/.test(f)) {
+        if (/(ayarlari ac|parametrler|open settings|windows settings|\bsettings\b|einstellungen|parametres|ajustes|настройки|الإعدادات)/.test(f) && !/(quick|hizli)/.test(f)) {
           return await runSystemAction('settings', 'open', 'Windows Ayarları açıldı.', 'Opened Windows Settings.', raw);
         }
 
-        // 2. System status / Now playing
-        if (/(ne caliyor|hangi sarki|what'?s playing|now playing|current song)/.test(f)) {
+        // 3. System status / Now playing
+        if (/(ne caliyor|hangi sarki|what'?s playing|now playing|current song|что играет)/.test(f)) {
           const np = st.nowPlaying;
           if (np && np.playing && np.title) {
             const info = np.artist ? `${np.title} — ${np.artist}` : np.title;
@@ -486,7 +497,7 @@
           }
           return showReply(raw, msg('Şu an çalan medya bulunamadı.', 'Nothing appears to be playing right now.'), true);
         }
-        if (/(sistem durumu|bilgisayar durumu|pil durumu|sarj kac|cpu kac|system status|battery level|pc status|\bstatus\b)/.test(f)) {
+        if (/(sistem durumu|bilgisayar durumu|pil durumu|sarj kac|cpu kac|system status|battery level|pc status|\bstatus\b|статус|заряд|батарея)/.test(f)) {
           const parts = [
             `CPU ${st.cpu}%`,
             `RAM ${st.ram}%`,
@@ -498,22 +509,22 @@
           return showReply(raw, parts.join(' · '), true);
         }
 
-        // 3. Cancel Power Timer
-        if (/(zamanlayiciyi iptal|sayaci iptal|kapatmayi iptal|iptal et.*(kapat|sayac|zaman)|cancel timer|stop timer|abort shutdown)/.test(f)) {
+        // 4. Cancel Power Timer
+        if (/(zamanlayiciyi iptal|sayaci iptal|kapatmayi iptal|iptal et.*(kapat|sayac|zaman)|cancel timer|stop timer|abort shutdown|отмени таймер)/.test(f)) {
           await ctx.cancelTimer();
           return showReply(raw, msg('Zamanlayıcı iptal edildi.', 'Power timer cancelled.'), true);
         }
 
-        // 4. Scheduled Power Timer (e.g. "30 dakika sonra kapat", "shutdown in 15 minutes")
-        const hasDelay = /(sonra|icinde|in \d|in one|in half|in an hour|dakika|dk|saat|saniye|minute|min|hour|second)/.test(f);
-        if (hasDelay && /(kapat|sondur|shutdown|turn off|power off|yeniden baslat|restart|reboot|uyut|uyku|sleep)/.test(f)) {
+        // 5. Scheduled Power Timer
+        const hasDelay = /(sonra|icinde|in \d|in one|in half|in an hour|dakika|deqiqe|dk|saat|saniye|minute|min|hour|second|через|минут|час|секунд|minuten|minutos)/.test(f);
+        if (hasDelay && /(kapat|sondur|shutdown|turn off|power off|yeniden baslat|restart|reboot|uyut|uyku|sleep|выключ|перезагруз|сон|herunterfahren|apagar|eteindre)/.test(f)) {
           const secs = extractDurationSeconds(f);
           if (secs && secs >= 5) {
             let act = 'shutdown';
             let trAct = 'kapatılacak';
             let enAct = 'Shutting down';
-            if (/(yeniden baslat|restart|reboot)/.test(f)) { act = 'restart'; trAct = 'yeniden başlatılacak'; enAct = 'Restarting'; }
-            else if (/(uyut|uyku|sleep)/.test(f)) { act = 'sleep'; trAct = 'uykuya geçecek'; enAct = 'Sleeping'; }
+            if (/(yeniden baslat|restart|reboot|перезагруз|neustart|reiniciar)/.test(f)) { act = 'restart'; trAct = 'yeniden başlatılacak'; enAct = 'Restarting'; }
+            else if (/(uyut|uyku|sleep|сон|schlafen|suspender)/.test(f)) { act = 'sleep'; trAct = 'uykuya geçecek'; enAct = 'Sleeping'; }
             await ctx.startTimer(secs, act);
             const mins = Math.round(secs / 60);
             const durTr = secs < 60 ? `${secs} saniye` : mins >= 60 && mins % 60 === 0 ? `${mins / 60} saat` : `${mins} dakika`;
@@ -522,49 +533,49 @@
           }
         }
 
-        // 5. Pomodoro / Focus timer
-        if (/(pomodoro|odaklan|focus timer|deep work|\bmola\b|\bbreak\b)/.test(f)) {
-          if (/(durdur|bitir|iptal|stop|cancel)/.test(f)) {
+        // 6. Pomodoro / Focus timer
+        if (/(pomodoro|odaklan|focus timer|deep work|\bmola\b|\bbreak\b|помодоро|фокус)/.test(f)) {
+          if (/(durdur|bitir|iptal|stop|cancel|стоп|отмен)/.test(f)) {
             await ctx.run('Focus timer stopped', 'POST', '/api/pomodoro', { action: 'stop' });
             return showReply(raw, msg('Odaklanma sayacı durduruldu.', 'Focus timer stopped.'), true);
           }
-          const mins = extractNumber(f) || (/(mola|break)/.test(f) ? 5 : 25);
-          const label = /(mola|break)/.test(f) ? 'BREAK' : 'FOCUS';
+          const mins = extractNumber(f) || (/(mola|break|перерыв)/.test(f) ? 5 : 25);
+          const label = /(mola|break|перерыв)/.test(f) ? 'BREAK' : 'FOCUS';
           await ctx.run(`${mins}m ${label}`, 'POST', '/api/pomodoro', { action: 'start', minutes: Math.max(1, Math.min(180, mins)), label });
           return showReply(raw, msg(`${mins} dakikalık ${label === 'BREAK' ? 'mola' : 'odaklanma'} başlatıldı.`, `Started ${mins}m ${label.toLowerCase()} timer.`), true);
         }
 
-        // 6. Quick Scenes (Cinema, Sleep 30m, Boss Key)
-        if (/(sinema modu|film modu|cinema mode|movie mode)/.test(f)) {
+        // 7. Quick Scenes (Cinema, Sleep 30m, Boss Key)
+        if (/(sinema modu|film modu|cinema mode|movie mode|режим кино|кино)/.test(f)) {
           await ctx.runScene('cinema');
           return showReply(raw, msg('Sinema modu aktif.', 'Cinema mode activated.'), true);
         }
-        if (/(iyi geceler|uyku sahnesi|sleep scene|good ?night)/.test(f)) {
+        if (/(iyi geceler|gecen xeyre|uyku sahnesi|sleep scene|good ?night|спокойной ночи)/.test(f)) {
           await ctx.runScene('sleep');
           return showReply(raw, msg('İyi geceler! Uyku modu (30 dk) başlatıldı.', 'Good night! Sleep mode (30m) started.'), true);
         }
-        if (/(patron geldi|panik|her seyi gizle|boss key|panic mode|hide everything)/.test(f)) {
+        if (/(patron geldi|panik|her seyi gizle|boss key|panic mode|hide everything|скрыть все|паника)/.test(f)) {
           await ctx.runScene('panic');
           return showReply(raw, msg('Patron modu! Ses kapatıldı ve pencereler gizlendi.', 'Boss key! Muted and hidden.'), true);
         }
 
-        // 7. Screen Curtain / Blackout
-        if (/(ekrani karart|perdeyi kapat|ekran perdesi|blackout|black out|screen curtain|turn off screen)/.test(f)) {
+        // 8. Screen Curtain / Blackout
+        if (/(ekrani karart|perdeyi kapat|ekran perdesi|blackout|black out|screen curtain|turn off screen|выключи экран|погаси экран)/.test(f)) {
           await ctx.setBlackout(true);
           return showReply(raw, msg('Ekran karartıldı.', 'Screen curtain enabled.'), true);
         }
-        if (/(ekrani uyandir|ekrani geri ac|perdeyi ac|wake screen|turn on screen|unblackout)/.test(f)) {
+        if (/(ekrani uyandir|ekrani geri ac|perdeyi ac|wake screen|turn on screen|unblackout|включи экран)/.test(f)) {
           await ctx.setBlackout(false);
           return showReply(raw, msg('Ekran uyandırıldı.', 'Screen awake.'), true);
         }
 
-        // 8. Brightness
-        if (/(parlaklik|parlakligi|isigi|brightness)/.test(f)) {
+        // 9. Brightness
+        if (/(parlaklik|parlakligi|isigi|brightness|helligkeit|luminosite|brillo|яркость|السطوع)/.test(f)) {
           let level = extractNumber(f);
-          if (/(maksimum|max|fulle|full|en yuksek|tam)/.test(f)) level = 100;
-          else if (/(minimum|min|en dusuk)/.test(f)) level = 10;
-          else if (/(artir|yukselt|ac|up|higher|brighter|increase)/.test(f) && level === null) level = Math.min(100, (st.brightness || 70) + 15);
-          else if (/(azalt|kis|dusur|down|lower|dim|decrease)/.test(f) && level === null) level = Math.max(10, (st.brightness || 70) - 15);
+          if (/(maksimum|max|fulle|full|en yuksek|tam|максимум)/.test(f)) level = 100;
+          else if (/(minimum|min|en dusuk|минимум)/.test(f)) level = 10;
+          else if (/(artir|yukselt|ac|up|higher|brighter|increase|больше|выше|heller|subir)/.test(f) && level === null) level = Math.min(100, (st.brightness || 70) + 15);
+          else if (/(azalt|kis|dusur|down|lower|dim|decrease|меньше|ниже|dunkler|bajar)/.test(f) && level === null) level = Math.max(10, (st.brightness || 70) - 15);
           if (level !== null) {
             level = Math.max(5, Math.min(100, level));
             await ctx.setBrightness(level);
@@ -572,40 +583,40 @@
           }
         }
 
-        // 9. Immediate Power (Lock / Sleep / Restart / Shutdown)
-        if (/(kilitle|kilidle|ekrani kilitle|bilgisayari kilitle|\block\b|lock pc|lock screen|lock computer)/.test(f)) {
+        // 10. Immediate Power (Lock / Sleep / Restart / Shutdown)
+        if (/(kilitle|kilidle|ekrani kilitle|bilgisayari kilitle|\block\b|lock pc|lock screen|lock computer|заблокир|блокировка|sperren|verrouiller|bloquear|قفل)/.test(f)) {
           await ctx.run('Locked PC', 'POST', '/api/power', { action: 'lock' });
           return showReply(raw, msg('Bilgisayar kilitlendi.', 'Computer locked.'), true);
         }
-        if (/(bilgisayari uyut|pc uyut|uyku modu|uykuya al|\buyut\b|put pc to sleep|sleep pc|sleep computer|\bsleep\b)/.test(f)) {
+        if (/(bilgisayari uyut|pc uyut|uyku modu|uykuya al|\buyut\b|put pc to sleep|sleep pc|sleep computer|\bsleep\b|спящий режим|усыпи|schlafen|veille|suspender)/.test(f)) {
           await ctx.run('PC Sleep', 'POST', '/api/power', { action: 'sleep' });
           return showReply(raw, msg('Bilgisayar uyku moduna alınıyor.', 'Putting PC to sleep.'), true);
         }
-        if (/(yeniden baslat|bilgisayari yeniden|restart|reboot)/.test(f)) {
+        if (/(yeniden baslat|bilgisayari yeniden|restart|reboot|перезагруз|neustart|redemarrer|reiniciar|إعادة تشغيل)/.test(f)) {
           await ctx.run('Restarting PC', 'POST', '/api/power', { action: 'restart' });
           return showReply(raw, msg('Bilgisayar yeniden başlatılıyor.', 'Restarting computer.'), true);
         }
-        if (/(bilgisayari kapat|pc kapat|pc yi kapat|bilgisayari sondur|\bsondur\b|shutdown|shut down|turn off pc|turn off computer|power off)/.test(f)) {
+        if (/(bilgisayari kapat|pc kapat|pc yi kapat|bilgisayari sondur|\bsondur\b|shutdown|shut down|turn off pc|turn off computer|power off|выключи компьютер|выключи пк|herunterfahren|eteindre|apagar|إيقاف التشغيل)/.test(f)) {
           await ctx.run('Shutting down PC', 'POST', '/api/power', { action: 'shutdown' });
           return showReply(raw, msg('Bilgisayar kapatılıyor.', 'Shutting down computer.'), true);
         }
 
-        // 10. Volume
-        if (/(sessize al|sesi kapat|sessiz|susdur|\bmute\b)/.test(f) && !/(unmute|sesi ac|geri ac)/.test(f)) {
+        // 11. Volume
+        if (/(sessize al|sesi kapat|sessiz|susdur|\bmute\b|без звука|выключи звук|stumm|muet|silenciar|silencio|كتم)/.test(f) && !/(unmute|sesi ac|geri ac|включи звук)/.test(f)) {
           if (!st.muted) await ctx.vol('mute');
           return showReply(raw, msg('Ses kapatıldı.', 'Muted.'), true);
         }
-        if (/(unmute|sesi geri ac|sessizden cikar)/.test(f)) {
+        if (/(unmute|sesi geri ac|sessizden cikar|включи звук)/.test(f)) {
           if (st.muted) await ctx.vol('mute');
           return showReply(raw, msg('Ses açıldı.', 'Unmuted.'), true);
         }
-        if (/(ses|sesi|volume|vol|sound)/.test(f) || /(louder|quieter|turn up|turn down)/.test(f)) {
+        if (/(ses|sesi|volume|vol|sound|lautstarke|volumen|громкость|звук|громче|тише|lauter|leiser|الصوت)/.test(f) || /(louder|quieter|turn up|turn down|plus fort|moins fort)/.test(f)) {
           const num = extractNumber(f);
-          if (/(maksimum|max|fulle|full|son ses|en yuksek)/.test(f)) {
+          if (/(maksimum|max|fulle|full|son ses|en yuksek|максимум)/.test(f)) {
             await ctx.vol('set', 100);
             return showReply(raw, msg('Ses %100 yapıldı.', 'Volume set to 100%.'), true);
           }
-          if (/(yariya|yarim|half)/.test(f)) {
+          if (/(yariya|yarim|half|половина)/.test(f)) {
             await ctx.vol('set', 50);
             return showReply(raw, msg('Ses %50 yapıldı.', 'Volume set to 50%.'), true);
           }
@@ -614,44 +625,44 @@
             await ctx.vol('set', clamped);
             return showReply(raw, msg(`Ses %${clamped} yapıldı.`, `Volume set to ${clamped}%.`), true);
           }
-          if (/(artir|yukselt|ac|up|louder|increase|turn up|higher)/.test(f)) {
+          if (/(artir|yukselt|ac|up|louder|increase|turn up|higher|громче|прибавь|lauter|plus fort|subir|ارفع)/.test(f)) {
             await ctx.vol('up');
             return showReply(raw, msg(`Ses artırıldı (%${ctx.getState().volume}).`, `Volume up (${ctx.getState().volume}%).`), true);
           }
-          if (/(azalt|kis|dusur|down|quieter|lower|decrease|turn down)/.test(f)) {
+          if (/(azalt|kis|dusur|down|quieter|lower|decrease|turn down|тише|убавь|leiser|moins fort|bajar|اخفض)/.test(f)) {
             await ctx.vol('down');
             return showReply(raw, msg(`Ses azaltıldı (%${ctx.getState().volume}).`, `Volume down (${ctx.getState().volume}%).`), true);
           }
         }
 
-        // 11. Presentation / Slides
-        if (/(sonraki slayt|ileri slayt|next slide)/.test(f)) {
+        // 12. Presentation / Slides
+        if (/(sonraki slayt|ileri slayt|next slide|следующий слайд)/.test(f)) {
           await ctx.run('Next slide', 'POST', '/api/present', { action: 'next' });
           return showReply(raw, msg('Sonraki slayta geçildi.', 'Next slide.'), true);
         }
-        if (/(onceki slayt|geri slayt|previous slide|prev slide)/.test(f)) {
+        if (/(onceki slayt|geri slayt|previous slide|prev slide|предыдущий слайд)/.test(f)) {
           await ctx.run('Prev slide', 'POST', '/api/present', { action: 'prev' });
           return showReply(raw, msg('Önceki slayta dönüldü.', 'Previous slide.'), true);
         }
-        if (/(sunumu baslat|start presentation|start slideshow)/.test(f)) {
+        if (/(sunumu baslat|start presentation|start slideshow|начать презентацию)/.test(f)) {
           await ctx.run('Start presentation', 'POST', '/api/present', { action: 'start' });
           return showReply(raw, msg('Sunum başlatıldı.', 'Presentation started.'), true);
         }
-        if (/(sunumu bitir|sunumdan cik|exit presentation|stop presentation)/.test(f)) {
+        if (/(sunumu bitir|sunumdan cik|exit presentation|stop presentation|закрыть презентацию)/.test(f)) {
           await ctx.run('Exit presentation', 'POST', '/api/present', { action: 'exit' });
           return showReply(raw, msg('Sunumdan çıkıldı.', 'Exited presentation.'), true);
         }
 
-        // 12. Media Playback (before YouTube/Spotify search so plain "play"/"pause" works cleanly)
-        if (/^(oynat|durdur|duraklat|devam et|devam|dayandir|baslat|play|pause|resume|play pause|stop music|muzigi durdur|muzigi baslat|videoyu durdur|videoyu oynat|sarkiyi durdur)$/.test(f)) {
+        // 13. Media Playback
+        if (/^(oynat|durdur|duraklat|devam et|devam|dayandir|baslat|play|pause|resume|play pause|stop music|pause music|play music|pause video|play video|resume music|muzigi durdur|muzigi baslat|musiqini dayandir|musiqini baslat|mahniyi dayandir|mahniyi baslat|videoyu durdur|videoyu oynat|sarkiyi durdur|пауза|стоп|воспроизвести|продолжить|поставь на паузу|останови музыку|включи музыку|wiedergabe|musik pausieren|musik abspielen|pausar|pausar musica|reproducir|mettre en pause|lancer la musique|تشغيل|إيقاف)$/.test(f)) {
           await ctx.run('Play / Pause', 'POST', '/api/media', { action: 'play_pause' });
           return showReply(raw, msg('Oynat / Duraklat gönderildi.', 'Toggled play / pause.'), true);
         }
-        if (/(sonraki sarki|sonraki parca|sonraki video|siradaki|novbeti|next track|next song|skip song|skip track|\bskip\b|\bnext\b|^\bg?ec$|^atla$)/.test(f) && !/(slayt|slide)/.test(f)) {
+        if (/(sonraki sarki|sonraki parca|sonraki video|siradaki|novbeti|next track|next song|skip song|skip track|\bskip\b|\bnext\b|^\bg?ec$|^atla$|следующий|дальше|nachster|suivant|siguiente|التالي)/.test(f) && !/(slayt|slide|слайд)/.test(f)) {
           await ctx.run('Next track', 'POST', '/api/media', { action: 'next' });
           return showReply(raw, msg('Sonraki parçaya geçildi.', 'Skipped to next track.'), true);
         }
-        if (/(onceki sarki|onceki parca|onceki video|evvelki|previous track|previous song|prev track|go back|\bprevious\b|\bprev\b)/.test(f) && !/(slayt|slide)/.test(f)) {
+        if (/(onceki sarki|onceki parca|onceki video|evvelki|previous track|previous song|prev track|go back|\bprevious\b|\bprev\b|предыдущий|назад|vorheriger|precedent|anterior|السابق)/.test(f) && !/(slayt|slide|слайд)/.test(f)) {
           await ctx.run('Previous track', 'POST', '/api/media', { action: 'prev' });
           return showReply(raw, msg('Önceki parçaya dönüldü.', 'Went to previous track.'), true);
         }
@@ -742,7 +753,7 @@
           const q = raw
             .replace(/youtube['’]?(?:da|de|ta|te)?/gi, ' ')
             .replace(/yutub['’]?(?:da|de|ta|te)?/gi, ' ')
-            .replace(/(?:^|\s)(?:a[çc]|ara|arat|[çc]al|oynat|izle|open|play|search|for|on|in|watch)(?=\s|$)/gi, ' ')
+            .replace(/(?:^|\s)(?:a[çc]|ara|arat|[çc]al|oynat|izle|open|play|search|for|on|in|watch|ouvre|ouvrir|lance|lancer|[öo]ffne|abre|abrir|открой|запусти|найди|افتح|شغل)(?=\s|$)/gi, ' ')
             .replace(/\s+/g, ' ')
             .trim();
           const url = q ? `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}` : 'https://www.youtube.com';
@@ -754,7 +765,7 @@
         if (/(spotify|spotifay)/.test(f)) {
           const q = raw
             .replace(/spotif[ay]['’]?(?:da|de|ta|te)?/gi, ' ')
-            .replace(/(?:^|\s)(?:a[çc]|ara|arat|[çc]al|oynat|dinle|open|play|search|for|on|in)(?=\s|$)/gi, ' ')
+            .replace(/(?:^|\s)(?:a[çc]|ara|arat|[çc]al|oynat|dinle|open|play|search|for|on|in|ouvre|ouvrir|lance|lancer|[öo]ffne|abre|abrir|открой|запусти|найди|افتح|شغل)(?=\s|$)/gi, ' ')
             .replace(/\s+/g, ' ')
             .trim();
           if (q) {
@@ -849,12 +860,12 @@
 
     function startListening() {
       if (!ctx.getState().paired) {
-        ctx.toast(UI_COPY[lang].pairFirst);
+        ctx.toast(getCopy().pairFirst);
         return;
       }
       if (!SR) {
         setOrbState('idle');
-        if ($('mVoiceStatus')) $('mVoiceStatus').textContent = UI_COPY[lang].noSpeech;
+        if ($('mVoiceStatus')) $('mVoiceStatus').textContent = getCopy().noSpeech;
         $('mVoiceInput')?.focus();
         return;
       }
@@ -871,7 +882,7 @@
       if ($('mVoiceReply')) { $('mVoiceReply').textContent = ''; $('mVoiceReply').hidden = true; }
 
       rec = new SR();
-      rec.lang = lang;
+      rec.lang = lang === 'auto' ? (navigator.language || '') : lang;
       rec.interimResults = true;
       rec.continuous = false;
       rec.maxAlternatives = 1;
@@ -939,9 +950,9 @@
           return;
         }
         if (code === 'not-allowed' || code === 'service-not-allowed') {
-          showReply('', UI_COPY[lang].micDenied, false);
+          showReply('', getCopy().micDenied, false);
         } else if (code === 'no-speech') {
-          showReply('', UI_COPY[lang].noHeard, false);
+          showReply('', getCopy().noHeard, false);
         } else {
           showReply('', msg('Ses algılanamadı, tekrar dene.', 'Voice recognition error, try again.'), false);
         }
@@ -967,7 +978,7 @@
 
     function open(autoListen = true) {
       if (!ctx.getState().paired) {
-        ctx.toast(UI_COPY[lang].pairFirst);
+        ctx.toast(getCopy().pairFirst);
         return;
       }
       const overlay = $('mVoiceOverlay');
@@ -1029,20 +1040,17 @@
       try { localStorage.setItem(TTS_STORAGE_KEY, ttsEnabled ? '1' : '0'); } catch {}
       ctx.vibe(6);
       syncUiLanguage();
-      ctx.toast(ttsEnabled ? UI_COPY[lang].ttsOn : UI_COPY[lang].ttsOff);
+      ctx.toast(ttsEnabled ? getCopy().ttsOn : getCopy().ttsOff);
     });
-    document.querySelectorAll('[data-vlang]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const next = btn.dataset.vlang;
-        if (next !== 'tr-TR' && next !== 'en-US') return;
-        const wasListening = state === 'listening';
-        if (wasListening) stopListening();
-        lang = next;
-        try { localStorage.setItem(LANG_STORAGE_KEY, lang); } catch {}
-        ctx.vibe(6);
-        syncUiLanguage();
-        if (wasListening) setTimeout(startListening, 120);
-      });
+    $('mVoiceLangSel')?.addEventListener('change', (e) => {
+      const next = e.target.value || 'auto';
+      const wasListening = state === 'listening';
+      if (wasListening) stopListening();
+      lang = next;
+      try { localStorage.setItem(LANG_STORAGE_KEY, lang); } catch {}
+      ctx.vibe(6);
+      syncUiLanguage();
+      if (wasListening) setTimeout(startListening, 120);
     });
     $('mVoiceChips')?.addEventListener('click', (e) => {
       const chip = e.target.closest('[data-vchip]');
@@ -1071,7 +1079,7 @@
       isOpen: () => isOpen,
       execute: matchAndExecute,
       setLang(next) {
-        if (next === 'tr-TR' || next === 'en-US') {
+        if (next) {
           lang = next;
           syncUiLanguage();
         }
