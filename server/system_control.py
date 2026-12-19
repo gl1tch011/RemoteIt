@@ -181,16 +181,209 @@ class InstalledApp:
     name: str
     category: str
     target: str
-    kind: str  # "win_startfile" | "mac_app" | "linux_desktop" | "dry_run"
+    kind: str  # "win_startfile" | "mac_app" | "linux_desktop" | "dry_run" | "custom"
 
 
 _APP_NOISE_RE = re.compile(
     r"\b(uninstall|uninst|readme|release notes|license|licence|manual|manuals|"
     r"module docs|documentation|on the web|website|visit |help|faq|changelog|"
     r"updater|update check|repair|modify setup|safe mode|redistributable|"
-    r"eula|diagnostics|crash reporter|report a bug)\b",
+    r"eula|diagnostics|crash reporter|report a bug|installer|setup|server|daemon|"
+    r"service|helper|telemetry|benchmark|config|configuration|command prompt|"
+    r"developer|native tools|x64|x86|odbc|event viewer|registry|powershell ise|"
+    r"component services|performance monitor|resource monitor|disk cleanup)\b",
     re.IGNORECASE,
 )
+
+# Curated daily apps allowlist so Stream Deck only shows real everyday apps (not OS/Start Menu clutter)
+_DAILY_APP_RULES: list[tuple[re.Pattern[str], str, str]] = [
+    (re.compile(r"^google chrome$|^chrome$", re.I), "Google Chrome", "Web"),
+    (re.compile(r"^microsoft edge$|^edge$", re.I), "Microsoft Edge", "Web"),
+    (re.compile(r"^firefox$|^mozilla firefox$", re.I), "Firefox", "Web"),
+    (re.compile(r"^brave$|^brave browser$", re.I), "Brave", "Web"),
+    (re.compile(r"^opera gx", re.I), "Opera GX", "Web"),
+    (re.compile(r"^opera$", re.I), "Opera", "Web"),
+    (re.compile(r"^arc$", re.I), "Arc", "Web"),
+    (re.compile(r"^spotify$", re.I), "Spotify", "Media"),
+    (re.compile(r"^vlc", re.I), "VLC", "Media"),
+    (re.compile(r"^apple music$", re.I), "Apple Music", "Media"),
+    (re.compile(r"^audacity$", re.I), "Audacity", "Media"),
+    (re.compile(r"^obs studio$|^obs$", re.I), "OBS Studio", "Media"),
+    (re.compile(r"^discord$", re.I), "Discord", "Social"),
+    (re.compile(r"^telegram", re.I), "Telegram", "Social"),
+    (re.compile(r"^whatsapp", re.I), "WhatsApp", "Social"),
+    (re.compile(r"^slack$", re.I), "Slack", "Social"),
+    (re.compile(r"^zoom", re.I), "Zoom", "Social"),
+    (re.compile(r"^microsoft teams$|^teams$", re.I), "Teams", "Social"),
+    (re.compile(r"^visual studio code$|^vs ?code$", re.I), "VS Code", "Dev"),
+    (re.compile(r"^cursor$", re.I), "Cursor", "Dev"),
+    (re.compile(r"^windows terminal$|^terminal$", re.I), "Terminal", "Dev"),
+    (re.compile(r"^pycharm", re.I), "PyCharm", "Dev"),
+    (re.compile(r"^intellij", re.I), "IntelliJ IDEA", "Dev"),
+    (re.compile(r"^webstorm", re.I), "WebStorm", "Dev"),
+    (re.compile(r"^android studio", re.I), "Android Studio", "Dev"),
+    (re.compile(r"^github desktop$", re.I), "GitHub Desktop", "Dev"),
+    (re.compile(r"^postman$", re.I), "Postman", "Dev"),
+    (re.compile(r"^docker desktop$", re.I), "Docker Desktop", "Dev"),
+    (re.compile(r"^notion$", re.I), "Notion", "Tools"),
+    (re.compile(r"^obsidian$", re.I), "Obsidian", "Tools"),
+    (re.compile(r"^figma$", re.I), "Figma", "Design"),
+    (re.compile(r"^adobe photoshop|^photoshop$", re.I), "Photoshop", "Design"),
+    (re.compile(r"^adobe premiere|^premiere pro$", re.I), "Premiere Pro", "Media"),
+    (re.compile(r"^adobe after effects|^after effects$", re.I), "After Effects", "Media"),
+    (re.compile(r"^adobe illustrator|^illustrator$", re.I), "Illustrator", "Design"),
+    (re.compile(r"^blender$", re.I), "Blender", "Design"),
+    (re.compile(r"^capcut$", re.I), "CapCut", "Media"),
+    (re.compile(r"^davinci resolve$", re.I), "DaVinci Resolve", "Media"),
+    (re.compile(r"^steam$", re.I), "Steam", "Games"),
+    (re.compile(r"^epic games launcher$|^epic games$", re.I), "Epic Games", "Games"),
+    (re.compile(r"^valorant$", re.I), "VALORANT", "Games"),
+    (re.compile(r"^riot client$", re.I), "Riot Client", "Games"),
+    (re.compile(r"^league of legends$", re.I), "League of Legends", "Games"),
+    (re.compile(r"^minecraft", re.I), "Minecraft", "Games"),
+    (re.compile(r"^roblox", re.I), "Roblox", "Games"),
+    (re.compile(r"^battle\.net$", re.I), "Battle.net", "Games"),
+    (re.compile(r"^ea$|^ea app$", re.I), "EA App", "Games"),
+    (re.compile(r"^xbox$", re.I), "Xbox", "Games"),
+    (re.compile(r"^word$|^microsoft word$", re.I), "Word", "Office"),
+    (re.compile(r"^excel$|^microsoft excel$", re.I), "Excel", "Office"),
+    (re.compile(r"^powerpoint$|^microsoft powerpoint$", re.I), "PowerPoint", "Office"),
+    (re.compile(r"^outlook$|^microsoft outlook$", re.I), "Outlook", "Office"),
+    (re.compile(r"^onenote$|^microsoft onenote$", re.I), "OneNote", "Office"),
+    (re.compile(r"^notepad\+\+$", re.I), "Notepad++", "Tools"),
+    (re.compile(r"^calculator$", re.I), "Calculator", "Tools"),
+    (re.compile(r"^notepad$", re.I), "Notepad", "Tools"),
+    (re.compile(r"^file explorer$", re.I), "Files", "Tools"),
+]
+
+
+def _match_daily_app(raw_name: str) -> tuple[str, str] | None:
+    clean = re.sub(r"\s+", " ", raw_name).strip()
+    if not clean or _APP_NOISE_RE.search(clean):
+        return None
+    for pat, label, cat in _DAILY_APP_RULES:
+        if pat.search(clean):
+            return label, cat
+    return None
+
+
+def _extract_win_icon_b64(target_path: str) -> str | None:
+    """Extract a 48x48 PNG data-URI icon from a Windows .exe or .lnk file using Win32 APIs + Pillow."""
+    if SYSTEM != "Windows" or not target_path or not os.path.exists(target_path):
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+        from PIL import Image  # type: ignore
+
+        class SHFILEINFOW(ctypes.Structure):
+            _fields_ = [
+                ("hIcon", wintypes.HICON),
+                ("iIcon", ctypes.c_int),
+                ("dwAttributes", wintypes.DWORD),
+                ("szDisplayName", wintypes.WCHAR * 260),
+                ("szTypeName", wintypes.WCHAR * 80),
+            ]
+
+        class ICONINFO(ctypes.Structure):
+            _fields_ = [
+                ("fIcon", wintypes.BOOL),
+                ("xHotspot", wintypes.DWORD),
+                ("yHotspot", wintypes.DWORD),
+                ("hbmMask", wintypes.HBITMAP),
+                ("hbmColor", wintypes.HBITMAP),
+            ]
+
+        class BITMAP(ctypes.Structure):
+            _fields_ = [
+                ("bmType", ctypes.c_long),
+                ("bmWidth", ctypes.c_long),
+                ("bmHeight", ctypes.c_long),
+                ("bmWidthBytes", ctypes.c_long),
+                ("bmPlanes", ctypes.c_ushort),
+                ("bmBitsPixel", ctypes.c_ushort),
+                ("bmBits", ctypes.c_void_p),
+            ]
+
+        class BITMAPINFOHEADER(ctypes.Structure):
+            _fields_ = [
+                ("biSize", wintypes.DWORD),
+                ("biWidth", ctypes.c_long),
+                ("biHeight", ctypes.c_long),
+                ("biPlanes", ctypes.c_ushort),
+                ("biBitCount", ctypes.c_ushort),
+                ("biCompression", wintypes.DWORD),
+                ("biSizeImage", wintypes.DWORD),
+                ("biXPelsPerMeter", ctypes.c_long),
+                ("biYPelsPerMeter", ctypes.c_long),
+                ("biClrUsed", wintypes.DWORD),
+                ("biClrImportant", wintypes.DWORD),
+            ]
+
+        shell32 = ctypes.windll.shell32
+        user32 = ctypes.windll.user32
+        gdi32 = ctypes.windll.gdi32
+
+        shfi = SHFILEINFOW()
+        # SHGFI_ICON (0x100) | SHGFI_LARGEICON (0x0)
+        res = shell32.SHGetFileInfoW(target_path, 0, ctypes.byref(shfi), ctypes.sizeof(shfi), 0x000000100)
+        if not res or not shfi.hIcon:
+            return None
+
+        hicon = shfi.hIcon
+        info = ICONINFO()
+        try:
+            if not user32.GetIconInfo(hicon, ctypes.byref(info)):
+                return None
+            hbm = info.hbmColor or info.hbmMask
+            if not hbm:
+                return None
+            bm = BITMAP()
+            if not gdi32.GetObjectW(hbm, ctypes.sizeof(bm), ctypes.byref(bm)):
+                return None
+            w = max(1, int(bm.bmWidth))
+            h = max(1, int(bm.bmHeight))
+            if not info.hbmColor:
+                h = max(1, h // 2)
+
+            bmi = BITMAPINFOHEADER()
+            bmi.biSize = ctypes.sizeof(BITMAPINFOHEADER)
+            bmi.biWidth = w
+            bmi.biHeight = -h  # top-down DIB
+            bmi.biPlanes = 1
+            bmi.biBitCount = 32
+            bmi.biCompression = 0  # BI_RGB
+
+            buf = ctypes.create_string_buffer(w * h * 4)
+            hdc = user32.GetDC(0)
+            try:
+                lines = gdi32.GetDIBits(hdc, hbm, 0, h, buf, ctypes.byref(bmi), 0)
+            finally:
+                user32.ReleaseDC(0, hdc)
+            if not lines:
+                return None
+
+            img = Image.frombuffer("RGBA", (w, h), buf.raw, "raw", "BGRA", 0, 1).copy()
+            # If alpha channel is completely zero (legacy 24-bit icon), make opaque
+            if img.getchannel("A").getbbox() is None:
+                img.putalpha(255)
+            if img.size != (48, 48):
+                img = img.resize((48, 48), Image.Resampling.LANCZOS)
+            out = io.BytesIO()
+            img.save(out, format="PNG", optimize=True)
+            return "data:image/png;base64," + base64.b64encode(out.getvalue()).decode("ascii")
+        finally:
+            if info.hbmColor:
+                gdi32.DeleteObject(info.hbmColor)
+            if info.hbmMask:
+                gdi32.DeleteObject(info.hbmMask)
+            user32.DestroyIcon(hicon)
+    except Exception:
+        return None
+
+
+def _custom_apps_path() -> Path:
+    return Path.home() / ".remoteit" / "deck_apps.json"
 
 
 def _norm_app_key(name: str) -> str:
@@ -200,6 +393,11 @@ def _norm_app_key(name: str) -> str:
 def _installed_id(target: str) -> str:
     digest = hashlib.sha256(target.encode("utf-8", errors="ignore")).hexdigest()[:12]
     return f"inst:{digest}"
+
+
+def _custom_id(target: str) -> str:
+    digest = hashlib.sha256(target.encode("utf-8", errors="ignore")).hexdigest()[:12]
+    return f"custom:{digest}"
 
 
 def _running_process_keys() -> set[str]:
@@ -238,6 +436,84 @@ class SystemController:
         self.apps = {app.id: app for app in DEFAULT_APPS}
         self._installed_apps: dict[str, InstalledApp] = {}
         self._installed_cache_ts: float = 0.0
+        self._custom_apps: dict[str, InstalledApp] = {}
+        self._icon_cache: dict[str, str | None] = {}
+        self._load_custom_apps()
+
+    def _load_custom_apps(self) -> None:
+        p = _custom_apps_path()
+        if not p.is_file():
+            return
+        try:
+            import json
+
+            raw = json.loads(p.read_text(encoding="utf-8"))
+            if not isinstance(raw, list):
+                return
+            loaded: dict[str, InstalledApp] = {}
+            for item in raw[:60]:
+                if not isinstance(item, dict):
+                    continue
+                target = str(item.get("target") or "").strip()
+                name = str(item.get("name") or "").strip()[:48]
+                if not target or not name:
+                    continue
+                cid = str(item.get("id") or _custom_id(target))
+                loaded[cid] = InstalledApp(cid, name, str(item.get("category") or "Custom")[:24], target, "custom")
+            self._custom_apps = loaded
+        except Exception:
+            pass
+
+    def _save_custom_apps(self) -> None:
+        p = _custom_apps_path()
+        try:
+            import json
+
+            p.parent.mkdir(parents=True, exist_ok=True)
+            data = [
+                {"id": a.id, "name": a.name, "category": a.category, "target": a.target}
+                for a in self._custom_apps.values()
+            ]
+            p.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        except Exception:
+            pass
+
+    def list_custom_apps(self) -> list[dict[str, Any]]:
+        with self._lock:
+            return [
+                {"id": a.id, "name": a.name, "category": a.category, "target": a.target}
+                for a in self._custom_apps.values()
+            ]
+
+    def add_custom_app(self, target_path: str, name: str | None = None) -> dict[str, Any]:
+        target = str(target_path or "").strip()
+        if not target:
+            raise ValueError("App path is required")
+        clean_name = re.sub(r"\s+", " ", (name or Path(target).stem)).strip()[:48] or "App"
+        cid = _custom_id(target)
+        entry = InstalledApp(cid, clean_name, "Custom", target, "custom")
+        with self._lock:
+            self._custom_apps[cid] = entry
+            self._icon_cache.pop(target, None)
+            self._installed_cache_ts = 0.0
+            self._save_custom_apps()
+        return {"id": entry.id, "name": entry.name, "category": entry.category, "target": entry.target}
+
+    def remove_custom_app(self, app_id: str) -> dict[str, Any]:
+        with self._lock:
+            removed = self._custom_apps.pop(str(app_id), None)
+            self._installed_cache_ts = 0.0
+            self._save_custom_apps()
+        return {"removed": removed is not None, "id": app_id}
+
+    def _get_icon(self, target: str) -> str | None:
+        if self.dry_run or not target:
+            return None
+        if target in self._icon_cache:
+            return self._icon_cache[target]
+        ico = _extract_win_icon_b64(target)
+        self._icon_cache[target] = ico
+        return ico
 
     def list_apps(self) -> list[dict[str, Any]]:
         return [
@@ -261,21 +537,22 @@ class SystemController:
             ]
 
         found: dict[str, InstalledApp] = {}
-        max_apps = 250
+        max_apps = 80
 
         def _add(name: str, target: str, kind: str, category: str = "Installed") -> None:
             if len(found) >= max_apps:
                 return
-            clean = re.sub(r"\s+", " ", name).strip()[:64]
-            if not clean or len(clean) < 2 or _APP_NOISE_RE.search(clean):
+            matched = _match_daily_app(name)
+            if not matched:
                 return
+            clean, cat = matched
             key = _norm_app_key(clean)
             if not key or key in found:
                 return
             found[key] = InstalledApp(
                 id=_installed_id(target),
                 name=clean,
-                category=category,
+                category=cat or category,
                 target=target,
                 kind=kind,
             )
@@ -390,26 +667,33 @@ class SystemController:
                 scanned = self._scan_installed_apps()
                 self._installed_apps = {a.id: a for a in scanned}
                 self._installed_cache_ts = now
+            custom = list(self._custom_apps.values())
             installed = list(self._installed_apps.values())
 
         running_keys = set() if self.dry_run else _running_process_keys()
         out: list[dict[str, Any]] = []
-        for app in installed:
+        seen_names: set[str] = set()
+        for app in custom + installed:
             nk = _norm_app_key(app.name)
+            if nk in seen_names:
+                continue
+            seen_names.add(nk)
             is_running = bool(
                 running_keys
                 and nk
                 and (nk in running_keys or any(rk in nk or nk in rk for rk in running_keys if len(rk) >= 4 and len(nk) >= 4))
             )
-            out.append(
-                {
-                    "id": app.id,
-                    "name": app.name,
-                    "category": app.category,
-                    "source": "installed",
-                    "running": is_running,
-                }
-            )
+            icon_b64 = self._get_icon(app.target)
+            entry: dict[str, Any] = {
+                "id": app.id,
+                "name": app.name,
+                "category": app.category,
+                "source": "custom" if app.kind == "custom" else "installed",
+                "running": is_running,
+            }
+            if icon_b64:
+                entry["icon"] = icon_b64
+            out.append(entry)
         return out
 
     def _run_quiet(self, cmd: list[str]) -> bool:
@@ -563,6 +847,26 @@ class SystemController:
 
     def open_app(self, app_id: str) -> dict[str, Any]:
         app = self.apps.get(app_id)
+        if app is None and app_id.startswith("custom:"):
+            with self._lock:
+                cust = self._custom_apps.get(app_id)
+            if cust is None:
+                raise KeyError(f"Unknown custom app id: {app_id}")
+            if self.dry_run:
+                return {"app_id": cust.id, "name": cust.name, "opened": True}
+            if SYSTEM == "Windows" and hasattr(os, "startfile"):
+                try:
+                    os.startfile(cust.target)  # type: ignore[attr-defined]
+                except OSError as exc:
+                    raise RuntimeError(f"Failed to launch {cust.name}: {exc}") from exc
+                return {"app_id": cust.id, "name": cust.name, "opened": True}
+            if SYSTEM == "Darwin":
+                if not self._run_quiet(["open", cust.target]):
+                    raise RuntimeError(f"Failed to launch {cust.name}")
+                return {"app_id": cust.id, "name": cust.name, "opened": True}
+            if not self._run_quiet(["xdg-open", cust.target]):
+                raise RuntimeError(f"Failed to launch {cust.name}")
+            return {"app_id": cust.id, "name": cust.name, "opened": True}
         if app is None and app_id.startswith("inst:"):
             with self._lock:
                 inst = self._installed_apps.get(app_id)

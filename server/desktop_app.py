@@ -534,6 +534,21 @@ class RemoteItApp(ctk.CTk):
             font=ctk.CTkFont(size=14, weight="bold"),
             command=self._clear_share_file,
         )
+        self.deck_apps_btn = ctk.CTkButton(
+            share_row,
+            text="+ Deck Apps",
+            width=102,
+            height=32,
+            corner_radius=9,
+            fg_color=MINT_BG,
+            hover_color=MINT_BORDER,
+            border_width=1,
+            border_color=MINT_BORDER,
+            text_color=MINT,
+            font=ctk.CTkFont(size=11, weight="bold"),
+            command=self._open_deck_apps_dialog,
+        )
+        self.deck_apps_btn.pack(side="right", padx=(6, 0))
 
         # Live Activity Card
         act_card = ctk.CTkFrame(wrap, fg_color=CARD, corner_radius=16, border_width=1, border_color=BORDER)
@@ -1094,6 +1109,123 @@ class RemoteItApp(ctk.CTk):
             text_color=TEXT,
         )
         self._append_log("Stopped sharing file")
+
+    def _open_deck_apps_dialog(self) -> None:
+        if hasattr(self, "_deck_win") and self._deck_win is not None and self._deck_win.winfo_exists():
+            self._deck_win.lift()
+            self._deck_win.focus_force()
+            return
+
+        win = ctk.CTkToplevel(self)
+        win.title("Stream Deck Apps — RemoteIt")
+        self.update_idletasks()
+        px = self.winfo_rootx() + (self.winfo_width() - 380) // 2
+        py = self.winfo_rooty() + (self.winfo_height() - 440) // 2
+        win.geometry(f"380x440+{max(40, px)}+{max(40, py)}")
+        win.resizable(False, False)
+        win.configure(fg_color=BG)
+        win.transient(self)
+        _apply_windows_dark_titlebar(win)
+        _apply_window_icon(win, self._ico)
+        self._deck_win = win
+
+        wrap = ctk.CTkFrame(win, fg_color="transparent")
+        wrap.pack(fill="both", expand=True, padx=18, pady=16)
+
+        ctk.CTkLabel(
+            wrap,
+            text="Custom Stream Deck Apps",
+            text_color=TEXT,
+            font=ctk.CTkFont(size=16, weight="bold"),
+        ).pack(anchor="w")
+        ctk.CTkLabel(
+            wrap,
+            text="Daily apps are auto-detected. Add any extra app or game (.exe / .lnk) to show on your phone's Stream Deck.",
+            text_color=MUTED,
+            font=ctk.CTkFont(size=11),
+            wraplength=340,
+            justify="left",
+        ).pack(anchor="w", pady=(3, 12))
+
+        list_frame = ctk.CTkScrollableFrame(
+            wrap,
+            fg_color=CARD,
+            border_width=1,
+            border_color=BORDER,
+            corner_radius=12,
+        )
+        list_frame.pack(fill="both", expand=True, pady=(0, 12))
+
+        def _render_list() -> None:
+            for child in list_frame.winfo_children():
+                child.destroy()
+            items = agent_main.controller.list_custom_apps()
+            if not items:
+                ctk.CTkLabel(
+                    list_frame,
+                    text="No custom apps added yet.\nClick + Add App below to pick any .exe or shortcut.",
+                    text_color=MUTED,
+                    font=ctk.CTkFont(size=12),
+                    justify="center",
+                ).pack(pady=36)
+                return
+            for item in items:
+                row = ctk.CTkFrame(list_frame, fg_color=TILE, corner_radius=9, border_width=1, border_color=BORDER)
+                row.pack(fill="x", padx=4, pady=4)
+                ctk.CTkLabel(
+                    row,
+                    text=item["name"],
+                    text_color=TEXT,
+                    font=ctk.CTkFont(size=12, weight="bold"),
+                    anchor="w",
+                ).pack(side="left", padx=10, pady=8, fill="x", expand=True)
+                ctk.CTkButton(
+                    row,
+                    text="×",
+                    width=28,
+                    height=26,
+                    corner_radius=7,
+                    fg_color=ERR_BG,
+                    hover_color=ERR_BORDER,
+                    text_color=ERR,
+                    font=ctk.CTkFont(size=13, weight="bold"),
+                    command=lambda aid=item["id"], aname=item["name"]: _remove_app(aid, aname),
+                ).pack(side="right", padx=6, pady=5)
+
+        def _add_app() -> None:
+            filetypes = (
+                [("Apps & Shortcuts", "*.exe;*.lnk;*.url;*.bat"), ("All files", "*.*")]
+                if platform.system() == "Windows"
+                else [("All files", "*.*")]
+            )
+            path = filedialog.askopenfilename(parent=win, title="Select an app to add to Stream Deck", filetypes=filetypes)
+            if not path:
+                return
+            try:
+                added = agent_main.controller.add_custom_app(path)
+                self._append_log(f"Added Deck app: {added['name']}")
+                _render_list()
+            except Exception as exc:
+                self._append_log(f"Add Deck app failed: {exc}")
+
+        def _remove_app(app_id: str, name: str) -> None:
+            agent_main.controller.remove_custom_app(app_id)
+            self._append_log(f"Removed Deck app: {name}")
+            _render_list()
+
+        ctk.CTkButton(
+            wrap,
+            text="+ Add App (.exe / .lnk)",
+            height=38,
+            corner_radius=10,
+            fg_color=MINT,
+            hover_color="#90E6C3",
+            text_color=PRIMARY_INK,
+            font=ctk.CTkFont(size=13, weight="bold"),
+            command=_add_app,
+        ).pack(fill="x")
+
+        _render_list()
 
     def _toggle_autostart(self) -> None:
         if not getattr(sys, "frozen", False):

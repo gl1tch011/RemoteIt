@@ -1463,6 +1463,31 @@
     }
   }
 
+  const BRAND_SVGS = [
+    [/youtube/i, '<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M23 7.1a3 3 0 0 0-2.1-2.1C19 4.5 12 4.5 12 4.5s-7 0-8.9.5A3 3 0 0 0 1 7.1C.5 9 .5 12 .5 12s0 3 .5 4.9a3 3 0 0 0 2.1 2.1c1.9.5 8.9.5 8.9.5s7 0 8.9-.5a3 3 0 0 0 2.1-2.1c.5-1.9.5-4.9.5-4.9s0-3-.5-4.9ZM9.7 15.2V8.8L15.6 12l-5.9 3.2Z"/></svg>'],
+    [/spotify/i, '<svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm4.6 14.4a.75.75 0 0 1-1 .25c-2.8-1.7-6.3-2.1-10.5-1.15a.75.75 0 1 1-.33-1.46c4.6-1.05 8.5-.6 11.6 1.3a.75.75 0 0 1 .23 1.06Zm1.2-2.7a.9.9 0 0 1-1.24.3c-3.2-1.95-8-2.5-11.8-1.36a.9.9 0 0 1-.52-1.72c4.3-1.3 9.6-.68 13.26 1.54.42.26.56.82.3 1.24Zm.1-2.8C14.1 8.65 7.8 8.45 4.16 9.55a1.05 1.05 0 1 1-.61-2.01c4.18-1.27 11.1-1.02 15.48 1.58a1.05 1.05 0 0 1-1.13 1.78Z"/></svg>'],
+    [/discord/i, '<svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor"><path d="M19.3 5.3A16.5 16.5 0 0 0 15.2 4c-.2.3-.4.8-.5 1.1a15.3 15.3 0 0 0-5.4 0C9.2 4.8 9 4.3 8.8 4a16.4 16.4 0 0 0-4.1 1.3C2.1 9.2 1.4 13 1.8 16.7a16.7 16.7 0 0 0 5 2.5c.4-.5.8-1.1 1.1-1.8-.6-.2-1.2-.5-1.7-.9l.4-.3c3.3 1.5 6.9 1.5 10.2 0l.4.3c-.5.4-1.1.7-1.7.9.3.7.7 1.3 1.1 1.8a16.6 16.6 0 0 0 5-2.5c.4-4.3-.7-8.1-2.3-11.4ZM8.7 14.4c-1 0-1.8-.9-1.8-2s.8-2 1.8-2 1.8.9 1.8 2-.8 2-1.8 2Zm6.6 0c-1 0-1.8-.9-1.8-2s.8-2 1.8-2 1.8.9 1.8 2-.8 2-1.8 2Z"/></svg>'],
+    [/chrome/i, '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5"/><line x1="12" y1="8.5" x2="20.5" y2="8.5"/><line x1="9" y1="13.7" x2="4.7" y2="6.3"/><line x1="15" y1="13.7" x2="10.8" y2="20.9"/></svg>'],
+    [/google/i, '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M21.8 12.2c0-.7-.1-1.4-.2-2H12v3.8h5.5a4.7 4.7 0 0 1-2 3.1v2.6h3.3c1.9-1.8 3-4.4 3-7.5Z"/><path d="M12 22c2.7 0 5-.9 6.7-2.4l-3.3-2.6c-.9.6-2.1 1-3.4 1-2.6 0-4.9-1.8-5.7-4.2H2.9v2.7A10 10 0 0 0 12 22Z"/><path d="M6.3 13.8a6 6 0 0 1 0-3.6V7.5H2.9a10 10 0 0 0 0 9l3.4-2.7Z"/><path d="M12 6c1.5 0 2.8.5 3.9 1.5l2.9-2.9A10 10 0 0 0 2.9 7.5l3.4 2.7C7.1 7.8 9.4 6 12 6Z"/></svg>'],
+    [/visual studio code|vs ?code/i, '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="8 7 3 12 8 17"/><polyline points="16 7 21 12 16 17"/><line x1="13.5" y1="5" x2="10.5" y2="19"/></svg>'],
+    [/terminal|powershell|cmd/i, '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>'],
+    [/steam/i, '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="15" cy="9.5" r="2.5"/><circle cx="9.5" cy="15" r="2"/><line x1="13" y1="11.5" x2="11" y2="13.5"/></svg>'],
+    [/telegram/i, '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>'],
+    [/whatsapp/i, '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8v.5Z"/></svg>'],
+    [/obs\b/i, '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5" fill="currentColor"/></svg>'],
+    [/figma/i, '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 3h3v6H9a3 3 0 0 1 0-6Z"/><path d="M12 3h3a3 3 0 0 1 0 6h-3V3Z"/><path d="M9 9h3v6H9a3 3 0 0 1 0-6Z"/><circle cx="15" cy="12" r="3"/><path d="M9 15h3v3a3 3 0 1 1-3-3Z"/></svg>'],
+    [/calculator/i, '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="2" width="16" height="20" rx="2"/><line x1="8" y1="6" x2="16" y2="6"/><line x1="8" y1="11" x2="8" y2="11.01"/><line x1="12" y1="11" x2="12" y2="11.01"/><line x1="16" y1="11" x2="16" y2="11.01"/><line x1="8" y1="15" x2="8" y2="15.01"/><line x1="12" y1="15" x2="12" y2="15.01"/><line x1="16" y1="15" x2="16" y2="18"/></svg>'],
+    [/notepad|notes/i, '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>'],
+    [/explorer|files/i, '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2Z"/></svg>'],
+  ];
+
+  function brandSvgFor(name) {
+    for (const [re, svg] of BRAND_SVGS) {
+      if (re.test(name)) return svg;
+    }
+    return null;
+  }
+
   function buildDeckItems() {
     const items = [];
     const seen = new Set();
@@ -1477,7 +1502,10 @@
         id: a.id,
         name: a.name,
         category: a.category || 'App',
+        source: a.source || 'installed',
         running: Boolean(a.running),
+        icon: typeof a.icon === 'string' && a.icon.startsWith('data:image/') ? a.icon : null,
+        svg: brandSvgFor(a.name),
         abbr: s.abbr,
         tint: s.tint,
         pinned: deckPins.has(`app:${a.id}`),
@@ -1495,7 +1523,10 @@
         id: a.id,
         name: a.name,
         category: a.category || 'Quick',
+        source: 'default',
         running: false,
+        icon: null,
+        svg: brandSvgFor(a.name),
         abbr: a.abbr,
         tint: a.tint,
         pinned: deckPins.has(`app:${a.id}`),
@@ -1511,6 +1542,8 @@
         name: m.label,
         value: m.value,
         running: false,
+        icon: null,
+        svg: null,
         abbr: isUrl ? '↗' : '⌘',
         tint: isUrl ? '#38BDF8' : '#76DCB4',
         pinned: deckPins.has(key),
@@ -1535,6 +1568,9 @@
     });
     filtered.sort((a, b) => {
       if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+      const aCust = a.source === 'custom';
+      const bCust = b.source === 'custom';
+      if (aCust !== bCust) return aCust ? -1 : 1;
       if (a.running !== b.running) return a.running ? -1 : 1;
       if (a.kind !== b.kind && deckFilter === 'all') return a.kind === 'macro' ? -1 : 1;
       return a.name.localeCompare(b.name);
@@ -1560,15 +1596,22 @@
         ? '<span class="deck-pin-dot" aria-hidden="true">★</span>'
         : item.kind === 'macro'
           ? '<span class="deck-tag">KEY</span>'
-          : '';
+          : item.source === 'custom'
+            ? '<span class="deck-tag">PC</span>'
+            : '';
       const rightBadge = deckPinMode && item.kind === 'macro'
         ? `<span class="deck-key-del" role="button" tabindex="0" data-dmacro-del="${item.macroIdx}" aria-label="Remove macro">×</span>`
         : item.running
           ? '<span class="deck-run" title="Running"></span>'
           : '';
+      const icoHtml = item.icon
+        ? `<span class="deck-ico has-img"><img class="deck-logo" src="${item.icon}" alt="" loading="lazy" /></span>`
+        : item.svg
+          ? `<span class="deck-ico" style="color:${item.tint};border-color:${item.tint}38;background:${item.tint}18">${item.svg}</span>`
+          : `<span class="deck-ico" style="color:${item.tint};border-color:${item.tint}38;background:${item.tint}18">${esc(item.abbr)}</span>`;
       return `<button type="button" class="deck-key${item.pinned ? ' is-pinned' : ''}" data-dkey="${esc(item.key)}" ${dataAttr}>
         ${leftBadge}${rightBadge}
-        <span class="deck-ico" style="color:${item.tint};border-color:${item.tint}38;background:${item.tint}18">${esc(item.abbr)}</span>
+        ${icoHtml}
         <span class="deck-name">${esc(item.name)}</span>
       </button>`;
     }).join('');
@@ -1603,7 +1646,7 @@
     deckOrientTimer = setTimeout(syncDeckOrientation, 220);
     render();
     renderDeck();
-    loadInstalledApps(false);
+    loadInstalledApps(true);
   }
 
   function closeDeck(skipHistory = false) {
