@@ -148,9 +148,6 @@ function containsProfanity(text) {
 function createRelayServer(options = {}) {
   // code -> { ws, ip, hostname, os, version, clients: Set<ws>, pending: Map<serverReqId, {client, clientReqId}> }
   const agentsByCode = new Map();
-  // 64-char sha256 hex trustedHash -> agent record (allows only the exact trusted phone to auto-reconnect after PC restart)
-  const agentsByTrusted = new Map();
-  const isValidTrustedHash = (h) => typeof h === 'string' && /^[a-f0-9]{64}$/i.test(h);
   // ip -> count of active agent sockets
   const agentCountByIp = new Map();
   // ip -> { count, resetAt } for failed pairing rate limiting
@@ -898,25 +895,8 @@ function createRelayServer(options = {}) {
 
   function handleAgent(ws) {
     let currentCode = null;
-    let currentTrusted = '';
     // serverReqId -> { client, clientReqId }
     const pending = new Map();
-
-    const clearTrusted = () => {
-      if (currentTrusted && agentsByTrusted.get(currentTrusted)?.ws === ws) {
-        agentsByTrusted.delete(currentTrusted);
-      }
-      currentTrusted = '';
-    };
-
-    const setTrusted = (rawHash, record) => {
-      clearTrusted();
-      if (record && isValidTrustedHash(rawHash)) {
-        const h = rawHash.toLowerCase();
-        currentTrusted = h;
-        agentsByTrusted.set(h, record);
-      }
-    };
 
     ws.on('message', (raw) => {
       ws._alive = true;
@@ -964,18 +944,13 @@ function createRelayServer(options = {}) {
           pending,
         };
         agentsByCode.set(code, record);
-        setTrusted(msg.trusted_hash, record);
         safeSend(ws, { type: 'registered', code, formatted: formatCode(code) });
-      } else if (msg.type === 'set_trusted') {
-        const record = currentCode ? agentsByCode.get(currentCode) : null;
-        setTrusted(msg.trusted_hash, record);
       } else if (msg.type === 'regenerate') {
         const record = currentCode ? agentsByCode.get(currentCode) : null;
         const newCode = generateCode(agentsByCode);
         if (currentCode && agentsByCode.get(currentCode)?.ws === ws) {
           agentsByCode.delete(currentCode);
         }
-        clearTrusted();
         currentCode = newCode;
         if (record) {
           // Revoke all previously paired clients on code rotation (never leak the new code!)
@@ -1008,7 +983,6 @@ function createRelayServer(options = {}) {
       if (nextCount <= 0) agentCountByIp.delete(ws._ip);
       else agentCountByIp.set(ws._ip, nextCount);
 
-      clearTrusted();
       if (currentCode && agentsByCode.get(currentCode)?.ws === ws) {
         const record = agentsByCode.get(currentCode);
         agentsByCode.delete(currentCode);
@@ -1028,7 +1002,7 @@ function createRelayServer(options = {}) {
     ws._pairedAgent = null;
     let socketFails = 0;
 
-    const attachToAgent = (agent, deviceRaw, trusted = false) => {
+    const attachToAgent = (agent, deviceRaw) => {
       if (ws._pairedAgent !== agent && agent.clients.size >= MAX_CLIENTS_PER_AGENT) {
         safeSend(ws, { type: 'pair_error', status: 429, detail: 'Too many devices paired with this PC' });
         return;
@@ -1058,7 +1032,6 @@ function createRelayServer(options = {}) {
         hostname: agent.hostname,
         os: agent.os,
         version: agent.version,
-        trusted,
       });
     };
 
@@ -1097,19 +1070,7 @@ function createRelayServer(options = {}) {
           }
           return;
         }
-        attachToAgent(agent, msg.device, false);
-      } else if (msg.type === 'pair_trusted') {
-        if (!isValidTrustedHash(msg.token_hash)) {
-          recordFail(ws._ip);
-          safeSend(ws, { type: 'pair_error', status: 400, detail: 'Invalid trusted device token' });
-          return;
-        }
-        const agent = agentsByTrusted.get(msg.token_hash.toLowerCase());
-        if (!agent || agent.ws.readyState !== WebSocket.OPEN) {
-          safeSend(ws, { type: 'pair_error', status: 404, detail: 'Trusted PC is offline' });
-          return;
-        }
-        attachToAgent(agent, msg.device, true);
+        attachToAgent(agent, msg.device);
       } else if (msg.type === 'unpair') {
         if (ws._pairedAgent) {
           const ag = ws._pairedAgent;

@@ -218,32 +218,11 @@
     return browser ? `${dev} · ${browser}` : dev;
   }
 
-  const TRUSTED_KEY = 'remoteit_trusted_device';
-  function getTrusted() {
-    try {
-      const raw = localStorage.getItem(TRUSTED_KEY);
-      if (!raw) return null;
-      const d = JSON.parse(raw);
-      return d && typeof d.token === 'string' && d.token.length === 64 ? d : null;
-    } catch { return null; }
-  }
-  function saveTrusted(token, hostname) {
-    try {
-      localStorage.setItem(TRUSTED_KEY, JSON.stringify({ token, hostname: hostname || 'PC', savedAt: Date.now() }));
-    } catch {}
-  }
-  function clearTrusted() {
-    try { localStorage.removeItem(TRUSTED_KEY); } catch {}
-    if ($('mTrustedBar')) $('mTrustedBar').hidden = true;
-  }
-  async function sha256Hex(str) {
-    if (!window.crypto?.subtle) return '';
-    const buf = await crypto.subtle.digest('SHA-256', encUtf8.encode(str));
-    return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');
-  }
+  // Purge any legacy trusted-device token from localStorage
+  try { localStorage.removeItem('remoteit_trusted_device'); } catch {}
 
   function scheduleReconnect(reason) {
-    if (st.mode !== 'wan' || !st.paired || (!st.pin && !getTrusted())) return;
+    if (st.mode !== 'wan' || !st.paired || !st.pin) return;
     if (document.hidden) {
       // Phone screen is locked; don't expire the session while sleeping
       st.reconnecting = true;
@@ -256,7 +235,6 @@
       codeSlots.clear();
       toast(reason || 'PC went offline');
       render();
-      if (typeof startTrustedAutoLoop === 'function' && getTrusted()) startTrustedAutoLoop();
       return;
     }
     st.reconnecting = true;
@@ -265,16 +243,12 @@
     const delay = reconnectAttempts === 0 ? 250 : Math.min(3000, 600 + reconnectAttempts * 600);
     reconnectTimer = setTimeout(async () => {
       reconnectTimer = null;
-      if (st.mode !== 'wan' || !st.paired || (!st.pin && !getTrusted())) return;
+      if (st.mode !== 'wan' || !st.paired || !st.pin) return;
       reconnectInFlight = true;
       reconnectAttempts += 1;
       try {
         if (reconnectAttempts >= 2) closeWs();
         const sock = (ws && ws.readyState === WebSocket.OPEN) ? ws : await openWs();
-        const trusted = getTrusted();
-        const pairPayload = trusted
-          ? { type: 'pair_trusted', token_hash: await sha256Hex(trusted.token), device: detectDeviceName() }
-          : { type: 'pair', code: st.pin, device: detectDeviceName() };
         const info = await new Promise((resolve, reject) => {
           const pt = setTimeout(() => {
             if (pairWaiter && pairWaiter.resolve === resolve) pairWaiter = null;
@@ -284,7 +258,7 @@
             resolve: (v) => { clearTimeout(pt); resolve(v); },
             reject: (e) => { clearTimeout(pt); reject(e); },
           };
-          sock.send(JSON.stringify(pairPayload));
+          sock.send(JSON.stringify({ type: 'pair', code: st.pin, device: detectDeviceName() }));
         });
         st.hostname = info.hostname || st.hostname;
         await e2eeHandshake().catch(() => {});
@@ -335,7 +309,7 @@
           ws = null;
           e2eeReset();
         }
-        if (st.mode === 'wan' && st.paired && (st.pin || getTrusted())) {
+        if (st.mode === 'wan' && st.paired && st.pin) {
           scheduleReconnect('PC disconnected');
         }
       };
@@ -349,7 +323,6 @@
           e2eeReset();
           if (/rotated/i.test(String(m.detail || ''))) {
             stopReconnect();
-            clearTrusted();
             st.paired = false; codeSlots.clear(); toast('PC rotated pairing code'); render();
           } else {
             scheduleReconnect('PC went offline');
@@ -529,9 +502,6 @@
         }
         st.hostname = info.hostname || 'PC';
         await e2eeHandshake().catch(() => {});
-        sendCmd('POST', '/api/trust-device', { device: detectDeviceName() }, { noReconnect: true })
-          .then((tr) => { if (tr && tr.trusted && tr.token) saveTrusted(tr.token, tr.hostname || st.hostname); })
-          .catch(() => {});
       } else {
         const info = await sendCmd('POST', '/api/pair', { code, device: detectDeviceName() });
         st.hostname = info.hostname || 'PC';
@@ -552,10 +522,8 @@
     vibe(12);
     stopReconnect();
     if (st.mode === 'wan' && ws && ws.readyState === WebSocket.OPEN) {
-      sendCmd('DELETE', '/api/trust-device', undefined, { noReconnect: true, timeoutMs: 2000 }).catch(() => {});
       try { ws.send(JSON.stringify({ type: 'unpair' })); } catch {}
     }
-    clearTrusted();
     e2eeReset();
     st.paired = false;
     st.pin = '';
@@ -2610,78 +2578,6 @@
     });
   })();
 
-  // --- Trusted Device Auto-Reconnect on Startup / After PC Reboot ---
-  let trustedLoopTimer = null;
-  let trustedTrying = false;
-  function stopTrustedAutoLoop() {
-    clearTimeout(trustedLoopTimer);
-    trustedLoopTimer = null;
-    trustedTrying = false;
-    if ($('mTrustedBar')) $('mTrustedBar').hidden = true;
-  }
-  async function tryTrustedOnce() {
-    if (st.paired || st.mode !== 'wan' || trustedTrying || document.hidden) return false;
-    const trusted = getTrusted();
-    if (!trusted) { stopTrustedAutoLoop(); return false; }
-    trustedTrying = true;
-    const bar = $('mTrustedBar');
-    const titleEl = $('mTrustedTitle');
-    if (bar) bar.hidden = false;
-    if (titleEl) titleEl.textContent = `Auto-reconnecting to ${trusted.hostname || 'PC'}…`;
-    try {
-      const hash = await sha256Hex(trusted.token);
-      if (!hash) { stopTrustedAutoLoop(); return false; }
-      const sock = await openWs();
-      const info = await new Promise((resolve, reject) => {
-        const pt = setTimeout(() => {
-          if (pairWaiter && pairWaiter.resolve === resolve) pairWaiter = null;
-          reject(new Error('Trusted pair timed out'));
-        }, 5000);
-        pairWaiter = {
-          resolve: (v) => { clearTimeout(pt); resolve(v); },
-          reject: (e) => { clearTimeout(pt); reject(e); },
-        };
-        sock.send(JSON.stringify({ type: 'pair_trusted', token_hash: hash, device: detectDeviceName() }));
-      });
-      st.hostname = info.hostname || trusted.hostname || 'PC';
-      await e2eeHandshake().catch(() => {});
-      stopTrustedAutoLoop();
-      st.paired = true;
-      vibe([12, 35, 12]);
-      toast(`Auto-connected to ${st.hostname}`);
-      render();
-      sendCmd('GET', '/api/status').then((s) => { applyStatus(s); render(); }).catch(() => {});
-      loadInstalledApps(false).catch(() => {});
-      return true;
-    } catch {
-      return false;
-    } finally {
-      trustedTrying = false;
-    }
-  }
-  function startTrustedAutoLoop() {
-    if (st.paired || st.mode !== 'wan' || !getTrusted()) return;
-    clearTimeout(trustedLoopTimer);
-    tryTrustedOnce().then((ok) => {
-      if (!ok && !st.paired && st.mode === 'wan' && getTrusted()) {
-        trustedLoopTimer = setTimeout(startTrustedAutoLoop, 3000);
-      }
-    });
-  }
-  if ($('mForgetTrustedBtn')) {
-    $('mForgetTrustedBtn').addEventListener('click', () => {
-      vibe(8);
-      stopTrustedAutoLoop();
-      clearTrusted();
-      toast('Trusted PC forgotten');
-    });
-  }
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && !st.paired && st.mode === 'wan' && getTrusted()) {
-      startTrustedAutoLoop();
-    }
-  });
-
   renderApps();
   renderMacros();
   render();
@@ -2690,7 +2586,5 @@
   const code = new URLSearchParams(location.search).get('code');
   if (code) {
     codeSlots.setValue(code, true);
-  } else if (st.mode === 'wan' && getTrusted()) {
-    startTrustedAutoLoop();
   }
 })();

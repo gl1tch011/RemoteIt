@@ -324,9 +324,6 @@
     'Pause': 'Duraklat',
     'Close': 'Kapat',
     'Update RemoteIt.exe on PC for Webcam': 'Kamera için PC\'deki RemoteIt.exe\'yi güncelle',
-    'Auto-reconnecting…': 'Otomatik bağlanılıyor…',
-    'Waiting for your trusted PC': 'Kayıtlı PC bekleniyor',
-    'Forget': 'Unut',
   };
 
   function detectDefaultLang() {
