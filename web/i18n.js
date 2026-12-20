@@ -85,10 +85,19 @@
     'Can I run RemoteIt completely offline (LAN only)?': 'RemoteIt\'i tamamen çevrimdışı (sadece LAN) kullanabilir miyim?',
     'Is RemoteIt free?': 'RemoteIt ücretsiz mi?',
 
-    // Rating, Footer & Modals
+    // Rating, Reviews, Footer & Modals
     'Overall Rating': 'Genel Puan',
     'Be the first to rate': 'İlk değerlendiren sen ol',
     'Click a star to rate RemoteIt': 'RemoteIt\'i puanlamak için bir yıldıza tıkla',
+    'Reviews': 'Yorumlar',
+    'Community Reviews': 'Topluluk Yorumları',
+    'What people say': 'Kullanıcı yorumları',
+    'Public · Profanity = auto-ban': 'Herkese açık · Argo = otomatik ban',
+    'Your rating': 'Puanın',
+    'Post Review': 'Yorum Gönder',
+    'Loading reviews…': 'Yorumlar yükleniyor…',
+    'No reviews yet. Be the first to share your thoughts!': 'Henüz yorum yok. İlk yorumu sen yaz!',
+    'You have been banned from commenting due to inappropriate language.': 'Uygunsuz dil (argo) nedeniyle yorum yapman engellendi.',
     'Minimal open-source remote control for your own computer. WAN & LAN, zero accounts.':
       'Kendi bilgisayarın için sade, açık kaynaklı uzaktan kumanda. WAN & LAN, sıfır hesap.',
     'Product': 'Ürün',

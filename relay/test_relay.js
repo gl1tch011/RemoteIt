@@ -3,10 +3,11 @@
 const assert = require('assert');
 const { test, before, after } = require('node:test');
 const { WebSocket } = require('ws');
-const { createRelayServer } = require('./server');
+const { createRelayServer, containsProfanity } = require('./server');
 
 let relay;
 let port;
+const oneStarAlerts = [];
 
 function waitMsg(ws) {
   return new Promise((resolve) => {
@@ -23,7 +24,11 @@ function openWs(url) {
 }
 
 before(async () => {
-  relay = createRelayServer();
+  relay = createRelayServer({
+    disableEmailAlerts: true,
+    commentCooldownMs: 0,
+    onOneStarAlert: (entry) => oneStarAlerts.push(entry),
+  });
   await new Promise((resolve) => relay.server.listen(0, '127.0.0.1', resolve));
   port = relay.server.address().port;
 });
@@ -172,4 +177,94 @@ test('trusted device auto-reconnects after agent restart and is revoked on set_t
   client.close();
   client2.close();
 });
+
+test('profanity filter catches AZ/TR/EN/RU argo and avoids false positives', () => {
+  assert.strictEqual(containsProfanity('Çox yaxşı proqramdır, super işləyir!'), false);
+  assert.strictEqual(containsProfanity('Great remote control class and assistant'), false);
+  assert.strictEqual(containsProfanity('Bağlantı bir az yavaşdı, düzəldin zəhmət olmasa'), false);
+
+  assert.strictEqual(containsProfanity('bu proqram siktir get'), true);
+  assert.strictEqual(containsProfanity('f u c k this app'), true);
+  assert.strictEqual(containsProfanity('amk ne pisdi'), true);
+  assert.strictEqual(containsProfanity('p.e.y.s.e.r'), true);
+  assert.strictEqual(containsProfanity('blyat'), true);
+  assert.strictEqual(containsProfanity('şərəfsiz'), true);
+});
+
+test('comments are public, profanity bans IP, and 1-star reviews trigger owner alert', async () => {
+  oneStarAlerts.length = 0;
+
+  // User A posts a clean 5-star review
+  const r1 = await fetch(`http://127.0.0.1:${port}/api/comments`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '10.0.0.1' },
+    body: JSON.stringify({ author: 'Elvin', stars: 5, text: 'Əla proqramdır, telefonla PC idarə edirəm!' }),
+  });
+  assert.strictEqual(r1.status, 201);
+  const d1 = await r1.json();
+  assert.strictEqual(d1.ok, true);
+  assert.strictEqual(d1.count, 1);
+  assert.strictEqual(d1.comment.author, 'Elvin');
+  assert.strictEqual(oneStarAlerts.length, 0);
+
+  // User B sees User A's comment publicly
+  const g1 = await fetch(`http://127.0.0.1:${port}/api/comments`, {
+    headers: { 'X-Forwarded-For': '10.0.0.2' },
+  });
+  assert.strictEqual(g1.status, 200);
+  const gd1 = await g1.json();
+  assert.strictEqual(gd1.banned, false);
+  assert.strictEqual(gd1.comments.length, 1);
+  assert.strictEqual(gd1.comments[0].author, 'Elvin');
+
+  // User B posts profanity -> banned immediately (403)
+  const bad = await fetch(`http://127.0.0.1:${port}/api/comments`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '10.0.0.2' },
+    body: JSON.stringify({ author: 'Troll', stars: 1, text: 'bu nedi amk siktir' }),
+  });
+  assert.strictEqual(bad.status, 403);
+  const badData = await bad.json();
+  assert.strictEqual(badData.banned, true);
+  assert.strictEqual(badData.code, 'PROFANITY_BANNED');
+  assert.strictEqual(oneStarAlerts.length, 0); // banned comment must NOT be published or emailed
+
+  // User B tries a clean comment afterwards -> still banned
+  const retry = await fetch(`http://127.0.0.1:${port}/api/comments`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '10.0.0.2' },
+    body: JSON.stringify({ author: 'Troll', stars: 5, text: 'Sorry, nice app!' }),
+  });
+  assert.strictEqual(retry.status, 403);
+  const retryData = await retry.json();
+  assert.strictEqual(retryData.banned, true);
+
+  // GET /api/comments shows banned: true for User B, false for User C
+  const gB = await (await fetch(`http://127.0.0.1:${port}/api/comments`, { headers: { 'X-Forwarded-For': '10.0.0.2' } })).json();
+  assert.strictEqual(gB.banned, true);
+  assert.strictEqual(gB.comments.length, 1);
+
+  // User C posts a clean 1-star review -> published AND triggers 1-star email alert
+  const rOne = await fetch(`http://127.0.0.1:${port}/api/comments`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '10.0.0.3' },
+    body: JSON.stringify({ author: 'Nigar', stars: 1, text: 'Windows 11-də qoşulmada gecikmə var.' }),
+  });
+  assert.strictEqual(rOne.status, 201);
+  assert.strictEqual(oneStarAlerts.length, 1);
+  assert.strictEqual(oneStarAlerts[0].source, 'comment');
+  assert.strictEqual(oneStarAlerts[0].author, 'Nigar');
+  assert.strictEqual(oneStarAlerts[0].stars, 1);
+
+  // User D submits a 1-star quick rating via /api/rating -> triggers 1-star email alert
+  const rRate = await fetch(`http://127.0.0.1:${port}/api/rating`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '10.0.0.4' },
+    body: JSON.stringify({ stars: 1 }),
+  });
+  assert.strictEqual(rRate.status, 200);
+  assert.strictEqual(oneStarAlerts.length, 2);
+  assert.strictEqual(oneStarAlerts[1].source, 'rating');
+});
+
 

@@ -430,6 +430,58 @@ bash server/run.sh</pre>
         </div>
       </div>
     </section>
+
+    <section id="reviews" class="comments-section" aria-label="Community reviews">
+      <div class="container">
+        <div class="comments-shell">
+          <div class="comments-header">
+            <div>
+              <span class="rating-kicker">Community Reviews</span>
+              <h2 class="comments-title">What people say</h2>
+            </div>
+            <div class="comments-meta">
+              <span class="comments-badge" id="commentsCountBadge">0 reviews</span>
+              <span class="comments-rule">Public · Profanity = auto-ban</span>
+            </div>
+          </div>
+
+          <div id="commentBanBanner" class="comment-ban-banner" role="alert" hidden>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg>
+            <span id="commentBanText">You have been banned from commenting due to inappropriate language.</span>
+          </div>
+
+          <form id="commentForm" class="comment-form" novalidate>
+            <div class="comment-form-top">
+              <label class="comment-field comment-field-name">
+                <span class="sr-only">Your name (optional)</span>
+                <input type="text" id="commentAuthor" maxlength="32" autocomplete="nickname" placeholder="Your name (optional)" />
+              </label>
+              <div class="comment-star-picker">
+                <span class="comment-star-label">Your rating</span>
+                <div id="commentRatingMount"></div>
+              </div>
+            </div>
+
+            <label class="comment-field">
+              <span class="sr-only">Write a review</span>
+              <textarea id="commentText" rows="3" maxlength="500" required placeholder="Share your experience with RemoteIt…"></textarea>
+            </label>
+
+            <div class="comment-form-footer">
+              <div class="comment-form-hints">
+                <span class="comment-char-count mono" id="commentCharCount">0 / 500</span>
+                <span class="comment-status" id="commentStatus" role="status" aria-live="polite"></span>
+              </div>
+              <button type="submit" class="btn btn-primary comment-submit" id="commentSubmitBtn">Post Review</button>
+            </div>
+          </form>
+
+          <div id="commentsList" class="comments-list" aria-live="polite">
+            <p class="comments-empty">Loading reviews…</p>
+          </div>
+        </div>
+      </div>
+    </section>
   </main>
 
   <footer class="site-footer">
@@ -606,6 +658,7 @@ bash server/run.sh</pre>
         { label: 'Tutorial', href: '#tutorial' },
         { label: 'About', href: '#about' },
         { label: 'FAQ', href: '#faq' },
+        { label: 'Reviews', href: '#reviews' },
         { label: 'GitHub', href: 'https://github.com/gl1tch011/RemoteIt', external: true },
       ],
     });
@@ -714,6 +767,10 @@ bash server/run.sh</pre>
         try { localStorage.setItem('remoteit_rated', String(stars)); } catch (e) {}
         if (footerRating) footerRating.setValue(stars);
         if (modalRating) modalRating.setValue(stars);
+        if (typeof commentRating !== 'undefined' && commentRating) {
+          commentStars = stars;
+          commentRating.setValue(stars);
+        }
         if (fromModal) {
           rateFeedback.textContent = `Thanks for rating ${stars}/5 — ${LABELS[stars - 1]}`;
         }
@@ -802,10 +859,254 @@ bash server/run.sh</pre>
           if (!myRating && d.average > 0 && footerRating) {
             footerRating.setValue(Math.round(d.average));
           }
+          if (myRating && commentRating) commentRating.setValue(myRating);
         })
         .catch(() => {
           updateSummaryUI(0, 0, emptyBreakdown(), true);
         });
+
+      // Public Community Reviews / Comments
+      const commentForm = document.getElementById('commentForm');
+      const commentAuthor = document.getElementById('commentAuthor');
+      const commentText = document.getElementById('commentText');
+      const commentCharCount = document.getElementById('commentCharCount');
+      const commentStatus = document.getElementById('commentStatus');
+      const commentSubmitBtn = document.getElementById('commentSubmitBtn');
+      const commentsListEl = document.getElementById('commentsList');
+      const commentsCountBadge = document.getElementById('commentsCountBadge');
+      const commentBanBanner = document.getElementById('commentBanBanner');
+      const commentBanText = document.getElementById('commentBanText');
+
+      let commentStars = myRating || 0;
+      let isBanned = false;
+      try { isBanned = localStorage.getItem('remoteit_comment_banned') === '1'; } catch (e) {}
+
+      const setCommentStatus = (msg, kind = '') => {
+        if (!commentStatus) return;
+        commentStatus.textContent = msg || '';
+        commentStatus.className = `comment-status${kind ? ` is-${kind}` : ''}`;
+      };
+
+      const applyBanState = (reasonMsg) => {
+        isBanned = true;
+        try { localStorage.setItem('remoteit_comment_banned', '1'); } catch (e) {}
+        if (commentBanBanner) {
+          commentBanBanner.hidden = false;
+          if (reasonMsg && commentBanText) commentBanText.textContent = reasonMsg;
+        }
+        if (commentForm) {
+          commentForm.classList.add('is-banned');
+          if (commentAuthor) commentAuthor.disabled = true;
+          if (commentText) commentText.disabled = true;
+          if (commentSubmitBtn) commentSubmitBtn.disabled = true;
+        }
+      };
+
+      const commentRating = document.getElementById('commentRatingMount')
+        ? window.mountPeekRating(document.getElementById('commentRatingMount'), {
+            defaultValue: commentStars,
+            count: 5,
+            shape: 'star',
+            labels: LABELS,
+            activeColor: '#ffb627',
+            idleColor: '#3f4656',
+            tipColor: '#1a1f2b',
+            tipTextColor: '#f4f6f9',
+            size: 22,
+            lift: 4,
+            magnify: 1.14,
+            riseDuration: 260,
+            popScale: 1.24,
+            showTip: true,
+            allowClear: true,
+            ariaLabel: 'Review star rating',
+            onChange: (v) => {
+              commentStars = v;
+              if (v === 1) {
+                setCommentStatus('1-star reviews are sent directly to the developer to help fix issues.', 'warn');
+              } else if (commentStatus && commentStatus.classList.contains('is-warn')) {
+                setCommentStatus('');
+              }
+            },
+          })
+        : null;
+
+      const formatRelativeTime = (iso) => {
+        if (!iso) return '';
+        const t = Date.parse(iso);
+        if (!Number.isFinite(t)) return '';
+        const diffSec = Math.max(0, Math.floor((Date.now() - t) / 1000));
+        if (diffSec < 60) return 'just now';
+        if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
+        if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
+        if (diffSec < 86400 * 30) return `${Math.floor(diffSec / 86400)}d ago`;
+        return new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+      };
+
+      const renderComments = (items) => {
+        if (!commentsListEl) return;
+        const list = Array.isArray(items) ? items : [];
+        if (commentsCountBadge) {
+          commentsCountBadge.textContent = `${list.length} ${list.length === 1 ? 'review' : 'reviews'}`;
+        }
+        commentsListEl.innerHTML = '';
+        if (!list.length) {
+          const empty = document.createElement('p');
+          empty.className = 'comments-empty';
+          empty.textContent = 'No reviews yet. Be the first to share your thoughts!';
+          commentsListEl.appendChild(empty);
+          return;
+        }
+        const frag = document.createDocumentFragment();
+        for (const c of list) {
+          const cardEl = document.createElement('article');
+          cardEl.className = `comment-card${Number(c.stars) === 1 ? ' is-one-star' : ''}`;
+
+          const head = document.createElement('div');
+          head.className = 'comment-card-head';
+
+          const who = document.createElement('div');
+          who.className = 'comment-who';
+
+          const avatar = document.createElement('span');
+          avatar.className = 'comment-avatar';
+          const nameStr = (c.author || 'Anonymous').trim() || 'Anonymous';
+          avatar.textContent = nameStr.slice(0, 1).toUpperCase();
+          avatar.setAttribute('aria-hidden', 'true');
+
+          const authorWrap = document.createElement('div');
+          authorWrap.className = 'comment-author-wrap';
+          const authorEl = document.createElement('strong');
+          authorEl.className = 'comment-author';
+          authorEl.textContent = nameStr;
+          const timeEl = document.createElement('time');
+          timeEl.className = 'comment-time';
+          if (c.createdAt) timeEl.dateTime = c.createdAt;
+          timeEl.textContent = formatRelativeTime(c.createdAt);
+          authorWrap.appendChild(authorEl);
+          authorWrap.appendChild(timeEl);
+
+          who.appendChild(avatar);
+          who.appendChild(authorWrap);
+          head.appendChild(who);
+
+          const st = Number(c.stars) || 0;
+          if (st >= 1 && st <= 5) {
+            const starsEl = document.createElement('span');
+            starsEl.className = `comment-stars${st === 1 ? ' is-low' : ''}`;
+            starsEl.setAttribute('aria-label', `${st} out of 5 stars`);
+            starsEl.textContent = '★'.repeat(st) + '☆'.repeat(5 - st);
+            head.appendChild(starsEl);
+          }
+
+          const bodyEl = document.createElement('p');
+          bodyEl.className = 'comment-body';
+          bodyEl.textContent = String(c.text || '');
+
+          cardEl.appendChild(head);
+          cardEl.appendChild(bodyEl);
+          frag.appendChild(cardEl);
+        }
+        commentsListEl.appendChild(frag);
+      };
+
+      if (isBanned) applyBanState();
+
+      if (commentText && commentCharCount) {
+        commentText.addEventListener('input', () => {
+          commentCharCount.textContent = `${commentText.value.length} / 500`;
+        });
+      }
+
+      fetch(`${API_BASE}/api/comments`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (!d) {
+            renderComments([]);
+            return;
+          }
+          if (d.banned) {
+            applyBanState();
+          } else if (isBanned) {
+            // Server is authoritative; clear stale local ban if IP isn't banned
+            isBanned = false;
+            try { localStorage.removeItem('remoteit_comment_banned'); } catch (e) {}
+            if (commentBanBanner) commentBanBanner.hidden = true;
+            if (commentForm) commentForm.classList.remove('is-banned');
+            if (commentAuthor) commentAuthor.disabled = false;
+            if (commentText) commentText.disabled = false;
+            if (commentSubmitBtn) commentSubmitBtn.disabled = false;
+          }
+          renderComments(d.comments || []);
+        })
+        .catch(() => {
+          if (commentsListEl) {
+            commentsListEl.innerHTML = '<p class="comments-empty">Could not load reviews right now.</p>';
+          }
+        });
+
+      if (commentForm) {
+        commentForm.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          if (isBanned) return;
+          const text = (commentText?.value || '').trim();
+          const author = (commentAuthor?.value || '').trim();
+          if (text.length < 2) {
+            setCommentStatus('Please write at least 2 characters.', 'error');
+            commentText?.focus();
+            return;
+          }
+          if (commentSubmitBtn) {
+            commentSubmitBtn.disabled = true;
+            commentSubmitBtn.textContent = 'Posting…';
+          }
+          setCommentStatus('');
+          try {
+            const payload = { author, text };
+            if (commentStars >= 1 && commentStars <= 5) payload.stars = commentStars;
+            const r = await fetch(`${API_BASE}/api/comments`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload),
+            });
+            const d = await r.json().catch(() => ({}));
+            if (r.status === 403 && d.banned) {
+              applyBanState(d.detail || 'Inappropriate language detected. You have been banned from commenting.');
+              setCommentStatus('');
+              if (commentText) commentText.value = '';
+              if (commentCharCount) commentCharCount.textContent = '0 / 500';
+              return;
+            }
+            if (!r.ok) {
+              setCommentStatus(d.detail || 'Could not post review right now.', 'error');
+              return;
+            }
+            if (commentText) commentText.value = '';
+            if (commentCharCount) commentCharCount.textContent = '0 / 500';
+            renderComments(d.comments || []);
+            if (d.ratingSummary) {
+              myRating = d.ratingSummary.myRating || myRating;
+              try { if (myRating) localStorage.setItem('remoteit_rated', String(myRating)); } catch (err) {}
+              if (footerRating && myRating) footerRating.setValue(myRating);
+              if (modalRating && myRating) modalRating.setValue(myRating);
+              updateSummaryUI(d.ratingSummary.average, d.ratingSummary.count, d.ratingSummary.breakdown, true);
+            }
+            setCommentStatus(
+              commentStars === 1
+                ? 'Review posted and forwarded to the developer.'
+                : 'Thanks! Your review is now public.',
+              'ok'
+            );
+          } catch (err) {
+            setCommentStatus('Offline — could not post review.', 'error');
+          } finally {
+            if (commentSubmitBtn && !isBanned) {
+              commentSubmitBtn.disabled = false;
+              commentSubmitBtn.textContent = 'Post Review';
+            }
+          }
+        });
+      }
 
       const openRate = () => {
         if (!rateModal || myRating > 0) return;

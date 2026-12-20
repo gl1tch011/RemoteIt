@@ -65,7 +65,87 @@ function applySecurityHeaders(res) {
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
 }
 
-function createRelayServer() {
+// Profanity / argo filter (Azerbaijani, Turkish, English, Russian)
+const PROFANITY_EXACT_WORDS = new Set([
+  // AZ / TR short exact words (matched on word boundaries only to avoid false positives)
+  'sik', 'amk', 'amq', 'aq', 'oc', 'pic', 'pich', 'got', 'qot', 'bok', 'pox',
+  'gic', 'ibne', 'pust', 'pusht', 'itoglu',
+  // EN short exact words
+  'ass', 'cum', 'fag', 'hoe', 'wtf', 'stfu', 'dick', 'cock', 'cunt', 'slut', 'twat',
+  // RU short exact words
+  'hui', 'huy', 'xuy', 'xui', 'suka', 'blat', 'eban', 'ebal',
+]);
+
+const PROFANITY_STEMS = [
+  // AZ / TR
+  'siktir', 'sikdir', 'sikim', 'sikerim', 'sikeyim', 'sikis', 'sikik', 'sikiy',
+  'aminakoy', 'amcik', 'amcig', 'orospu', 'orosbu', 'orospucocu',
+  'yarrak', 'yarak', 'yaraq', 'tasak', 'tassak', 'dasak', 'dassak',
+  'pezevenk', 'peyser', 'qehbe', 'gehbe', 'kahpe', 'fahise', 'fahishe',
+  'gicdilla', 'dillaq', 'dillag', 'gotveren', 'qotveren',
+  'ogrash', 'ogras', 'qanciq', 'qancig', 'kancik', 'kopekoglu', 'kopeyoglu',
+  'serefsiz', 'sherefsiz', 'namussuz', 'haysiyetsiz', 'alcaq', 'alcak',
+  'gerizekali', 'embesil', 'anani', 'anasini', 'bacini',
+  // EN
+  'fuck', 'fck', 'fuk', 'shit', 'bitch', 'asshole', 'bastard', 'whore',
+  'motherfuck', 'bullshit', 'dickhead', 'dipshit', 'jackass', 'dumbass',
+  'nigger', 'nigga', 'faggot', 'retard', 'wanker', 'prick',
+  // RU
+  'blyat', 'blyad', 'pizdec', 'pizda', 'pizdet', 'ebat', 'yebat',
+  'nahuy', 'nahui', 'pidor', 'pidaras', 'mudak', 'gandon', 'ueban', 'dalbayob', 'dolboyob',
+];
+
+function normalizeForProfanity(input) {
+  let s = String(input || '').toLowerCase();
+  // Map AZ/TR/Cyrillic lookalikes & diacritics
+  const charMap = {
+    'ə': 'e', 'ı': 'i', 'İ': 'i', 'ş': 's', 'ğ': 'g', 'ü': 'u', 'ö': 'o', 'ç': 'c',
+    'а': 'a', 'б': 'b', 'в': 'v', 'г': 'g', 'д': 'd', 'е': 'e', 'ё': 'e', 'ж': 'j',
+    'з': 'z', 'и': 'i', 'й': 'y', 'к': 'k', 'л': 'l', 'м': 'm', 'н': 'n', 'о': 'o',
+    'п': 'p', 'р': 'r', 'с': 's', 'т': 't', 'у': 'u', 'ф': 'f', 'х': 'h', 'ц': 'c',
+    'ч': 'c', 'ш': 's', 'щ': 's', 'ъ': '', 'ы': 'i', 'ь': '', 'э': 'e', 'ю': 'u', 'я': 'ya',
+    '0': 'o', '1': 'i', '3': 'e', '4': 'a', '5': 's', '7': 't', '@': 'a', '$': 's', '!': 'i',
+  };
+  let out = '';
+  for (const ch of s) {
+    out += Object.prototype.hasOwnProperty.call(charMap, ch) ? charMap[ch] : ch;
+  }
+  return out;
+}
+
+function containsProfanity(text) {
+  if (!text || typeof text !== 'string') return false;
+  const norm = normalizeForProfanity(text);
+  // Spaced tokens (collapse 3+ repeated letters to 1 or 2)
+  const spaced = norm.replace(/[^a-z0-9]+/g, ' ').trim();
+  if (!spaced) return false;
+
+  const words = spaced.split(/\s+/);
+  for (const w of words) {
+    const collapsed1 = w.replace(/(.)\1+/g, '$1');
+    const collapsed2 = w.replace(/(.)\1{2,}/g, '$1$1');
+    if (PROFANITY_EXACT_WORDS.has(w) || PROFANITY_EXACT_WORDS.has(collapsed1) || PROFANITY_EXACT_WORDS.has(collapsed2)) {
+      return true;
+    }
+    for (const stem of PROFANITY_STEMS) {
+      if (w.includes(stem) || collapsed1.includes(stem) || collapsed2.includes(stem)) {
+        return true;
+      }
+    }
+  }
+
+  // Also check compact string (strips spaces/dots like "f u c k" or "s.i.k.t.i.r") against longer stems (>= 4 chars)
+  const compact = norm.replace(/[^a-z]+/g, '').replace(/(.)\1{2,}/g, '$1$1');
+  const compact1 = compact.replace(/(.)\1+/g, '$1');
+  for (const stem of PROFANITY_STEMS) {
+    if (stem.length >= 4 && (compact.includes(stem) || compact1.includes(stem))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function createRelayServer(options = {}) {
   // code -> { ws, ip, hostname, os, version, clients: Set<ws>, pending: Map<serverReqId, {client, clientReqId}> }
   const agentsByCode = new Map();
   // 64-char sha256 hex trustedHash -> agent record (allows only the exact trusted phone to auto-reconnect after PC restart)
@@ -78,16 +158,36 @@ function createRelayServer() {
   // hashedIp -> 1..5 star rating (deduplicated per IP, capped)
   const ratingsByIp = new Map();
   const MAX_RATINGS = 10_000;
+  // Public comments feed (newest first) & banned IP hashes
+  let commentsList = [];
+  const MAX_COMMENTS = 200;
+  const bannedIps = new Map();
+  const MAX_BANS = 5000;
+  const lastCommentByIp = new Map();
+  const COMMENT_COOLDOWN_MS = options.commentCooldownMs ?? 10_000;
+  const ALERT_EMAIL = String(options.alertEmail ?? process.env.ALERT_EMAIL ?? 'rsulovbabk3@gmail.com').trim();
+  const DISABLE_EMAIL_ALERTS = Boolean(options.disableEmailAlerts) || process.env.ALERT_EMAIL_ENABLED === 'false';
+  const onOneStarAlert = typeof options.onOneStarAlert === 'function' ? options.onOneStarAlert : null;
+
   const FS_PROJECT = (process.env.FIRESTORE_PROJECT || '').trim();
   const FS_DATABASE = (process.env.FIRESTORE_DATABASE || 'remoteit-db').trim();
-  const FS_DOC_URL = FS_PROJECT
-    ? `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(FS_PROJECT)}/databases/${encodeURIComponent(FS_DATABASE)}/documents/ratings/summary`
+  const FS_BASE = FS_PROJECT
+    ? `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(FS_PROJECT)}/databases/${encodeURIComponent(FS_DATABASE)}/documents`
     : '';
+  const FS_DOC_URL = FS_BASE ? `${FS_BASE}/ratings/summary` : '';
+  const FS_COMMENTS_URL = FS_BASE ? `${FS_BASE}/comments/feed` : '';
+  const FS_BANS_URL = FS_BASE ? `${FS_BASE}/comments/bans` : '';
+  const FS_ALERTS_URL = FS_BASE ? `${FS_BASE}/alerts/one_star` : '';
   let fsToken = '';
   let fsTokenExp = 0;
   let ratingsLoadedAt = 0;
   let ratingsLoadPromise = null;
   let ratingsSaveChain = Promise.resolve();
+  let commentsLoadedAt = 0;
+  let commentsLoadPromise = null;
+  let commentsSaveChain = Promise.resolve();
+  let bansSaveChain = Promise.resolve();
+  let oneStarAlertsLog = [];
 
   function hashIp(ip) {
     return crypto.createHash('sha256').update(String(ip || 'unknown')).digest('hex').slice(0, 16);
@@ -186,6 +286,201 @@ function createRelayServer() {
       }
     });
     return ratingsSaveChain;
+  }
+
+  async function ensureCommentsLoaded(maxAgeMs = 30_000) {
+    if (!FS_COMMENTS_URL) return;
+    if (commentsLoadedAt && Date.now() - commentsLoadedAt < maxAgeMs) return;
+    if (commentsLoadPromise) return commentsLoadPromise;
+    commentsLoadPromise = (async () => {
+      try {
+        const token = await getGcpAccessToken();
+        const [cRes, bRes] = await Promise.all([
+          fetch(FS_COMMENTS_URL, {
+            headers: { Authorization: `Bearer ${token}` },
+            signal: AbortSignal.timeout(5000),
+          }),
+          fetch(FS_BANS_URL, {
+            headers: { Authorization: `Bearer ${token}` },
+            signal: AbortSignal.timeout(5000),
+          }),
+        ]);
+        if (cRes.ok) {
+          const doc = await cRes.json();
+          const raw = doc && doc.fields && doc.fields.commentsJson && doc.fields.commentsJson.stringValue;
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) {
+              commentsList = parsed
+                .filter((c) => c && typeof c.text === 'string' && c.text.trim())
+                .slice(0, MAX_COMMENTS);
+            }
+          }
+        }
+        if (bRes.ok) {
+          const doc = await bRes.json();
+          const raw = doc && doc.fields && doc.fields.bansJson && doc.fields.bansJson.stringValue;
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === 'object') {
+              bannedIps.clear();
+              for (const [k, v] of Object.entries(parsed)) {
+                if (bannedIps.size < MAX_BANS) bannedIps.set(String(k), v);
+              }
+            }
+          }
+        }
+        commentsLoadedAt = Date.now();
+      } catch (err) {
+        console.warn('[comments] Firestore load failed:', err && err.message ? err.message : err);
+      } finally {
+        commentsLoadPromise = null;
+      }
+    })();
+    return commentsLoadPromise;
+  }
+
+  function persistComments() {
+    if (!FS_COMMENTS_URL) return Promise.resolve();
+    commentsSaveChain = commentsSaveChain.then(async () => {
+      try {
+        const token = await getGcpAccessToken();
+        const payload = {
+          fields: {
+            count: { integerValue: String(commentsList.length) },
+            commentsJson: { stringValue: JSON.stringify(commentsList.slice(0, MAX_COMMENTS)) },
+            updatedAt: { timestampValue: new Date().toISOString() },
+          },
+        };
+        const r = await fetch(FS_COMMENTS_URL, {
+          method: 'PATCH',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(payload),
+          signal: AbortSignal.timeout(5000),
+        });
+        if (!r.ok) {
+          const txt = await r.text().catch(() => '');
+          throw new Error(`firestore comments write HTTP ${r.status} ${txt.slice(0, 120)}`);
+        }
+        commentsLoadedAt = Date.now();
+      } catch (err) {
+        console.warn('[comments] Firestore save failed:', err && err.message ? err.message : err);
+      }
+    });
+    return commentsSaveChain;
+  }
+
+  function persistBans() {
+    if (!FS_BANS_URL) return Promise.resolve();
+    bansSaveChain = bansSaveChain.then(async () => {
+      try {
+        const token = await getGcpAccessToken();
+        const bansObj = Object.fromEntries(bannedIps.entries());
+        const payload = {
+          fields: {
+            count: { integerValue: String(bannedIps.size) },
+            bansJson: { stringValue: JSON.stringify(bansObj) },
+            updatedAt: { timestampValue: new Date().toISOString() },
+          },
+        };
+        const r = await fetch(FS_BANS_URL, {
+          method: 'PATCH',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(payload),
+          signal: AbortSignal.timeout(5000),
+        });
+        if (!r.ok) {
+          const txt = await r.text().catch(() => '');
+          throw new Error(`firestore bans write HTTP ${r.status} ${txt.slice(0, 120)}`);
+        }
+      } catch (err) {
+        console.warn('[bans] Firestore save failed:', err && err.message ? err.message : err);
+      }
+    });
+    return bansSaveChain;
+  }
+
+  function notifyOneStar(info) {
+    const entry = {
+      source: info.source || 'rating',
+      stars: 1,
+      author: info.author || 'Anonymous',
+      comment: info.comment || '(No comment text — 1-star rating only)',
+      ipHash: info.ipHash || 'unknown',
+      createdAt: new Date().toISOString(),
+    };
+    oneStarAlertsLog.unshift(entry);
+    if (oneStarAlertsLog.length > 100) oneStarAlertsLog = oneStarAlertsLog.slice(0, 100);
+
+    if (onOneStarAlert) {
+      try { onOneStarAlert(entry); } catch {}
+    }
+
+    // Also persist 1-star alert backup in Firestore
+    if (FS_ALERTS_URL) {
+      getGcpAccessToken()
+        .then((token) =>
+          fetch(FS_ALERTS_URL, {
+            method: 'PATCH',
+            headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              fields: {
+                count: { integerValue: String(oneStarAlertsLog.length) },
+                alertsJson: { stringValue: JSON.stringify(oneStarAlertsLog) },
+                updatedAt: { timestampValue: entry.createdAt },
+              },
+            }),
+            signal: AbortSignal.timeout(5000),
+          })
+        )
+        .catch((err) => console.warn('[alerts] Firestore save failed:', err && err.message ? err.message : err));
+    }
+
+    if (DISABLE_EMAIL_ALERTS || !ALERT_EMAIL) return;
+
+    const subject = entry.source === 'comment'
+      ? `⚠️ RemoteIt: 1-Star Review from ${entry.author}`
+      : '⚠️ RemoteIt: New 1-Star Rating';
+
+    fetch(`https://formsubmit.co/ajax/${encodeURIComponent(ALERT_EMAIL)}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Origin: 'https://remoteit.app',
+        Referer: 'https://remoteit.app/',
+        'User-Agent': 'RemoteIt-Relay/1.3',
+      },
+      body: JSON.stringify({
+        _subject: subject,
+        _template: 'table',
+        _captcha: 'false',
+        Rating: '★☆☆☆☆ (1 / 5)',
+        Source: entry.source === 'comment' ? 'Comment + 1-Star Rating' : 'Quick 1-Star Rating',
+        Author: entry.author,
+        Comment: entry.comment,
+        Time: entry.createdAt,
+        VisitorID: entry.ipHash,
+      }),
+      signal: AbortSignal.timeout(8000),
+    })
+      .then(async (r) => {
+        if (!r.ok) {
+          const txt = await r.text().catch(() => '');
+          console.warn('[alerts] FormSubmit HTTP', r.status, txt.slice(0, 160));
+        } else {
+          console.log('[alerts] 1-star email alert sent to', ALERT_EMAIL);
+        }
+      })
+      .catch((err) => {
+        console.warn('[alerts] FormSubmit error:', err && err.message ? err.message : err);
+      });
   }
 
   function getClientIp(req) {
@@ -318,13 +613,171 @@ function createRelayServer() {
             return;
           }
           await ensureRatingsLoaded(15_000);
+          const prevStar = ratingsByIp.get(ipHash) || 0;
           if (!ratingsByIp.has(ipHash) && ratingsByIp.size >= MAX_RATINGS) {
             ratingsByIp.delete(ratingsByIp.keys().next().value);
           }
           ratingsByIp.set(ipHash, stars);
           await persistRatings();
+          if (stars === 1 && prevStar !== 1) {
+            notifyOneStar({ source: 'rating', ipHash });
+          }
           res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
           res.end(JSON.stringify({ ok: true, stars, ...getRatingSummary(ipHash) }));
+        });
+        return;
+      }
+      res.writeHead(405);
+      res.end('Method Not Allowed');
+      return;
+    }
+
+    if (urlPath === '/api/comments') {
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Cache-Control', 'no-store');
+      const ipHash = hashIp(getClientIp(req));
+      if (req.method === 'GET' || req.method === 'HEAD') {
+        ensureCommentsLoaded(30_000).then(() => {
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(
+            req.method === 'HEAD'
+              ? undefined
+              : JSON.stringify({
+                  count: commentsList.length,
+                  banned: bannedIps.has(ipHash),
+                  comments: commentsList,
+                })
+          );
+        });
+        return;
+      }
+      if (req.method === 'POST') {
+        let raw = '';
+        let tooBig = false;
+        req.on('data', (chunk) => {
+          raw += chunk;
+          if (raw.length > 4096) {
+            tooBig = true;
+            req.destroy();
+          }
+        });
+        req.on('end', async () => {
+          if (tooBig) {
+            if (!res.headersSent) { res.writeHead(413); res.end('Payload Too Large'); }
+            return;
+          }
+          let body;
+          try { body = JSON.parse(raw || '{}'); } catch {
+            res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ ok: false, detail: 'Invalid JSON' }));
+            return;
+          }
+
+          await ensureCommentsLoaded(15_000);
+
+          if (bannedIps.has(ipHash)) {
+            res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({
+              ok: false,
+              banned: true,
+              code: 'BANNED',
+              detail: 'You are banned from posting comments due to profanity.',
+            }));
+            return;
+          }
+
+          const rawAuthor = typeof body.author === 'string' ? body.author.trim().replace(/\s+/g, ' ') : '';
+          const author = rawAuthor ? rawAuthor.slice(0, 32) : 'Anonymous';
+          const text = typeof body.text === 'string' ? body.text.trim().replace(/\r\n/g, '\n') : '';
+          const rawStars = body.stars;
+          let stars = 0;
+          if (rawStars !== undefined && rawStars !== null && rawStars !== '') {
+            stars = Number(rawStars);
+            if (!Number.isInteger(stars) || stars < 1 || stars > 5) {
+              res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+              res.end(JSON.stringify({ ok: false, detail: 'stars must be an integer 1..5' }));
+              return;
+            }
+          }
+
+          if (text.length < 2) {
+            res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ ok: false, detail: 'Comment is too short (min 2 characters).' }));
+            return;
+          }
+          if (text.length > 500) {
+            res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ ok: false, detail: 'Comment is too long (max 500 characters).' }));
+            return;
+          }
+
+          // Profanity / argo check -> immediate ban
+          if (containsProfanity(text) || containsProfanity(rawAuthor)) {
+            if (!bannedIps.has(ipHash) && bannedIps.size >= MAX_BANS) {
+              bannedIps.delete(bannedIps.keys().next().value);
+            }
+            bannedIps.set(ipHash, { bannedAt: new Date().toISOString(), reason: 'profanity' });
+            await persistBans();
+            res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({
+              ok: false,
+              banned: true,
+              code: 'PROFANITY_BANNED',
+              detail: 'Inappropriate language detected. You have been banned from commenting.',
+            }));
+            return;
+          }
+
+          // Cooldown check to prevent spam
+          const now = Date.now();
+          const lastAt = lastCommentByIp.get(ipHash) || 0;
+          if (COMMENT_COOLDOWN_MS > 0 && now - lastAt < COMMENT_COOLDOWN_MS) {
+            const waitSec = Math.ceil((COMMENT_COOLDOWN_MS - (now - lastAt)) / 1000);
+            res.writeHead(429, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ ok: false, detail: `Please wait ${waitSec}s before posting again.` }));
+            return;
+          }
+          lastCommentByIp.set(ipHash, now);
+
+          const comment = {
+            id: `c_${now.toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+            author,
+            stars,
+            text,
+            createdAt: new Date(now).toISOString(),
+          };
+          commentsList.unshift(comment);
+          if (commentsList.length > MAX_COMMENTS) {
+            commentsList = commentsList.slice(0, MAX_COMMENTS);
+          }
+
+          // Sync star rating if included with the comment
+          let ratingSummary = null;
+          if (stars >= 1 && stars <= 5) {
+            await ensureRatingsLoaded(15_000);
+            if (!ratingsByIp.has(ipHash) && ratingsByIp.size >= MAX_RATINGS) {
+              ratingsByIp.delete(ratingsByIp.keys().next().value);
+            }
+            ratingsByIp.set(ipHash, stars);
+            await persistRatings();
+            ratingSummary = getRatingSummary(ipHash);
+          }
+
+          await persistComments();
+
+          // Specifically email the owner for 1-star reviews
+          if (stars === 1) {
+            notifyOneStar({ source: 'comment', author, comment: text, ipHash });
+          }
+
+          res.writeHead(201, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({
+            ok: true,
+            comment,
+            count: commentsList.length,
+            comments: commentsList,
+            ratingSummary,
+          }));
         });
         return;
       }
@@ -741,4 +1194,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { createRelayServer };
+module.exports = { createRelayServer, containsProfanity };
