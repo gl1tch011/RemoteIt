@@ -40,6 +40,8 @@ def dispatch_command(
     body: dict[str, Any] | None,
     logs_fn: Callable[[], list[dict[str, Any]]] | None = None,
     clear_logs_fn: Callable[[], None] | None = None,
+    media_hub: Any = None,
+    usb_watcher: Any = None,
 ) -> tuple[int, dict[str, Any]]:
     parsed = urllib.parse.urlsplit(raw_path)
     path = parsed.path
@@ -209,6 +211,34 @@ def dispatch_command(
                 str(payload.get("action", "")),
                 state=str(payload.get("state", "toggle")),
             )
+        if m == "GET" and path == "/api/media-hub/status" and media_hub is not None:
+            data = media_hub.get_status()
+            if usb_watcher is not None:
+                data["usb"] = usb_watcher.get_status()
+            return 200, data
+        if m == "POST" and path == "/api/media-hub/start" and media_hub is not None:
+            return 200, media_hub.start(
+                cam=bool(payload.get("cam", False)),
+                mic=bool(payload.get("mic", False)),
+                width=int(payload.get("width", 1280)),
+                height=int(payload.get("height", 720)),
+                fps=int(payload.get("fps", 30)),
+                backend=payload.get("backend"),
+                sample_rate=int(payload.get("sample_rate", 48000)),
+                channels=int(payload.get("channels", 1)),
+                audio_device_id=payload.get("audio_device_id"),
+                transport=str(payload.get("transport", "wan")),
+            )
+        if m == "POST" and path == "/api/media-hub/stop" and media_hub is not None:
+            return 200, media_hub.stop(
+                cam=bool(payload.get("cam", True)),
+                mic=bool(payload.get("mic", True)),
+            )
+        if m == "POST" and path == "/api/media-hub/install-cam-driver":
+            from media_devices import install_unity_capture_driver
+            return 200, install_unity_capture_driver()
+        if m == "GET" and path == "/api/usb/status" and usb_watcher is not None:
+            return 200, usb_watcher.get_status()
         return 404, {"detail": f"Unknown endpoint {m} {path}"}
     except KeyError as exc:
         return 404, {"detail": str(exc)}
@@ -230,6 +260,8 @@ async def _relay_loop(
     on_status: Callable[[str, str | None], None] | None = None,
     regen_event: threading.Event | None = None,
     on_clients: Callable[[list[str]], None] | None = None,
+    media_hub: Any = None,
+    usb_watcher: Any = None,
 ) -> None:
     import websockets  # type: ignore
 
@@ -348,7 +380,7 @@ async def _relay_loop(
                                 return
 
                             status, data = await asyncio.to_thread(
-                                dispatch_command, controller, method, path, body, get_logs, clear_logs
+                                dispatch_command, controller, method, path, body, get_logs, clear_logs, media_hub, usb_watcher
                             )
                             elapsed_ms = round((time.perf_counter() - start) * 1000, 1)
                             if e2ee_sess is not None:
@@ -402,6 +434,34 @@ async def _relay_loop(
                                     on_clients(devs)
                                 except Exception:
                                     pass
+                            if media_hub is not None and not (msg.get("devices") or []):
+                                # All clients disconnected — auto-stop active WAN cam/mic
+                                try:
+                                    st = media_hub.get_status()
+                                    if st.get("transport") == "wan" and (st.get("cam_active") or st.get("mic_active")):
+                                        media_hub.stop(cam=True, mic=True)
+                                except Exception:
+                                    pass
+                        elif mtype == "media" and media_hub is not None:
+                            try:
+                                kind = str(msg.get("kind", ""))
+                                raw_payload: bytes | None = None
+                                sid = str(msg.get("sid", ""))[:64]
+                                if sid and msg.get("iv") and msg.get("ct"):
+                                    sess = e2ee_sessions.get(sid)
+                                    if sess is not None and sess.active:
+                                        raw_payload = sess.decrypt_bytes(str(msg["iv"]), str(msg["ct"]))
+                                elif msg.get("data"):
+                                    raw_payload = base64.b64decode(str(msg["data"]))
+                                if raw_payload:
+                                    if kind == "video":
+                                        media_hub.push_video_jpeg(raw_payload, transport="wan")
+                                    elif kind == "audio":
+                                        sr = int(msg.get("sr") or 48000)
+                                        ch = int(msg.get("ch") or 1)
+                                        media_hub.push_audio_pcm(raw_payload, sample_rate=sr, channels=ch, transport="wan")
+                            except Exception:
+                                pass
                         elif mtype == "cmd":
                             task = asyncio.create_task(_handle_cmd(msg))
                             in_flight_tasks.add(task)
@@ -440,6 +500,8 @@ def start_relay_thread(
     on_status: Callable[[str, str | None], None] | None = None,
     regen_event: threading.Event | None = None,
     on_clients: Callable[[list[str]], None] | None = None,
+    media_hub: Any = None,
+    usb_watcher: Any = None,
 ) -> threading.Thread | None:
     if not relay_url.strip():
         return None
@@ -456,6 +518,7 @@ def start_relay_thread(
             _relay_loop(
                 relay_url, controller, get_pin, set_pin, version,
                 on_log, get_logs, clear_logs, on_status, regen_event, on_clients,
+                media_hub, usb_watcher,
             )
         )
 

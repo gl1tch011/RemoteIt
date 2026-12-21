@@ -77,5 +77,13 @@ class E2EESession:
         pt = AESGCM(self._key).decrypt(iv, ct, None)
         return json.loads(pt.decode("utf-8"))
 
+    def decrypt_bytes(self, iv_b64: str, ct_b64: str) -> bytes:
+        assert self._key is not None
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+        iv = base64.b64decode(str(iv_b64))
+        ct = base64.b64decode(str(ct_b64))
+        return AESGCM(self._key).decrypt(iv, ct, None)
+
     def reset(self) -> None:
         self._key = None

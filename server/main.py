@@ -11,19 +11,26 @@ from collections import deque
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from media_devices import PhoneMediaHub, install_unity_capture_driver
 from relay_client import start_relay_thread
 from system_control import SystemController, get_lan_ip
+from usb_detector import USBPhoneWatcher
 
-APP_VERSION = "1.3.0"
+APP_VERSION = "2.0.0"
 DEFAULT_RELAY_URL = "https://remoteit-relay.cloud.run"
 active_pin = os.getenv("REMOTEIT_PIN") or f"{secrets.randbelow(1_000_000):06d}"
 
 controller = SystemController()
+media_hub = PhoneMediaHub(dry_run=controller.dry_run)
+usb_watcher = USBPhoneWatcher(
+    port=int(os.getenv("REMOTEIT_PORT", "8765")),
+    get_pin=lambda: active_pin,
+)
 request_logs: deque[dict[str, Any]] = deque(maxlen=150)
 _lan_fails: dict[str, tuple[int, float]] = {}
 _LAN_MAX_FAILS = 10
@@ -563,6 +570,156 @@ def system_action(body: SystemActionRequest) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+# --- Phone Virtual Camera, Virtual Microphone & USB Auto-Detect ---
+
+
+class MediaHubStartRequest(BaseModel):
+    cam: bool = False
+    mic: bool = False
+    width: int = Field(default=1280, ge=320, le=1920)
+    height: int = Field(default=720, ge=240, le=1080)
+    fps: int = Field(default=30, ge=10, le=60)
+    backend: str | None = Field(default=None, max_length=32)
+    sample_rate: int = Field(default=48000, ge=8000, le=96000)
+    channels: int = Field(default=1, ge=1, le=2)
+    audio_device_id: int | None = None
+    transport: Literal["usb", "lan", "wan"] = "lan"
+
+
+class MediaHubStopRequest(BaseModel):
+    cam: bool = True
+    mic: bool = True
+
+
+@app.get("/api/media-hub/status", dependencies=[Depends(require_pin)])
+def media_hub_status() -> dict[str, Any]:
+    data = media_hub.get_status()
+    data["usb"] = usb_watcher.get_status()
+    return data
+
+
+@app.post("/api/media-hub/start", dependencies=[Depends(require_pin)])
+def media_hub_start(body: MediaHubStartRequest) -> dict[str, Any]:
+    return media_hub.start(
+        cam=body.cam,
+        mic=body.mic,
+        width=body.width,
+        height=body.height,
+        fps=body.fps,
+        backend=body.backend,
+        sample_rate=body.sample_rate,
+        channels=body.channels,
+        audio_device_id=body.audio_device_id,
+        transport=body.transport,
+    )
+
+
+@app.post("/api/media-hub/stop", dependencies=[Depends(require_pin)])
+def media_hub_stop(body: MediaHubStopRequest) -> dict[str, Any]:
+    return media_hub.stop(cam=body.cam, mic=body.mic)
+
+
+@app.post("/api/media-hub/install-cam-driver", dependencies=[Depends(require_pin)])
+def media_hub_install_cam_driver() -> dict[str, Any]:
+    return install_unity_capture_driver()
+
+
+@app.get("/api/usb/status", dependencies=[Depends(require_pin)])
+def usb_status() -> dict[str, Any]:
+    return usb_watcher.get_status()
+
+
+@app.websocket("/ws/media")
+async def ws_media_stream(websocket: WebSocket) -> None:
+    """High-speed binary WebSocket for USB & LAN full-quality 1080p60 camera + 48kHz mic."""
+    ip = websocket.client.host if websocket.client else "unknown"
+    try:
+        _check_lan_rate(ip)
+    except HTTPException:
+        await websocket.close(code=1008, reason="Rate limited")
+        return
+
+    pin = (websocket.query_params.get("pin") or "").replace(" ", "").strip()
+    if active_pin and not secrets.compare_digest(pin, active_pin):
+        _record_lan_fail(ip)
+        await websocket.close(code=1008, reason="Invalid pairing code")
+        return
+    _lan_fails.pop(ip, None)
+
+    transport = (websocket.query_params.get("transport") or "").lower()
+    if transport not in {"usb", "lan", "wan"}:
+        transport = "usb" if ip in {"127.0.0.1", "::1"} or ip.startswith(("192.168.42.", "172.20.10.")) else "lan"
+
+    await websocket.accept()
+    import asyncio
+    import json
+
+    last_stats = 0.0
+    try:
+        while True:
+            msg = await websocket.receive()
+            if msg.get("type") == "websocket.disconnect":
+                break
+            raw_bytes = msg.get("bytes")
+            raw_text = msg.get("text")
+            if raw_bytes is not None:
+                if len(raw_bytes) >= 6:
+                    kind = raw_bytes[0]
+                    if kind == 1:
+                        # Video JPEG frame: [0x01, w_hi, w_lo, h_hi, h_lo, flags, ...jpeg]
+                        media_hub.push_video_jpeg(raw_bytes[6:], transport=transport)
+                    elif kind == 2:
+                        # Audio PCM Int16: [0x02, sr_hi, sr_lo, ch, 0, 0, ...pcm]
+                        sr = (raw_bytes[1] << 8) | raw_bytes[2]
+                        ch = raw_bytes[3] or 1
+                        if sr < 8000:
+                            sr = 48000
+                        media_hub.push_audio_pcm(raw_bytes[6:], sample_rate=sr, channels=ch, transport=transport)
+            elif raw_text:
+                try:
+                    cmd = json.loads(raw_text)
+                    ctype = cmd.get("type")
+                    if ctype == "start":
+                        st = await asyncio.to_thread(
+                            media_hub.start,
+                            cam=bool(cmd.get("cam", False)),
+                            mic=bool(cmd.get("mic", False)),
+                            width=int(cmd.get("width", 1280)),
+                            height=int(cmd.get("height", 720)),
+                            fps=int(cmd.get("fps", 30)),
+                            sample_rate=int(cmd.get("sample_rate", 48000)),
+                            channels=int(cmd.get("channels", 1)),
+                            audio_device_id=cmd.get("audio_device_id"),
+                            transport=transport,
+                        )
+                        await websocket.send_json({"type": "status", "data": st})
+                    elif ctype == "stop":
+                        st = await asyncio.to_thread(
+                            media_hub.stop,
+                            cam=bool(cmd.get("cam", True)),
+                            mic=bool(cmd.get("mic", True)),
+                        )
+                        await websocket.send_json({"type": "status", "data": st})
+                    elif ctype == "ping":
+                        await websocket.send_json({"type": "pong"})
+                except Exception:
+                    pass
+
+            now = time.monotonic()
+            if now - last_stats >= 1.0:
+                last_stats = now
+                try:
+                    await websocket.send_json({"type": "stats", "data": media_hub.get_status()})
+                except Exception:
+                    break
+    except WebSocketDisconnect:
+        pass
+    except Exception:
+        pass
+    finally:
+        media_hub.stop(cam=True, mic=True)
+
+
 def _resolve_web_dir() -> Path:
     candidates: list[Path] = []
     if hasattr(sys, "_MEIPASS"):
@@ -629,6 +786,9 @@ if __name__ == "__main__":
     print("  Keep this window open while controlling your PC.")
     print("=" * 56, flush=True)
 
+    usb_watcher.port = port
+    usb_watcher.start()
+
     if relay_url:
         start_relay_thread(
             relay_url=relay_url,
@@ -639,6 +799,8 @@ if __name__ == "__main__":
             on_log=_on_relay_log,
             get_logs=lambda: list(request_logs),
             clear_logs=request_logs.clear,
+            media_hub=media_hub,
+            usb_watcher=usb_watcher,
         )
 
     try:

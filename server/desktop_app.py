@@ -79,6 +79,7 @@ _UI_STRINGS: dict[str, dict[str, str]] = {
         "show_qr": "Show QR Code",
         "share_file": "Share File → Phone",
         "deck_apps": "+ Deck Apps",
+        "cam_mic_btn": "Cam & Mic / USB",
         "live_activity": "LIVE ACTIVITY",
         "visible_log": "● Visible log",
         "autostart": "Start with Windows",
@@ -102,6 +103,7 @@ _UI_STRINGS: dict[str, dict[str, str]] = {
         "show_qr": "QR Kod Göster",
         "share_file": "Dosya Paylaş → Telefon",
         "deck_apps": "+ Deck Uyg.",
+        "cam_mic_btn": "Kamera & Mik / USB",
         "live_activity": "CANLI AKIŞ",
         "visible_log": "● Canlı kayıt",
         "autostart": "Windows ile Başlat",
@@ -718,6 +720,33 @@ class RemoteItApp(ctk.CTk):
         )
         self.deck_apps_btn.pack(side="right", padx=(6, 0))
 
+        # Virtual Cam, Virtual Mic & USB Auto-Detect row
+        cam_row = ctk.CTkFrame(info_card, fg_color="transparent")
+        cam_row.pack(fill="x", padx=14, pady=(0, 12))
+        self.cam_usb_pill = ctk.CTkLabel(
+            cam_row,
+            text="○ USB: Waiting · Cam/Mic Ready",
+            text_color=MUTED,
+            font=ctk.CTkFont(size=11, weight="bold"),
+            anchor="w",
+        )
+        self.cam_usb_pill.pack(side="left", fill="x", expand=True)
+        self.cam_mic_btn = ctk.CTkButton(
+            cam_row,
+            text=self._tr("cam_mic_btn"),
+            width=126,
+            height=30,
+            corner_radius=9,
+            fg_color=CARD_ALT,
+            hover_color=BORDER,
+            border_width=1,
+            border_color=BORDER_STRONG,
+            text_color=MINT,
+            font=ctk.CTkFont(size=11, weight="bold"),
+            command=self._open_cam_mic_dialog,
+        )
+        self.cam_mic_btn.pack(side="right", padx=(6, 0))
+
         # Live Activity Card
         act_card = ctk.CTkFrame(wrap, fg_color=CARD, corner_radius=16, border_width=1, border_color=BORDER)
         act_card.pack(fill="both", expand=True, pady=(0, 12))
@@ -1249,6 +1278,17 @@ class RemoteItApp(ctk.CTk):
 
         agent_main.on_lan_pair = lambda dev: self._set_connected_devices([dev])
 
+        def _on_usb_change(snap: dict) -> None:
+            if snap.get("connected"):
+                self._append_log(f"USB Phone ({snap.get('mode')}): {snap.get('device_name')}")
+            self.after(0, self._refresh_cam_usb_pill)
+
+        agent_main.usb_watcher.port = self.port
+        agent_main.usb_watcher._on_change = _on_usb_change
+        agent_main.usb_watcher.start()
+        agent_main.media_hub.add_listener(lambda _st: self.after(0, self._refresh_cam_usb_pill))
+        self.after(400, self._refresh_cam_usb_pill)
+
         if self.relay_url:
             start_relay_thread(
                 relay_url=self.relay_url,
@@ -1262,6 +1302,8 @@ class RemoteItApp(ctk.CTk):
                 on_status=self._set_status,
                 regen_event=self.regen_event,
                 on_clients=self._set_connected_devices,
+                media_hub=agent_main.media_hub,
+                usb_watcher=agent_main.usb_watcher,
             )
 
         def _run_lan() -> None:
@@ -1297,6 +1339,9 @@ class RemoteItApp(ctk.CTk):
             if not getattr(self, "_has_shared_file", False):
                 self.share_btn.configure(text=self._tr("share_file"))
             self.deck_apps_btn.configure(text=self._tr("deck_apps"))
+            if hasattr(self, "cam_mic_btn"):
+                self.cam_mic_btn.configure(text=self._tr("cam_mic_btn"))
+            self._refresh_cam_usb_pill()
             self.act_head_lbl.configure(text=self._tr("live_activity"))
             self.act_vis_lbl.configure(text=self._tr("visible_log"))
             if self.autostart_chk is not None:
@@ -1348,6 +1393,227 @@ class RemoteItApp(ctk.CTk):
                     self._append_log("Phone disconnected")
 
         self._post_ui(_apply)
+
+    def _refresh_cam_usb_pill(self) -> None:
+        if not hasattr(self, "cam_usb_pill"):
+            return
+        try:
+            usb = agent_main.usb_watcher.get_status()
+            mh = agent_main.media_hub.get_status()
+            parts: list[str] = []
+            color = MUTED
+            if mh.get("cam_active") or mh.get("mic_active"):
+                live = []
+                if mh.get("cam_active"):
+                    live.append(f"Cam {mh.get('cam_height', 720)}p")
+                if mh.get("mic_active"):
+                    live.append("Mic 48kHz")
+                tr = str(mh.get("transport", "wan")).upper()
+                parts.append(f"● LIVE ({tr}): {' + '.join(live)}")
+                color = MINT
+            elif usb.get("ready"):
+                parts.append(f"⚡ USB Ready: {usb.get('device_name', 'Phone')}")
+                color = MINT
+            elif usb.get("connected"):
+                parts.append(f"⚡ USB Plugged: {usb.get('device_name', 'Phone')}")
+                color = WARN
+            else:
+                tr_lang = getattr(self, "_lang", "en") == "tr"
+                parts.append("○ USB: Telefon takıldığında algılanır" if tr_lang else "○ USB: Auto-detect ready")
+            self.cam_usb_pill.configure(text=" · ".join(parts), text_color=color)
+        except Exception:
+            pass
+
+    def _open_cam_mic_dialog(self) -> None:
+        from media_devices import VB_CABLE_DOWNLOAD_URL, install_unity_capture_driver
+
+        is_tr = getattr(self, "_lang", "en") == "tr"
+        dlg = ctk.CTkToplevel(self)
+        dlg.title("Kamera, Mikrofon & USB Kurulumu" if is_tr else "Virtual Cam, Mic & USB Setup")
+        dlg.geometry("460x470")
+        dlg.configure(fg_color=BG)
+        dlg.transient(self)
+        dlg.grab_set()
+
+        wrap = ctk.CTkFrame(dlg, fg_color="transparent")
+        wrap.pack(fill="both", expand=True, padx=18, pady=16)
+
+        mh = agent_main.media_hub.get_status()
+        usb = agent_main.usb_watcher.get_status()
+        cam_drv = mh.get("cam_drivers") or {}
+        cam_ready = bool(cam_drv.get("ready"))
+        mic_ready = bool(mh.get("mic_driver_installed"))
+
+        # 1) Virtual Camera Card
+        cam_card = ctk.CTkFrame(wrap, fg_color=CARD, corner_radius=12, border_width=1, border_color=BORDER)
+        cam_card.pack(fill="x", pady=(0, 10))
+        ctk.CTkLabel(
+            cam_card,
+            text="1. Sanal Webcam (Discord / OBS / Zoom)" if is_tr else "1. Virtual Webcam (Discord / OBS / Zoom)",
+            font=ctk.CTkFont(size=12, weight="bold"),
+            text_color=TEXT,
+            anchor="w",
+        ).pack(fill="x", padx=12, pady=(10, 4))
+        cam_status_lbl = ctk.CTkLabel(
+            cam_card,
+            text=(
+                f"● Hazır ({', '.join(cam_drv.get('backends', []))})" if is_tr else f"● Ready ({', '.join(cam_drv.get('backends', []))})"
+            ) if cam_ready else (
+                "○ Sürücü kurulu değil — tek tıkla UnityCapture kurun" if is_tr else "○ Driver not installed — 1-click install UnityCapture"
+            ),
+            font=ctk.CTkFont(size=11),
+            text_color=MINT if cam_ready else WARN,
+            anchor="w",
+        )
+        cam_status_lbl.pack(fill="x", padx=12, pady=(0, 8))
+
+        def _do_install_cam() -> None:
+            cam_install_btn.configure(state="disabled", text="Kuruluyor…" if is_tr else "Installing…")
+
+            def _worker() -> None:
+                res = install_unity_capture_driver()
+                ok = bool(res.get("ok"))
+                detail = str(res.get("detail", ""))
+                self._append_log(f"Cam driver: {detail}")
+
+                def _done() -> None:
+                    try:
+                        cam_status_lbl.configure(
+                            text=("● " if ok else "○ ") + detail[:64],
+                            text_color=MINT if ok else WARN,
+                        )
+                        cam_install_btn.configure(
+                            state="normal",
+                            text="Yeniden Kur" if is_tr else "Reinstall Driver",
+                        )
+                    except Exception:
+                        pass
+                self._post_ui(_done)
+
+            threading.Thread(target=_worker, daemon=True).start()
+
+        cam_install_btn = ctk.CTkButton(
+            cam_card,
+            text=("Sanal Kamera Sürücüsünü Kur" if is_tr else "Install Virtual Camera Driver"),
+            height=32,
+            corner_radius=8,
+            fg_color=MINT_BG if not cam_ready else CARD_ALT,
+            hover_color=MINT_BORDER if not cam_ready else BORDER,
+            border_width=1,
+            border_color=MINT_BORDER if not cam_ready else BORDER,
+            text_color=MINT if not cam_ready else TEXT,
+            font=ctk.CTkFont(size=11, weight="bold"),
+            command=_do_install_cam,
+        )
+        cam_install_btn.pack(fill="x", padx=12, pady=(0, 10))
+
+        # 2) Virtual Microphone Card
+        mic_card = ctk.CTkFrame(wrap, fg_color=CARD, corner_radius=12, border_width=1, border_color=BORDER)
+        mic_card.pack(fill="x", pady=(0, 10))
+        ctk.CTkLabel(
+            mic_card,
+            text="2. Sanal Mikrofon (48kHz · VB-Cable)" if is_tr else "2. Virtual Microphone (48kHz · VB-Cable)",
+            font=ctk.CTkFont(size=12, weight="bold"),
+            text_color=TEXT,
+            anchor="w",
+        ).pack(fill="x", padx=12, pady=(10, 4))
+        ctk.CTkLabel(
+            mic_card,
+            text=(
+                f"● Hazır: {mh.get('mic_device', 'CABLE Input')}" if is_tr else f"● Ready: {mh.get('mic_device', 'CABLE Input')}"
+            ) if mic_ready else (
+                "○ VB-Cable bulunamadı — ücretsiz indirip kurun, Discord'da 'CABLE Output' seçin"
+                if is_tr
+                else "○ VB-Cable not found — install free VB-Cable, then pick 'CABLE Output' in Discord/OBS"
+            ),
+            font=ctk.CTkFont(size=11),
+            text_color=MINT if mic_ready else WARN,
+            anchor="w",
+            wraplength=400,
+            justify="left",
+        ).pack(fill="x", padx=12, pady=(0, 8))
+        ctk.CTkButton(
+            mic_card,
+            text="VB-Cable İndir (Ücretsiz)" if is_tr else "Download VB-Cable (Free)",
+            height=32,
+            corner_radius=8,
+            fg_color=MINT_BG if not mic_ready else CARD_ALT,
+            hover_color=MINT_BORDER if not mic_ready else BORDER,
+            border_width=1,
+            border_color=MINT_BORDER if not mic_ready else BORDER,
+            text_color=MINT if not mic_ready else TEXT,
+            font=ctk.CTkFont(size=11, weight="bold"),
+            command=lambda: webbrowser.open(VB_CABLE_DOWNLOAD_URL),
+        ).pack(fill="x", padx=12, pady=(0, 10))
+
+        # 3) USB Auto-Detect Card
+        usb_card = ctk.CTkFrame(wrap, fg_color=CARD, corner_radius=12, border_width=1, border_color=BORDER)
+        usb_card.pack(fill="x", pady=(0, 10))
+        ctk.CTkLabel(
+            usb_card,
+            text="3. USB Bağlantı (Sıfır Gecikme Full HD)" if is_tr else "3. USB Mode (Zero-Latency Full HD)",
+            font=ctk.CTkFont(size=12, weight="bold"),
+            text_color=TEXT,
+            anchor="w",
+        ).pack(fill="x", padx=12, pady=(10, 4))
+        usb_url = str(usb.get("usb_url") or "")
+        usb_txt = (
+            f"⚡ USB Hazır ({usb.get('mode')}) — {usb.get('device_name')}"
+            if usb.get("ready")
+            else (
+                f"⚡ Telefon algılandı ({usb.get('device_name')}) — USB Tethering veya USB Hata Ayıklama açın"
+                if usb.get("connected") and is_tr
+                else (
+                    f"⚡ Phone plugged ({usb.get('device_name')}) — enable USB Tethering or USB Debugging"
+                    if usb.get("connected")
+                    else (
+                        "○ Telefonu USB ile bağlayın (USB Tethering veya Android ADB otomatik algılanır)"
+                        if is_tr
+                        else "○ Plug phone via USB (USB Tethering or Android ADB auto-detected)"
+                    )
+                )
+            )
+        )
+        ctk.CTkLabel(
+            usb_card,
+            text=usb_txt,
+            font=ctk.CTkFont(size=11),
+            text_color=MINT if usb.get("ready") else (WARN if usb.get("connected") else MUTED),
+            anchor="w",
+            wraplength=400,
+            justify="left",
+        ).pack(fill="x", padx=12, pady=(0, 8))
+        if usb_url:
+            def _copy_usb() -> None:
+                self.clipboard_clear()
+                self.clipboard_append(usb_url)
+                self._append_log("Copied direct USB URL")
+
+            ctk.CTkButton(
+                usb_card,
+                text="USB Bağlantı Linkini Kopyala" if is_tr else "Copy Direct USB Link",
+                height=30,
+                corner_radius=8,
+                fg_color=MINT_BG,
+                hover_color=MINT_BORDER,
+                border_width=1,
+                border_color=MINT_BORDER,
+                text_color=MINT,
+                font=ctk.CTkFont(size=11, weight="bold"),
+                command=_copy_usb,
+            ).pack(fill="x", padx=12, pady=(0, 10))
+
+        ctk.CTkButton(
+            wrap,
+            text="Kapat" if is_tr else "Close",
+            height=34,
+            corner_radius=9,
+            fg_color=CARD_ALT,
+            hover_color=BORDER,
+            text_color=TEXT,
+            font=ctk.CTkFont(size=12, weight="bold"),
+            command=dlg.destroy,
+        ).pack(fill="x", pady=(4, 0))
 
     def _pick_share_file(self) -> None:
         path = filedialog.askopenfilename(title="Share a file with your phone (max 50 MB)")
