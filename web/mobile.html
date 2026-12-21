@@ -1091,61 +1091,6 @@
       background: rgba(251, 191, 36, 0.1); border: 1px solid rgba(251, 191, 36, 0.25);
     }
     .install-note[hidden] { display: none; }
-    /* Phone -> PC Virtual Cam & Mic Studio */
-    .pm-head-badges { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-    .pm-badge {
-      display: inline-flex; align-items: center; gap: 4px;
-      height: 24px; padding: 0 9px; border-radius: 999px;
-      font-size: 11px; font-weight: 700; letter-spacing: 0.01em;
-      background: var(--tile); border: 1px solid var(--line); color: var(--muted);
-    }
-    .pm-badge.is-usb { background: rgba(118, 220, 180, 0.16); border-color: rgba(118, 220, 180, 0.45); color: var(--mint); }
-    .pm-badge.is-lan { background: rgba(96, 165, 250, 0.16); border-color: rgba(96, 165, 250, 0.4); color: #93c5fd; }
-    .pm-badge.is-wan { background: rgba(167, 139, 250, 0.16); border-color: rgba(167, 139, 250, 0.4); color: #c4b5fd; }
-    .pm-usb-banner {
-      display: flex; align-items: center; justify-content: space-between; gap: 8px;
-      padding: 9px 11px; border-radius: 12px;
-      background: rgba(118, 220, 180, 0.12); border: 1px solid rgba(118, 220, 180, 0.35);
-      font-size: 12px; color: var(--ink);
-    }
-    .pm-preview {
-      position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 14px;
-      overflow: hidden; background: #07090e; border: 1px solid var(--line);
-      display: grid; place-items: center;
-    }
-    .pm-preview video { width: 100%; height: 100%; object-fit: cover; display: block; }
-    .pm-placeholder {
-      display: flex; flex-direction: column; align-items: center; gap: 6px;
-      padding: 16px; text-align: center; color: var(--muted); font-size: 12.5px;
-    }
-    .pm-controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-    .pm-select {
-      height: 32px; padding: 0 10px; border-radius: 999px;
-      background: var(--tile); border: 1px solid var(--line); color: var(--ink);
-      font-size: 12px; font-weight: 600; outline: none;
-    }
-    .pm-select option { background: #11141c; color: #f5f7fa; }
-    .pm-vu-track {
-      width: 100%; height: 7px; border-radius: 999px;
-      background: rgba(255, 255, 255, 0.07); overflow: hidden;
-    }
-    .pm-vu-fill {
-      height: 100%; width: 0%; border-radius: 999px;
-      background: linear-gradient(90deg, var(--mint), #38bdf8, #fbbf24);
-      transition: width 0.06s linear;
-    }
-    .pm-status-list { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; border-top: 1px solid var(--line); font-size: 12px; }
-    .pm-status-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-    .pm-status-left { display: flex; align-items: center; gap: 7px; min-width: 0; color: var(--muted); }
-    .pm-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; background: var(--muted); }
-    .pm-dot.is-ok { background: var(--mint); }
-    .pm-dot.is-live { background: #ff5c77; box-shadow: 0 0 8px rgba(255, 92, 119, 0.8); }
-    .pm-dot.is-warn { background: var(--warn); }
-    .pm-driver-hint {
-      font-size: 11.5px; line-height: 1.4; color: var(--warn);
-      background: rgba(251, 191, 36, 0.08); border: 1px solid rgba(251, 191, 36, 0.25);
-      border-radius: 10px; padding: 8px 10px;
-    }
   </style>
 </head>
 <body>
@@ -1592,69 +1537,6 @@
 
       <!-- SCREEN -->
       <section id="mp-screen" class="panel" hidden>
-        <div id="mPhoneMediaCard" class="card">
-          <div class="row">
-            <span class="card-kicker" style="color:var(--mint)">Phone → PC Cam &amp; Mic</span>
-            <div class="pm-head-badges">
-              <span id="mPmTransportBadge" class="pm-badge is-wan">🌐 WAN E2EE</span>
-              <span id="mPmStatsBadge" class="pm-badge mono" hidden>Standby</span>
-            </div>
-          </div>
-
-          <div id="mPmUsbBanner" class="pm-usb-banner" hidden>
-            <span id="mPmUsbBannerText" style="flex:1;line-height:1.35">⚡ USB detected</span>
-            <button type="button" id="mPmUsbSwitchBtn" class="icon-pill" style="background:var(--mint);color:var(--mint-ink);border:0">Switch USB</button>
-          </div>
-
-          <div id="mPmPreviewWrap" class="pm-preview">
-            <video id="mPmVideo" playsinline muted autoplay hidden></video>
-            <div id="mPmPlaceholder" class="pm-placeholder">
-              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="var(--mint)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
-              <span>Use your phone as a real Windows Webcam &amp; Microphone (Discord, OBS, Zoom)</span>
-            </div>
-          </div>
-
-          <div class="grid-2">
-            <button type="button" id="mPmCamBtn" class="tbtn is-row">Start Virtual Cam</button>
-            <button type="button" id="mPmMicBtn" class="tbtn is-row">Start Virtual Mic</button>
-          </div>
-
-          <div class="pm-controls">
-            <select id="mPmQualitySel" class="pm-select" aria-label="Camera quality">
-              <option value="720p30">720p · 30 fps</option>
-              <option value="1080p30">1080p · 30 fps (Full HD)</option>
-              <option value="1080p60">1080p · 60 fps (Ultra)</option>
-            </select>
-            <button type="button" id="mPmFlipBtn" class="icon-pill">Flip</button>
-            <button type="button" id="mPmTorchBtn" class="icon-pill" disabled>Flash</button>
-            <button type="button" id="mPmMirrorBtn" class="icon-pill">Mirror</button>
-          </div>
-
-          <div style="display:flex;flex-direction:column;gap:6px">
-            <div class="row" style="font-size:12px">
-              <span class="muted">Mic Level &amp; Gain</span>
-              <strong id="mPmGainVal" class="tabular mono">100%</strong>
-            </div>
-            <div class="pm-vu-track"><div id="mPmVuFill" class="pm-vu-fill"></div></div>
-            <input id="mPmGainRange" type="range" min="50" max="250" value="100" style="width:100%;accent-color:var(--mint)" />
-            <label class="toggle-row" style="padding:2px 0 0">
-              <span>Noise suppression &amp; echo cancel</span>
-              <input id="mPmNsChk" type="checkbox" checked />
-            </label>
-          </div>
-
-          <div class="pm-status-list">
-            <div class="pm-status-row">
-              <span class="pm-status-left"><span id="mPmCamDot" class="pm-dot"></span><span id="mPmCamStatus" class="truncate">Checking PC camera driver…</span></span>
-              <button type="button" id="mPmInstallCamBtn" class="icon-pill" hidden style="height:26px;font-size:11px;background:var(--mint-soft);color:var(--mint);border-color:rgba(118,220,180,0.35)">Install Driver</button>
-            </div>
-            <div class="pm-status-row">
-              <span class="pm-status-left"><span id="mPmMicDot" class="pm-dot"></span><span id="mPmMicStatus" class="truncate">Checking PC virtual mic…</span></span>
-            </div>
-          </div>
-          <div id="mPmDriverHint" class="pm-driver-hint" hidden></div>
-        </div>
-
         <div class="card">
           <div class="row">
             <span class="card-kicker">Live PC Screen</span>
@@ -1988,8 +1870,7 @@
   <script src="code-slots.js"></script>
   <script src="crystalized-ball.js"></script>
   <script src="voice-assistant.js"></script>
-  <script src="phone-cam-mic.js"></script>
-  <script src="mobile.js?v=11"></script>
+  <script src="mobile.js?v=10"></script>
   <script src="i18n.js?v=7"></script>
   <script>try{if(location.protocol!=='file:'&&/^\/(web\/)?mobile(\.html)?$/i.test(location.pathname))history.replaceState(null,'','/remote'+location.search+location.hash);}catch(e){}</script>
 </body>

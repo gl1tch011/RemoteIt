@@ -234,20 +234,7 @@
     '5m Break': '5dk Mola',
     'Stop': 'Durdur',
 
-    // Live Screen & Phone Cam/Mic Studio Tab
-    'Phone → PC Cam & Mic': 'Telefon → PC Kamera & Mik',
-    'Use your phone as a real Windows Webcam & Microphone (Discord, OBS, Zoom)': 'Telefonunu gerçek Windows Webcam & Mikrofon olarak kullan (Discord, OBS, Zoom)',
-    'Start Virtual Cam': 'Sanal Kamerayı Başlat',
-    '● Stop Camera': '● Kamerayı Durdur',
-    'Start Virtual Mic': 'Sanal Mikrofonu Başlat',
-    '● Stop Mic': '● Mikrofonu Durdur',
-    'Flip': 'Çevir',
-    'Flash': 'Flaş',
-    'Mirror': 'Ayna',
-    'Mic Level & Gain': 'Mikrofon Seviyesi & Kazanç',
-    'Noise suppression & echo cancel': 'Gürültü engelleme & yankı iptali',
-    'Install Driver': 'Sürücüyü Kur',
-    'Switch USB': 'USB\'ye Geç',
+    // Live Screen Tab
     'Live PC Screen': 'Canlı PC Ekranı',
     'Auto: Off': 'Oto: Kapalı',
     'Auto: On': 'Oto: Açık',

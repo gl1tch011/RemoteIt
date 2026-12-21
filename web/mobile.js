@@ -969,12 +969,7 @@
       document.querySelectorAll('.panel').forEach((p) => { p.hidden = p.id !== `mp-${t.dataset.mtab}`; });
       document.querySelectorAll('.dock-btn').forEach((b) => b.classList.toggle('active', b === t));
       if (st.activeTab !== 'screen' && st.autoCam && typeof stopAutoCam === 'function') stopAutoCam();
-      if (st.activeTab === 'screen' && st.paired) {
-        loadMonitors();
-        if (phoneCamMic) phoneCamMic.startPolling();
-      } else if (phoneCamMic) {
-        phoneCamMic.stopPolling();
-      }
+      if (st.activeTab === 'screen' && st.paired) loadMonitors();
       if (st.activeTab === 'apps' && st.paired) loadWindows();
       if (st.activeTab === 'dev' && st.paired) loadAudioDevices();
       if (st.activeTab === 'pad' && st.padMode === 'draw') resizeDrawCanvas();
@@ -1124,34 +1119,6 @@
     });
     $('mVoiceBtn')?.addEventListener('click', () => voiceAssistant.open(true));
     $('mVoiceDockBtn')?.addEventListener('click', () => voiceAssistant.open(true));
-  }
-
-  // Phone -> PC Virtual Webcam & Virtual Microphone Studio (USB + LAN + WAN E2EE)
-  let phoneCamMic = null;
-  if (typeof window.createPhoneCamMicStudio === 'function') {
-    const sendWanMedia = async (kind, bytes, extra) => {
-      if (!ws || ws.readyState !== WebSocket.OPEN) return;
-      if (kind === 'video' && ws.bufferedAmount > 384 * 1024) return;
-      const msg = { type: 'media', kind, ...(extra || {}) };
-      if (e2eeKey && e2eeSid && window.crypto?.subtle) {
-        const iv = crypto.getRandomValues(new Uint8Array(12));
-        const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, e2eeKey, bytes));
-        msg.sid = e2eeSid;
-        msg.iv = b64FromBytes(iv);
-        msg.ct = b64FromBytes(ct);
-      } else {
-        msg.data = b64FromBytes(bytes);
-      }
-      ws.send(JSON.stringify(msg));
-    };
-    phoneCamMic = window.createPhoneCamMicStudio({
-      api: (method, path, body) => sendCmd(method, path, body),
-      getState: () => st,
-      getPin: () => st.pin,
-      toast,
-      vibe,
-      sendWanMedia,
-    });
   }
 
   // Clipboard Sync
@@ -2616,13 +2583,7 @@
   render();
   if (st.mode === 'wan') openWs().catch(() => {});
 
-  const qParams = new URLSearchParams(location.search);
-  const code = qParams.get('code') || qParams.get('pin');
-  const wantTab = qParams.get('tab');
-  if (wantTab === 'cam' || wantTab === 'screen') {
-    const screenTabBtn = document.querySelector('[data-mtab="screen"]');
-    if (screenTabBtn) screenTabBtn.click();
-  }
+  const code = new URLSearchParams(location.search).get('code');
   if (code) {
     codeSlots.setValue(code, true);
   }

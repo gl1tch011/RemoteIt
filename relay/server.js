@@ -59,7 +59,7 @@ function applySecurityHeaders(res) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'no-referrer');
-  res.setHeader('Permissions-Policy', 'camera=(self), geolocation=(), payment=(), microphone=(self)');
+  res.setHeader('Permissions-Policy', 'camera=(), geolocation=(), payment=(), microphone=(self)');
   res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
@@ -1109,21 +1109,6 @@ function createRelayServer(options = {}) {
             safeSend(ws, { type: 'res', reqId: clientReqId, status: 504, data: { detail: 'PC did not respond in time' } });
           }
         }, isLarge ? 60_000 : 15_000).unref();
-      } else if (msg.type === 'media') {
-        const agent = ws._pairedAgent;
-        if (!agent || agent.ws.readyState !== WebSocket.OPEN) return;
-        // Drop frame if agent socket is backed up (>512 KB) to prevent latency build-up
-        if (agent.ws.bufferedAmount > 512 * 1024) return;
-        safeSend(agent.ws, {
-          type: 'media',
-          kind: String(msg.kind || '').slice(0, 16),
-          sid: msg.sid ? String(msg.sid).slice(0, 64) : undefined,
-          iv: msg.iv,
-          ct: msg.ct,
-          data: msg.data,
-          sr: msg.sr,
-          ch: msg.ch,
-        });
       } else if (msg.type === 'ping') {
         safeSend(ws, { type: 'pong' });
       }

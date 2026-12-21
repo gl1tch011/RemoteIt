@@ -32,13 +32,12 @@ jobs:
       - name: Run compile, API unit tests, and JS syntax checks
         shell: pwsh
         run: |
-          python -m py_compile server/desktop_app.py server/main.py server/relay_client.py server/system_control.py server/e2ee.py server/media_devices.py server/usb_detector.py
+          python -m py_compile server/desktop_app.py server/main.py server/relay_client.py server/system_control.py server/e2ee.py
           $env:PYTHONPATH = "server"
           python -m unittest discover -s server -p "test_*.py" -v
           node --check web/mobile.js
           node --check web/voice-assistant.js
           node --check web/crystalized-ball.js
-          node --check web/phone-cam-mic.js
 
       - name: Build standalone RemoteIt.exe
         run: |
@@ -62,16 +61,6 @@ jobs:
             --hidden-import cryptography `
             --hidden-import pycaw `
             --hidden-import comtypes `
-            --hidden-import pyvirtualcam `
-            --exclude-module numpy.testing `
-            --exclude-module numpy.f2py `
-            --exclude-module numpy.distutils `
-            --exclude-module scipy `
-            --exclude-module matplotlib `
-            --exclude-module tkinter.test `
-            --exclude-module pydoc `
-            --exclude-module doctest `
-            --exclude-module lib2to3 `
             server/desktop_app.py
 
       - name: Sign RemoteIt.exe (when code-signing certificate secrets are configured)
@@ -119,14 +108,16 @@ jobs:
             "Unsigned open-source build (no commercial code-signing certificate configured yet). If Windows SmartScreen warns, click More info → Run anyway, or verify the SHA-256 below / run server/desktop_app.py directly from source."
           }
           $notes = @(
-            "Standalone Windows executable (v2.0.0) — no Python or installation required."
+            "Standalone Windows executable (v1.3.0) — no Python or installation required."
             "Double-click **RemoteIt.exe** and enter the 6-digit pairing code on https://remoteit.app"
             ""
-            "### What's new in v2.0.0"
-            "- **Phone → PC Virtual Webcam (1080p 30/60fps)** — appears in Discord, OBS, Zoom, Teams & Meet (1-click UnityCapture driver or OBS Virtual Camera)"
-            "- **Phone → PC Virtual Microphone (48kHz)** — zero-bloat Windows winmm waveOut routing into VB-Cable / VoiceMeeter"
-            "- **Automatic USB Phone Detection & Tunneling** — Android ADB reverse + Android/iPhone USB Tethering for zero-latency Full HD, plus full LAN & WAN E2EE support"
-            "- **Mobile Cam & Mic Studio** — Front/Rear flip, Flash/Torch, Mirror, Quality/FPS presets, Mic Gain & live VU meter"
+            "### What's new in v1.3.0"
+            "- Universal multilingual Voice Assistant (Auto + 15 languages, 5-alternative matching)"
+            "- Full Turkish & English (`TR / EN`) UI across main site, mobile controller, and desktop app"
+            "- Exact Windows master volume (`pycaw` 2025+ COM-safe) and 3-layer screen brightness (`Dxva2` + WMI + GDI gamma)"
+            "- Live connected phone name in desktop app with 1-click disconnect + Start in tray option"
+            "- SHA-256 verified 1-click Auto-Updater"
+            "- Full PWA installability, flicker-free live screen, and 60-minute Cloud Run WebSocket stability"
             ""
             "- **Status:** $sigNote"
             "- **SHA-256:** ``$hash``"
@@ -140,6 +131,6 @@ jobs:
           git tag -f $tag
           git push -f origin $tag
           gh release create $tag dist/RemoteIt.exe dist/RemoteIt.exe.sha256 `
-            --title "RemoteIt Desktop v2.0.0" `
+            --title "RemoteIt Desktop v1.3.0" `
             --notes $notes `
             --latest
