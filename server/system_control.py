@@ -6,6 +6,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import io
+import json
 import os
 import platform
 import re
@@ -1190,6 +1191,8 @@ class SystemController:
 
             def _fire() -> None:
                 with self._lock:
+                    if self._timer_state._timer is not timer:
+                        return
                     self._timer_state = PowerTimerState()
                 self.execute_power(action)
 
@@ -1677,11 +1680,13 @@ class SystemController:
                     ev.union.ki = KEYBDINPUT(wVk=0x0D, wScan=0, dwFlags=fl, time=0, dwExtraInfo=0)
                     events.append(ev)
                 continue
-            code = ord(ch)
-            for fl in (KEYEVENTF_UNICODE, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP):
-                ev = INPUT(type=INPUT_KEYBOARD)
-                ev.union.ki = KEYBDINPUT(wVk=0, wScan=code, dwFlags=fl, time=0, dwExtraInfo=0)
-                events.append(ev)
+            raw_u16 = ch.encode("utf-16-le")
+            for i in range(0, len(raw_u16), 2):
+                code = int.from_bytes(raw_u16[i : i + 2], "little")
+                for fl in (KEYEVENTF_UNICODE, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP):
+                    ev = INPUT(type=INPUT_KEYBOARD)
+                    ev.union.ki = KEYBDINPUT(wVk=0, wScan=code, dwFlags=fl, time=0, dwExtraInfo=0)
+                    events.append(ev)
         if events:
             arr = (INPUT * len(events))(*events)
             u32.SendInput(len(events), arr, ctypes.sizeof(INPUT))
@@ -1768,15 +1773,18 @@ class SystemController:
                 finally:
                     u32.CloseClipboard()
             return {"text": text}
-        if SYSTEM == "Darwin":
-            res = subprocess.run(["pbpaste"], capture_output=True, text=True, timeout=3)
-            return {"text": res.stdout}
-        if shutil.which("wl-paste"):
-            res = subprocess.run(["wl-paste", "-n"], capture_output=True, text=True, timeout=3)
-            return {"text": res.stdout}
-        if shutil.which("xclip"):
-            res = subprocess.run(["xclip", "-o", "-selection", "clipboard"], capture_output=True, text=True, timeout=3)
-            return {"text": res.stdout}
+        try:
+            if SYSTEM == "Darwin":
+                res = subprocess.run(["pbpaste"], capture_output=True, text=True, timeout=3)
+                return {"text": res.stdout if res.returncode == 0 else ""}
+            if shutil.which("wl-paste"):
+                res = subprocess.run(["wl-paste", "-n"], capture_output=True, text=True, timeout=3)
+                return {"text": res.stdout if res.returncode == 0 else ""}
+            if shutil.which("xclip"):
+                res = subprocess.run(["xclip", "-o", "-selection", "clipboard"], capture_output=True, text=True, timeout=3)
+                return {"text": res.stdout if res.returncode == 0 else ""}
+        except (OSError, subprocess.SubprocessError):
+            return {"text": ""}
         return {"text": ""}
 
     def set_clipboard(self, text: str) -> dict[str, Any]:
@@ -1806,12 +1814,22 @@ class SystemController:
                     u32.SetClipboardData(13, hmem)  # CF_UNICODETEXT
                 finally:
                     u32.CloseClipboard()
-        elif SYSTEM == "Darwin":
-            subprocess.run(["pbcopy"], input=text, text=True, timeout=3)
-        elif shutil.which("wl-copy"):
-            subprocess.run(["wl-copy"], input=text, text=True, timeout=3)
-        elif shutil.which("xclip"):
-            subprocess.run(["xclip", "-i", "-selection", "clipboard"], input=text, text=True, timeout=3)
+        else:
+            try:
+                if SYSTEM == "Darwin":
+                    res = subprocess.run(["pbcopy"], input=text, text=True, timeout=3)
+                    if res.returncode != 0:
+                        return {"ok": False, "length": len(text), "detail": "Clipboard command failed"}
+                elif shutil.which("wl-copy"):
+                    res = subprocess.run(["wl-copy"], input=text, text=True, timeout=3)
+                    if res.returncode != 0:
+                        return {"ok": False, "length": len(text), "detail": "Clipboard command failed"}
+                elif shutil.which("xclip"):
+                    res = subprocess.run(["xclip", "-i", "-selection", "clipboard"], input=text, text=True, timeout=3)
+                    if res.returncode != 0:
+                        return {"ok": False, "length": len(text), "detail": "Clipboard command failed"}
+            except (OSError, subprocess.SubprocessError) as exc:
+                return {"ok": False, "length": len(text), "detail": str(exc)}
         return {"ok": True, "length": len(text)}
 
     # --- Quick Drop (File Upload Phone -> PC) ---
@@ -2040,11 +2058,24 @@ class SystemController:
         if SYSTEM == "Windows":
             supported = self._set_brightness_dxva2(lvl)
             if not supported:
+                win_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
                 cmd = [
                     "powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command",
-                    f"Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightnessMethods | Invoke-CimMethod -MethodName WmiSetBrightness -Arguments @{{Timeout=1;Brightness={lvl}}} | Out-Null",
+                    f"$m = Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightnessMethods -ErrorAction Stop; "
+                    f"if (-not $m) {{ exit 1 }}; "
+                    f"$m | Invoke-CimMethod -MethodName WmiSetBrightness -Arguments @{{Timeout=1;Brightness={lvl}}} -ErrorAction Stop | Out-Null",
                 ]
-                supported = self._run_quiet(cmd)
+                try:
+                    res = subprocess.run(
+                        cmd,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        timeout=3,
+                        creationflags=win_flags,
+                    )
+                    supported = res.returncode == 0
+                except (OSError, subprocess.SubprocessError):
+                    supported = False
             if not supported:
                 supported = self._set_brightness_gamma(lvl)
         elif SYSTEM == "Linux" and shutil.which("brightnessctl"):
@@ -2350,10 +2381,9 @@ class SystemController:
         if SYSTEM != "Windows":
             return []
         try:
-            import comtypes  # type: ignore
             from pycaw.pycaw import AudioUtilities  # type: ignore
 
-            comtypes.CoInitialize()
+            did_init = self._com_enter()
             try:
                 sessions = AudioUtilities.GetAllSessions()
                 seen: dict[int, dict[str, Any]] = {}
@@ -2372,7 +2402,7 @@ class SystemController:
                     seen[pid] = {"pid": pid, "name": label, "volume": max(0, min(100, vol)), "muted": muted}
                 return sorted(seen.values(), key=lambda x: x["name"].lower())[:16]
             finally:
-                comtypes.CoUninitialize()
+                self._com_exit(did_init)
         except Exception:
             return []
 
@@ -2392,10 +2422,9 @@ class SystemController:
         if SYSTEM != "Windows":
             return {"ok": False, "detail": "Per-app mixer is supported on Windows"}
         try:
-            import comtypes  # type: ignore
             from pycaw.pycaw import AudioUtilities  # type: ignore
 
-            comtypes.CoInitialize()
+            did_init = self._com_enter()
             try:
                 found = False
                 out_vol = 0
@@ -2415,7 +2444,7 @@ class SystemController:
                     return {"ok": False, "detail": "App session not found"}
                 return {"ok": True, "pid": target_pid, "volume": out_vol, "muted": out_muted}
             finally:
-                comtypes.CoUninitialize()
+                self._com_exit(did_init)
         except Exception as exc:
             return {"ok": False, "detail": str(exc)}
 
@@ -2431,11 +2460,10 @@ class SystemController:
         if SYSTEM != "Windows":
             return []
         try:
-            import comtypes  # type: ignore
             from pycaw.constants import DEVICE_STATE, EDataFlow  # type: ignore
             from pycaw.pycaw import AudioUtilities  # type: ignore
 
-            comtypes.CoInitialize()
+            did_init = self._com_enter()
             try:
                 default_id = ""
                 try:
@@ -2457,7 +2485,7 @@ class SystemController:
                         devices.append({"id": dev_id, "name": name, "default": dev_id == default_id})
                 return devices[:12]
             finally:
-                comtypes.CoUninitialize()
+                self._com_exit(did_init)
         except Exception:
             return []
 
@@ -2474,7 +2502,7 @@ class SystemController:
             from ctypes import HRESULT, c_uint, c_void_p, c_wchar_p
             import comtypes  # type: ignore
 
-            comtypes.CoInitialize()
+            did_init = self._com_enter()
             try:
                 CLSID_PolicyConfigClient = comtypes.GUID("{870af99c-171d-4f9e-af0d-e63df40c2bc9}")
 
@@ -2499,7 +2527,7 @@ class SystemController:
                     pc.SetDefaultEndpoint(dev_id, role)
                 return {"ok": True, "id": dev_id}
             finally:
-                comtypes.CoUninitialize()
+                self._com_exit(did_init)
         except Exception as exc:
             return {"ok": False, "detail": f"Could not switch output: {exc}"}
 

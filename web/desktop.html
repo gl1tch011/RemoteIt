@@ -774,6 +774,20 @@ bash server/run.sh</pre>
         if (fromModal) {
           rateFeedback.textContent = `Thanks for rating ${stars}/5 — ${LABELS[stars - 1]}`;
         }
+        const rollbackRating = () => {
+          if (prev === stars) return;
+          myRating = prev;
+          try {
+            if (prev > 0) localStorage.setItem('remoteit_rated', String(prev));
+            else localStorage.removeItem('remoteit_rated');
+          } catch (e) {}
+          if (footerRating) footerRating.setValue(prev);
+          if (modalRating) modalRating.setValue(prev);
+          if (typeof commentRating !== 'undefined' && commentRating) {
+            commentStars = prev;
+            commentRating.setValue(prev);
+          }
+        };
         try {
           const r = await fetch(`${API_BASE}/api/rating`, {
             method: 'POST',
@@ -785,11 +799,11 @@ bash server/run.sh</pre>
             updateSummaryUI(d.average, d.count, d.breakdown, true);
           } else {
             overallHint.textContent = 'Could not save rating right now';
-            if (prev !== stars) myRating = prev;
+            rollbackRating();
           }
         } catch (e) {
           overallHint.textContent = 'Offline — could not save rating';
-          if (prev !== stars) myRating = prev;
+          rollbackRating();
         }
         if (fromModal) {
           setTimeout(() => { rateModal.hidden = true; }, 1100);

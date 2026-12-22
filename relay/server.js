@@ -96,10 +96,13 @@ const PROFANITY_STEMS = [
 ];
 
 function normalizeForProfanity(input) {
-  let s = String(input || '').toLowerCase();
+  let s = String(input || '')
+    .replace(/İ/g, 'i')
+    .toLowerCase()
+    .replace(/[\u0300-\u036f]/g, '');
   // Map AZ/TR/Cyrillic lookalikes & diacritics
   const charMap = {
-    'ə': 'e', 'ı': 'i', 'İ': 'i', 'ş': 's', 'ğ': 'g', 'ü': 'u', 'ö': 'o', 'ç': 'c',
+    'ə': 'e', 'ı': 'i', 'ş': 's', 'ğ': 'g', 'ü': 'u', 'ö': 'o', 'ç': 'c',
     'а': 'a', 'б': 'b', 'в': 'v', 'г': 'g', 'д': 'd', 'е': 'e', 'ё': 'e', 'ж': 'j',
     'з': 'z', 'и': 'i', 'й': 'y', 'к': 'k', 'л': 'l', 'м': 'm', 'н': 'n', 'о': 'o',
     'п': 'p', 'р': 'r', 'с': 's', 'т': 't', 'у': 'u', 'ф': 'f', 'х': 'h', 'ц': 'c',
@@ -403,6 +406,9 @@ function createRelayServer(options = {}) {
     return bansSaveChain;
   }
 
+  let alertsLoaded = false;
+  let alertsWriteChain = Promise.resolve();
+
   function notifyOneStar(info) {
     const entry = {
       source: info.source || 'rating',
@@ -419,11 +425,39 @@ function createRelayServer(options = {}) {
       try { onOneStarAlert(entry); } catch {}
     }
 
-    // Also persist 1-star alert backup in Firestore
+    // Also persist 1-star alert backup in Firestore without clobbering prior alerts after cold start
     if (FS_ALERTS_URL) {
-      getGcpAccessToken()
-        .then((token) =>
-          fetch(FS_ALERTS_URL, {
+      alertsWriteChain = alertsWriteChain
+        .then(async () => {
+          const token = await getGcpAccessToken();
+          if (!alertsLoaded) {
+            alertsLoaded = true;
+            try {
+              const rGet = await fetch(FS_ALERTS_URL, {
+                headers: { Authorization: `Bearer ${token}` },
+                signal: AbortSignal.timeout(5000),
+              });
+              if (rGet.ok) {
+                const doc = await rGet.json();
+                const rawJson = doc && doc.fields && doc.fields.alertsJson && doc.fields.alertsJson.stringValue;
+                if (rawJson) {
+                  const prev = JSON.parse(rawJson);
+                  if (Array.isArray(prev)) {
+                    const seen = new Set(oneStarAlertsLog.map((x) => `${x.createdAt}|${x.ipHash}|${x.source}`));
+                    for (const item of prev) {
+                      const key = `${item && item.createdAt}|${item && item.ipHash}|${item && item.source}`;
+                      if (!seen.has(key)) {
+                        seen.add(key);
+                        oneStarAlertsLog.push(item);
+                      }
+                    }
+                    if (oneStarAlertsLog.length > 100) oneStarAlertsLog = oneStarAlertsLog.slice(0, 100);
+                  }
+                }
+              }
+            } catch {}
+          }
+          const rPatch = await fetch(FS_ALERTS_URL, {
             method: 'PATCH',
             headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -434,8 +468,11 @@ function createRelayServer(options = {}) {
               },
             }),
             signal: AbortSignal.timeout(5000),
-          })
-        )
+          });
+          if (!rPatch.ok) {
+            throw new Error(`HTTP ${rPatch.status}`);
+          }
+        })
         .catch((err) => console.warn('[alerts] Firestore save failed:', err && err.message ? err.message : err));
     }
 
@@ -583,44 +620,60 @@ function createRelayServer(options = {}) {
         return;
       }
       if (req.method === 'POST') {
-        let raw = '';
+        const chunks = [];
+        let totalBytes = 0;
         let tooBig = false;
         req.on('data', (chunk) => {
-          raw += chunk;
-          if (raw.length > 256) {
+          if (tooBig) return;
+          totalBytes += chunk.length;
+          if (totalBytes > 256) {
             tooBig = true;
-            req.destroy();
+            if (!res.headersSent) { res.writeHead(413); res.end('Payload Too Large'); }
+            req.resume();
+            return;
           }
+          chunks.push(chunk);
         });
         req.on('end', async () => {
-          if (tooBig) {
-            if (!res.headersSent) { res.writeHead(413); res.end('Payload Too Large'); }
-            return;
+          if (tooBig) return;
+          try {
+            const raw = Buffer.concat(chunks).toString('utf8');
+            let body;
+            try { body = JSON.parse(raw || '{}'); } catch {
+              res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+              res.end(JSON.stringify({ detail: 'Invalid JSON' }));
+              return;
+            }
+            if (!body || typeof body !== 'object' || Array.isArray(body)) {
+              res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+              res.end(JSON.stringify({ detail: 'Invalid JSON body' }));
+              return;
+            }
+            const stars = Number(body.stars);
+            if (!Number.isInteger(stars) || stars < 1 || stars > 5) {
+              res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+              res.end(JSON.stringify({ detail: 'stars must be an integer 1..5' }));
+              return;
+            }
+            await ensureRatingsLoaded(15_000);
+            const prevStar = ratingsByIp.get(ipHash) || 0;
+            if (!ratingsByIp.has(ipHash) && ratingsByIp.size >= MAX_RATINGS) {
+              ratingsByIp.delete(ratingsByIp.keys().next().value);
+            }
+            ratingsByIp.set(ipHash, stars);
+            await persistRatings();
+            if (stars === 1 && prevStar !== 1) {
+              notifyOneStar({ source: 'rating', ipHash });
+            }
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ ok: true, stars, ...getRatingSummary(ipHash) }));
+          } catch (err) {
+            console.warn('[rating] POST handler error:', err && err.message ? err.message : err);
+            if (!res.headersSent) {
+              res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+              res.end(JSON.stringify({ detail: 'Internal Server Error' }));
+            }
           }
-          let body;
-          try { body = JSON.parse(raw || '{}'); } catch {
-            res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
-            res.end(JSON.stringify({ detail: 'Invalid JSON' }));
-            return;
-          }
-          const stars = Number(body && body.stars);
-          if (!Number.isInteger(stars) || stars < 1 || stars > 5) {
-            res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
-            res.end(JSON.stringify({ detail: 'stars must be an integer 1..5' }));
-            return;
-          }
-          await ensureRatingsLoaded(15_000);
-          const prevStar = ratingsByIp.get(ipHash) || 0;
-          if (!ratingsByIp.has(ipHash) && ratingsByIp.size >= MAX_RATINGS) {
-            ratingsByIp.delete(ratingsByIp.keys().next().value);
-          }
-          ratingsByIp.set(ipHash, stars);
-          await persistRatings();
-          if (stars === 1 && prevStar !== 1) {
-            notifyOneStar({ source: 'rating', ipHash });
-          }
-          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-          res.end(JSON.stringify({ ok: true, stars, ...getRatingSummary(ipHash) }));
         });
         return;
       }
@@ -649,132 +702,151 @@ function createRelayServer(options = {}) {
         return;
       }
       if (req.method === 'POST') {
-        let raw = '';
+        const chunks = [];
+        let totalBytes = 0;
         let tooBig = false;
         req.on('data', (chunk) => {
-          raw += chunk;
-          if (raw.length > 4096) {
+          if (tooBig) return;
+          totalBytes += chunk.length;
+          if (totalBytes > 4096) {
             tooBig = true;
-            req.destroy();
+            if (!res.headersSent) { res.writeHead(413); res.end('Payload Too Large'); }
+            req.resume();
+            return;
           }
+          chunks.push(chunk);
         });
         req.on('end', async () => {
-          if (tooBig) {
-            if (!res.headersSent) { res.writeHead(413); res.end('Payload Too Large'); }
-            return;
-          }
-          let body;
-          try { body = JSON.parse(raw || '{}'); } catch {
-            res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
-            res.end(JSON.stringify({ ok: false, detail: 'Invalid JSON' }));
-            return;
-          }
-
-          await ensureCommentsLoaded(15_000);
-
-          if (bannedIps.has(ipHash)) {
-            res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
-            res.end(JSON.stringify({
-              ok: false,
-              banned: true,
-              code: 'BANNED',
-              detail: 'You are banned from posting comments due to profanity.',
-            }));
-            return;
-          }
-
-          const rawAuthor = typeof body.author === 'string' ? body.author.trim().replace(/\s+/g, ' ') : '';
-          const author = rawAuthor ? rawAuthor.slice(0, 32) : 'Anonymous';
-          const text = typeof body.text === 'string' ? body.text.trim().replace(/\r\n/g, '\n') : '';
-          const rawStars = body.stars;
-          let stars = 0;
-          if (rawStars !== undefined && rawStars !== null && rawStars !== '') {
-            stars = Number(rawStars);
-            if (!Number.isInteger(stars) || stars < 1 || stars > 5) {
+          if (tooBig) return;
+          try {
+            const raw = Buffer.concat(chunks).toString('utf8');
+            let body;
+            try { body = JSON.parse(raw || '{}'); } catch {
               res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
-              res.end(JSON.stringify({ ok: false, detail: 'stars must be an integer 1..5' }));
+              res.end(JSON.stringify({ ok: false, detail: 'Invalid JSON' }));
               return;
             }
-          }
-
-          if (text.length < 2) {
-            res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
-            res.end(JSON.stringify({ ok: false, detail: 'Comment is too short (min 2 characters).' }));
-            return;
-          }
-          if (text.length > 500) {
-            res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
-            res.end(JSON.stringify({ ok: false, detail: 'Comment is too long (max 500 characters).' }));
-            return;
-          }
-
-          // Profanity / argo check -> immediate ban
-          if (containsProfanity(text) || containsProfanity(rawAuthor)) {
-            if (!bannedIps.has(ipHash) && bannedIps.size >= MAX_BANS) {
-              bannedIps.delete(bannedIps.keys().next().value);
+            if (!body || typeof body !== 'object' || Array.isArray(body)) {
+              res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+              res.end(JSON.stringify({ ok: false, detail: 'Invalid JSON body' }));
+              return;
             }
-            bannedIps.set(ipHash, { bannedAt: new Date().toISOString(), reason: 'profanity' });
-            await persistBans();
-            res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
+
+            await ensureCommentsLoaded(15_000);
+
+            if (bannedIps.has(ipHash)) {
+              res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
+              res.end(JSON.stringify({
+                ok: false,
+                banned: true,
+                code: 'BANNED',
+                detail: 'You are banned from posting comments due to profanity.',
+              }));
+              return;
+            }
+
+            const rawAuthor = typeof body.author === 'string' ? body.author.trim().replace(/\s+/g, ' ') : '';
+            const author = rawAuthor ? rawAuthor.slice(0, 32) : 'Anonymous';
+            const text = typeof body.text === 'string' ? body.text.trim().replace(/\r\n/g, '\n') : '';
+            const rawStars = body.stars;
+            let stars = 0;
+            if (rawStars !== undefined && rawStars !== null && rawStars !== '') {
+              stars = Number(rawStars);
+              if (!Number.isInteger(stars) || stars < 1 || stars > 5) {
+                res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+                res.end(JSON.stringify({ ok: false, detail: 'stars must be an integer 1..5' }));
+                return;
+              }
+            }
+
+            if (text.length < 2) {
+              res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+              res.end(JSON.stringify({ ok: false, detail: 'Comment is too short (min 2 characters).' }));
+              return;
+            }
+            if (text.length > 500) {
+              res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+              res.end(JSON.stringify({ ok: false, detail: 'Comment is too long (max 500 characters).' }));
+              return;
+            }
+
+            // Profanity / argo check -> immediate ban
+            if (containsProfanity(text) || containsProfanity(rawAuthor)) {
+              if (!bannedIps.has(ipHash) && bannedIps.size >= MAX_BANS) {
+                bannedIps.delete(bannedIps.keys().next().value);
+              }
+              bannedIps.set(ipHash, { bannedAt: new Date().toISOString(), reason: 'profanity' });
+              await persistBans();
+              res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
+              res.end(JSON.stringify({
+                ok: false,
+                banned: true,
+                code: 'PROFANITY_BANNED',
+                detail: 'Inappropriate language detected. You have been banned from commenting.',
+              }));
+              return;
+            }
+
+            // Cooldown check to prevent spam
+            const now = Date.now();
+            const lastAt = lastCommentByIp.get(ipHash) || 0;
+            if (COMMENT_COOLDOWN_MS > 0 && now - lastAt < COMMENT_COOLDOWN_MS) {
+              const waitSec = Math.ceil((COMMENT_COOLDOWN_MS - (now - lastAt)) / 1000);
+              res.writeHead(429, { 'Content-Type': 'application/json; charset=utf-8' });
+              res.end(JSON.stringify({ ok: false, detail: `Please wait ${waitSec}s before posting again.` }));
+              return;
+            }
+            if (!lastCommentByIp.has(ipHash) && lastCommentByIp.size >= MAX_FAIL_IPS) {
+              lastCommentByIp.delete(lastCommentByIp.keys().next().value);
+            }
+            lastCommentByIp.set(ipHash, now);
+
+            const comment = {
+              id: `c_${now.toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+              author,
+              stars,
+              text,
+              createdAt: new Date(now).toISOString(),
+            };
+            commentsList.unshift(comment);
+            if (commentsList.length > MAX_COMMENTS) {
+              commentsList = commentsList.slice(0, MAX_COMMENTS);
+            }
+
+            // Sync star rating if included with the comment
+            let ratingSummary = null;
+            if (stars >= 1 && stars <= 5) {
+              await ensureRatingsLoaded(15_000);
+              if (!ratingsByIp.has(ipHash) && ratingsByIp.size >= MAX_RATINGS) {
+                ratingsByIp.delete(ratingsByIp.keys().next().value);
+              }
+              ratingsByIp.set(ipHash, stars);
+              await persistRatings();
+              ratingSummary = getRatingSummary(ipHash);
+            }
+
+            await persistComments();
+
+            // Specifically email the owner for 1-star reviews
+            if (stars === 1) {
+              notifyOneStar({ source: 'comment', author, comment: text, ipHash });
+            }
+
+            res.writeHead(201, { 'Content-Type': 'application/json; charset=utf-8' });
             res.end(JSON.stringify({
-              ok: false,
-              banned: true,
-              code: 'PROFANITY_BANNED',
-              detail: 'Inappropriate language detected. You have been banned from commenting.',
+              ok: true,
+              comment,
+              count: commentsList.length,
+              comments: commentsList,
+              ratingSummary,
             }));
-            return;
-          }
-
-          // Cooldown check to prevent spam
-          const now = Date.now();
-          const lastAt = lastCommentByIp.get(ipHash) || 0;
-          if (COMMENT_COOLDOWN_MS > 0 && now - lastAt < COMMENT_COOLDOWN_MS) {
-            const waitSec = Math.ceil((COMMENT_COOLDOWN_MS - (now - lastAt)) / 1000);
-            res.writeHead(429, { 'Content-Type': 'application/json; charset=utf-8' });
-            res.end(JSON.stringify({ ok: false, detail: `Please wait ${waitSec}s before posting again.` }));
-            return;
-          }
-          lastCommentByIp.set(ipHash, now);
-
-          const comment = {
-            id: `c_${now.toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
-            author,
-            stars,
-            text,
-            createdAt: new Date(now).toISOString(),
-          };
-          commentsList.unshift(comment);
-          if (commentsList.length > MAX_COMMENTS) {
-            commentsList = commentsList.slice(0, MAX_COMMENTS);
-          }
-
-          // Sync star rating if included with the comment
-          let ratingSummary = null;
-          if (stars >= 1 && stars <= 5) {
-            await ensureRatingsLoaded(15_000);
-            if (!ratingsByIp.has(ipHash) && ratingsByIp.size >= MAX_RATINGS) {
-              ratingsByIp.delete(ratingsByIp.keys().next().value);
+          } catch (err) {
+            console.warn('[comments] POST handler error:', err && err.message ? err.message : err);
+            if (!res.headersSent) {
+              res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+              res.end(JSON.stringify({ ok: false, detail: 'Internal Server Error' }));
             }
-            ratingsByIp.set(ipHash, stars);
-            await persistRatings();
-            ratingSummary = getRatingSummary(ipHash);
           }
-
-          await persistComments();
-
-          // Specifically email the owner for 1-star reviews
-          if (stars === 1) {
-            notifyOneStar({ source: 'comment', author, comment: text, ipHash });
-          }
-
-          res.writeHead(201, { 'Content-Type': 'application/json; charset=utf-8' });
-          res.end(JSON.stringify({
-            ok: true,
-            comment,
-            count: commentsList.length,
-            comments: commentsList,
-            ratingSummary,
-          }));
         });
         return;
       }
@@ -918,8 +990,18 @@ function createRelayServer(options = {}) {
       }
 
       if (msg.type === 'register') {
+        const detachClients = (rec, detail) => {
+          if (!rec || !rec.clients) return;
+          for (const client of rec.clients) {
+            client._pairedAgent = null;
+            safeSend(client, { type: 'agent_offline', detail });
+          }
+          rec.clients.clear();
+        };
         if (currentCode && agentsByCode.get(currentCode)?.ws === ws) {
+          const prevRec = agentsByCode.get(currentCode);
           agentsByCode.delete(currentCode);
+          detachClients(prevRec, 'Computer re-registered');
         }
         const requested = String(msg.code || '').replace(/\D/g, '').slice(0, 6);
         const reqHost = String(msg.hostname || 'PC').slice(0, 64);
@@ -927,6 +1009,7 @@ function createRelayServer(options = {}) {
         const samePc = Boolean(existing && existing.ip === ws._ip && existing.hostname === reqHost);
         const canReclaim = !existing || samePc || existing.ws.readyState !== WebSocket.OPEN || !existing.ws._alive;
         if (existing && canReclaim) {
+          detachClients(existing, 'Computer reconnected');
           try { existing.ws.terminate(); } catch {}
           agentsByCode.delete(requested);
         }
@@ -947,25 +1030,27 @@ function createRelayServer(options = {}) {
         safeSend(ws, { type: 'registered', code, formatted: formatCode(code) });
       } else if (msg.type === 'regenerate') {
         const record = currentCode ? agentsByCode.get(currentCode) : null;
+        if (!record || record.ws !== ws) {
+          safeSend(ws, { type: 'error', detail: 'Not registered' });
+          return;
+        }
         const newCode = generateCode(agentsByCode);
-        if (currentCode && agentsByCode.get(currentCode)?.ws === ws) {
-          agentsByCode.delete(currentCode);
-        }
+        agentsByCode.delete(currentCode);
         currentCode = newCode;
-        if (record) {
-          // Revoke all previously paired clients on code rotation (never leak the new code!)
-          for (const client of record.clients) {
-            client._pairedAgent = null;
-            safeSend(client, { type: 'agent_offline', detail: 'Pairing code rotated by PC' });
-          }
-          record.clients.clear();
-          agentsByCode.set(newCode, record);
+        // Revoke all previously paired clients on code rotation (never leak the new code!)
+        for (const client of record.clients) {
+          client._pairedAgent = null;
+          safeSend(client, { type: 'agent_offline', detail: 'Pairing code rotated by PC' });
         }
+        record.clients.clear();
+        agentsByCode.set(newCode, record);
+        safeSend(ws, { type: 'clients', devices: [] });
         safeSend(ws, { type: 'registered', code: newCode, formatted: formatCode(newCode) });
       } else if (msg.type === 'res' && msg.reqId) {
         const entry = pending.get(msg.reqId);
         if (entry) {
           pending.delete(msg.reqId);
+          if (entry.timer) clearTimeout(entry.timer);
           safeSend(entry.client, {
             type: 'res',
             reqId: entry.clientReqId,
@@ -990,8 +1075,10 @@ function createRelayServer(options = {}) {
           client._pairedAgent = null;
           safeSend(client, { type: 'agent_offline', detail: 'Computer disconnected' });
         }
+        record.clients.clear();
       }
       for (const entry of pending.values()) {
+        if (entry.timer) clearTimeout(entry.timer);
         safeSend(entry.client, { type: 'res', reqId: entry.clientReqId, status: 503, data: { detail: 'Computer disconnected' } });
       }
       pending.clear();
@@ -1001,6 +1088,16 @@ function createRelayServer(options = {}) {
   function handleClient(ws) {
     ws._pairedAgent = null;
     let socketFails = 0;
+
+    const clearClientPending = (ag) => {
+      if (!ag || !ag.pending) return;
+      for (const [reqId, entry] of ag.pending) {
+        if (entry.client === ws) {
+          if (entry.timer) clearTimeout(entry.timer);
+          ag.pending.delete(reqId);
+        }
+      }
+    };
 
     const attachToAgent = (agent, deviceRaw) => {
       if (ws._pairedAgent !== agent && agent.clients.size >= MAX_CLIENTS_PER_AGENT) {
@@ -1018,6 +1115,7 @@ function createRelayServer(options = {}) {
 
       if (ws._pairedAgent && ws._pairedAgent !== agent) {
         const prev = ws._pairedAgent;
+        clearClientPending(prev);
         prev.clients.delete(ws);
         notifyClients(prev);
       }
@@ -1074,6 +1172,7 @@ function createRelayServer(options = {}) {
       } else if (msg.type === 'unpair') {
         if (ws._pairedAgent) {
           const ag = ws._pairedAgent;
+          clearClientPending(ag);
           ag.clients.delete(ws);
           ws._pairedAgent = null;
           if (ag.ws && ag.ws.readyState === WebSocket.OPEN) {
@@ -1093,7 +1192,20 @@ function createRelayServer(options = {}) {
           return;
         }
         const serverReqId = crypto.randomUUID();
-        agent.pending.set(serverReqId, { client: ws, clientReqId });
+        const reqTimeout = Number(msg.timeoutMs);
+        const isLarge = Boolean(msg.large) || raw.length > 256_000 || /upload|shared-file/i.test(String(msg.path || ''));
+        const timeoutMs = Number.isFinite(reqTimeout) && reqTimeout > 0
+          ? Math.min(60_000, Math.max(5_000, reqTimeout))
+          : (isLarge ? 60_000 : 15_000);
+        const timer = setTimeout(() => {
+          const entry = agent.pending.get(serverReqId);
+          if (entry && entry.client === ws) {
+            agent.pending.delete(serverReqId);
+            safeSend(ws, { type: 'res', reqId: clientReqId, status: 504, data: { detail: 'PC did not respond in time' } });
+          }
+        }, timeoutMs);
+        timer.unref();
+        agent.pending.set(serverReqId, { client: ws, clientReqId, timer });
         safeSend(agent.ws, {
           type: 'cmd',
           reqId: serverReqId,
@@ -1101,14 +1213,6 @@ function createRelayServer(options = {}) {
           path: String(msg.path || '/api/status').slice(0, 512),
           body: msg.body,
         });
-        const isLarge = raw.length > 256_000 || /upload|shared-file/i.test(String(msg.path || ''));
-        setTimeout(() => {
-          const entry = agent.pending.get(serverReqId);
-          if (entry && entry.client === ws) {
-            agent.pending.delete(serverReqId);
-            safeSend(ws, { type: 'res', reqId: clientReqId, status: 504, data: { detail: 'PC did not respond in time' } });
-          }
-        }, isLarge ? 60_000 : 15_000).unref();
       } else if (msg.type === 'ping') {
         safeSend(ws, { type: 'pong' });
       }
@@ -1117,6 +1221,7 @@ function createRelayServer(options = {}) {
     ws.on('close', () => {
       if (ws._pairedAgent) {
         const ag = ws._pairedAgent;
+        clearClientPending(ag);
         ag.clients.delete(ws);
         ws._pairedAgent = null;
         if (ag.ws && ag.ws.readyState === WebSocket.OPEN) {
@@ -1131,6 +1236,9 @@ function createRelayServer(options = {}) {
     const now = Date.now();
     for (const [ip, entry] of failByIp) {
       if (now > entry.resetAt) failByIp.delete(ip);
+    }
+    for (const [ip, ts] of lastCommentByIp) {
+      if (now - ts >= COMMENT_COOLDOWN_MS) lastCommentByIp.delete(ip);
     }
     for (const ws of wss.clients) {
       if (!ws._alive) {

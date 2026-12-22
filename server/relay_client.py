@@ -212,7 +212,7 @@ def dispatch_command(
         return 404, {"detail": f"Unknown endpoint {m} {path}"}
     except KeyError as exc:
         return 404, {"detail": str(exc)}
-    except ValueError as exc:
+    except (ValueError, TypeError) as exc:
         return 400, {"detail": str(exc)}
     except Exception as exc:
         return 500, {"detail": str(exc)}
@@ -282,17 +282,32 @@ async def _relay_loop(
                         await ws.send(raw_text)
 
                 async def _watch_regen() -> None:
-                    while True:
-                        await asyncio.sleep(0.25)
-                        if regen_event is not None and regen_event.is_set():
-                            regen_event.clear()
-                            e2ee_sessions.clear()
-                            await _ws_send_json({"type": "regenerate"})
+                    try:
+                        while True:
+                            await asyncio.sleep(0.25)
+                            if regen_event is not None and regen_event.is_set():
+                                regen_event.clear()
+                                e2ee_sessions.clear()
+                                await _ws_send_json({"type": "regenerate"})
+                                if on_clients:
+                                    try:
+                                        on_clients([])
+                                    except Exception:
+                                        pass
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception:
+                        return
 
                 async def _keepalive_ping() -> None:
-                    while True:
-                        await asyncio.sleep(18)
-                        await _ws_send_json({"type": "ping"})
+                    try:
+                        while True:
+                            await asyncio.sleep(18)
+                            await _ws_send_json({"type": "ping"})
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception:
+                        return
 
                 async def _handle_cmd(msg: dict[str, Any]) -> None:
                     req_id = msg.get("reqId")
@@ -341,6 +356,11 @@ async def _relay_loop(
                             if method.upper() == "POST" and path == "/api/pair/regenerate":
                                 e2ee_sessions.clear()
                                 await _ws_send_json({"type": "regenerate"})
+                                if on_clients:
+                                    try:
+                                        on_clients([])
+                                    except Exception:
+                                        pass
                                 out_data: dict[str, Any] = {"rotating": True}
                                 if e2ee_sess is not None:
                                     out_data = {"e2ee": True, **e2ee_sess.encrypt_json({"status": 200, "data": out_data})}
@@ -407,11 +427,12 @@ async def _relay_loop(
                             in_flight_tasks.add(task)
                             task.add_done_callback(in_flight_tasks.discard)
                 finally:
-                    keeper.cancel()
+                    tasks_to_stop = [keeper, *list(in_flight_tasks)]
                     if watcher is not None:
-                        watcher.cancel()
-                    for t in list(in_flight_tasks):
+                        tasks_to_stop.append(watcher)
+                    for t in tasks_to_stop:
                         t.cancel()
+                    await asyncio.gather(*tasks_to_stop, return_exceptions=True)
         except Exception as exc:
             if on_status:
                 try:

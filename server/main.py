@@ -6,6 +6,7 @@ from __future__ import annotations
 import os
 import secrets
 import sys
+import threading
 import time
 from collections import deque
 from pathlib import Path
@@ -25,7 +26,9 @@ active_pin = os.getenv("REMOTEIT_PIN") or f"{secrets.randbelow(1_000_000):06d}"
 
 controller = SystemController()
 request_logs: deque[dict[str, Any]] = deque(maxlen=150)
+_logs_lock = threading.Lock()
 _lan_fails: dict[str, tuple[int, float]] = {}
+_lan_fails_lock = threading.Lock()
 _LAN_MAX_FAILS = 10
 _LAN_WINDOW_SEC = 60.0
 _LAN_MAX_FAIL_IPS = 1000
@@ -54,29 +57,31 @@ def _client_ip(request: Request) -> str:
 
 
 def _check_lan_rate(ip: str) -> None:
-    entry = _lan_fails.get(ip)
-    if not entry:
-        return
-    count, reset_at = entry
-    if time.time() > reset_at:
-        _lan_fails.pop(ip, None)
-        return
+    with _lan_fails_lock:
+        entry = _lan_fails.get(ip)
+        if not entry:
+            return
+        count, reset_at = entry
+        if time.time() > reset_at:
+            _lan_fails.pop(ip, None)
+            return
     if count >= _LAN_MAX_FAILS:
         raise HTTPException(status_code=429, detail="Too many failed attempts. Wait a minute.")
 
 
 def _record_lan_fail(ip: str) -> None:
     now = time.time()
-    if ip not in _lan_fails and len(_lan_fails) >= _LAN_MAX_FAIL_IPS:
-        for k in [k for k, v in _lan_fails.items() if now > v[1]]:
-            _lan_fails.pop(k, None)
-        if len(_lan_fails) >= _LAN_MAX_FAIL_IPS:
-            _lan_fails.pop(next(iter(_lan_fails)))
-    entry = _lan_fails.get(ip)
-    if not entry or now > entry[1]:
-        _lan_fails[ip] = (1, now + _LAN_WINDOW_SEC)
-    else:
-        _lan_fails[ip] = (entry[0] + 1, entry[1])
+    with _lan_fails_lock:
+        if ip not in _lan_fails and len(_lan_fails) >= _LAN_MAX_FAIL_IPS:
+            for k in [k for k, v in _lan_fails.items() if now > v[1]]:
+                _lan_fails.pop(k, None)
+            if len(_lan_fails) >= _LAN_MAX_FAIL_IPS:
+                _lan_fails.pop(next(iter(_lan_fails)))
+        entry = _lan_fails.get(ip)
+        if not entry or now > entry[1]:
+            _lan_fails[ip] = (1, now + _LAN_WINDOW_SEC)
+        else:
+            _lan_fails[ip] = (entry[0] + 1, entry[1])
 
 
 @app.middleware("http")
@@ -88,17 +93,18 @@ async def log_requests(request: Request, call_next):
     response.headers.setdefault("Referrer-Policy", "no-referrer")
     elapsed_ms = round((time.perf_counter() - start) * 1000, 1)
     if not request.url.path.startswith("/api/logs"):
-        request_logs.appendleft(
-            {
-                "id": f"{int(time.time() * 1000)}-{secrets.token_hex(2)}",
-                "timestamp": time.strftime("%H:%M:%S"),
-                "method": request.method,
-                "path": request.url.path,
-                "status": response.status_code,
-                "duration_ms": elapsed_ms,
-                "client": _client_ip(request),
-            }
-        )
+        with _logs_lock:
+            request_logs.appendleft(
+                {
+                    "id": f"{int(time.time() * 1000)}-{secrets.token_hex(2)}",
+                    "timestamp": time.strftime("%H:%M:%S"),
+                    "method": request.method,
+                    "path": request.url.path,
+                    "status": response.status_code,
+                    "duration_ms": elapsed_ms,
+                    "client": _client_ip(request),
+                }
+            )
     return response
 
 
@@ -168,7 +174,8 @@ def pair_device(request: Request, body: PairRequest) -> dict[str, Any]:
     if not secrets.compare_digest(submitted, active_pin):
         _record_lan_fail(ip)
         raise HTTPException(status_code=401, detail="Incorrect pairing code")
-    _lan_fails.pop(ip, None)
+    with _lan_fails_lock:
+        _lan_fails.pop(ip, None)
     if callable(on_lan_pair):
         try:
             dev_name = (body.device or "").strip()[:48] or f"LAN ({ip})"
@@ -184,9 +191,18 @@ def pair_device(request: Request, body: PairRequest) -> dict[str, Any]:
     }
 
 
+on_pin_regenerate: Any = None
+
+
 @app.post("/api/pair/regenerate", dependencies=[Depends(require_pin)])
 def regenerate_pair_code() -> dict[str, Any]:
     global active_pin
+    if callable(on_pin_regenerate):
+        try:
+            on_pin_regenerate()
+            return {"code": active_pin, "formatted": _format_code(active_pin), "rotating": True}
+        except Exception:
+            pass
     active_pin = f"{secrets.randbelow(1_000_000):06d}"
     return {"code": active_pin, "formatted": _format_code(active_pin)}
 
@@ -293,12 +309,14 @@ def webcam_snapshot(index: int = 0) -> Response:
 @app.get("/api/logs", dependencies=[Depends(require_pin)])
 def get_logs(limit: int = 50) -> dict[str, Any]:
     bounded = max(1, min(150, limit))
-    return {"logs": list(request_logs)[:bounded]}
+    with _logs_lock:
+        return {"logs": list(request_logs)[:bounded]}
 
 
 @app.delete("/api/logs", dependencies=[Depends(require_pin)])
 def clear_logs() -> dict[str, Any]:
-    request_logs.clear()
+    with _logs_lock:
+        request_logs.clear()
     return {"cleared": True}
 
 
@@ -333,7 +351,7 @@ class BrightnessRequest(BaseModel):
 
 
 class WindowActionRequest(BaseModel):
-    hwnd: int
+    hwnd: int = Field(gt=0)
     action: Literal["focus", "close"]
 
 
@@ -383,7 +401,10 @@ def windows_list() -> dict[str, Any]:
 
 @app.post("/api/windows/action", dependencies=[Depends(require_pin)])
 def windows_action(body: WindowActionRequest) -> dict[str, Any]:
-    return controller.window_action(body.hwnd, body.action)
+    try:
+        return controller.window_action(body.hwnd, body.action)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.post("/api/scene", dependencies=[Depends(require_pin)])
@@ -608,17 +629,26 @@ if __name__ == "__main__":
         active_pin = new_pin
 
     def _on_relay_log(method: str, path: str, status: int, ms: float) -> None:
-        request_logs.appendleft(
-            {
-                "id": f"{int(time.time() * 1000)}-{secrets.token_hex(2)}",
-                "timestamp": time.strftime("%H:%M:%S"),
-                "method": method,
-                "path": path,
-                "status": status,
-                "duration_ms": ms,
-                "client": "wan-relay",
-            }
-        )
+        with _logs_lock:
+            request_logs.appendleft(
+                {
+                    "id": f"{int(time.time() * 1000)}-{secrets.token_hex(2)}",
+                    "timestamp": time.strftime("%H:%M:%S"),
+                    "method": method,
+                    "path": path,
+                    "status": status,
+                    "duration_ms": ms,
+                    "client": "wan-relay",
+                }
+            )
+
+    def _get_logs_safe() -> list[dict[str, Any]]:
+        with _logs_lock:
+            return list(request_logs)
+
+    def _clear_logs_safe() -> None:
+        with _logs_lock:
+            request_logs.clear()
 
     print("=" * 56)
     print(f"  RemoteIt Desktop Agent v{APP_VERSION}")
@@ -630,6 +660,8 @@ if __name__ == "__main__":
     print("=" * 56, flush=True)
 
     if relay_url:
+        cli_regen_event = threading.Event()
+        on_pin_regenerate = cli_regen_event.set
         start_relay_thread(
             relay_url=relay_url,
             controller=controller,
@@ -637,8 +669,9 @@ if __name__ == "__main__":
             set_pin=_set_pin,
             version=APP_VERSION,
             on_log=_on_relay_log,
-            get_logs=lambda: list(request_logs),
-            clear_logs=request_logs.clear,
+            get_logs=_get_logs_safe,
+            clear_logs=_clear_logs_safe,
+            regen_event=cli_regen_event,
         )
 
     try:

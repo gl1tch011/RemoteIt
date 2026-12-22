@@ -20,7 +20,7 @@
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230d1017'/%3E%3Crect x='6' y='8' width='20' height='13' rx='2.5' fill='none' stroke='%2376dcb4' stroke-width='2.2'/%3E%3Cpath d='M12 24h8M16 21v3' stroke='%2376dcb4' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E" />
   <link rel="apple-touch-icon" href="icon-192.png" />
   <link rel="manifest" href="manifest.json" />
-  <script>if ('serviceWorker' in navigator) { window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => navigator.serviceWorker.register('sw.js').catch(() => {}))); }</script>
+  <script>if ('serviceWorker' in navigator) { window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => navigator.serviceWorker.register('/web/sw.js').catch(() => {}))); }</script>
   <link rel="stylesheet" href="code-slots.css" />
   <link rel="stylesheet" href="crystalized-ball.css" />
   <style>
@@ -127,7 +127,7 @@
       top: calc(74px + env(safe-area-inset-top));
       left: 50%;
       transform: translateX(-50%) translateY(0);
-      z-index: 60;
+      z-index: 100;
       padding: 9px 16px;
       border-radius: 999px;
       background: rgba(22, 26, 36, 0.94);
@@ -1127,8 +1127,6 @@
       </div>
     </header>
 
-    <div id="mToast" class="toast" hidden></div>
-
     <!-- Pairing Gate -->
     <section id="mGate" class="gate">
       <div class="pulse-ring" aria-hidden="true">
@@ -1765,6 +1763,8 @@
       <div id="mDeckToast" class="deck-toast" hidden></div>
     </div>
   </div>
+
+  <div id="mToast" class="toast" hidden></div>
 
   <!-- Siri-like Voice Assistant Overlay -->
   <div id="mVoiceOverlay" class="voice-overlay" data-no-i18n hidden role="dialog" aria-modal="true" aria-label="Voice Assistant">

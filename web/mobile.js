@@ -161,7 +161,7 @@
     return new Promise((resolve, reject) => {
       const t = setTimeout(() => { pending.delete(reqId); reject(new Error('PC timed out')); }, timeoutMs);
       pending.set(reqId, { resolve: (m) => { clearTimeout(t); resolve(m); }, reject: (e) => { clearTimeout(t); reject(e); } });
-      ws.send(JSON.stringify({ type: 'cmd', reqId, method, path, body }));
+      ws.send(JSON.stringify({ type: 'cmd', reqId, method, path, body, timeoutMs }));
     });
   }
 
@@ -251,15 +251,22 @@
         if (reconnectAttempts >= 2) closeWs();
         const sock = (ws && ws.readyState === WebSocket.OPEN) ? ws : await openWs();
         const info = await new Promise((resolve, reject) => {
-          const pt = setTimeout(() => {
-            if (pairWaiter && pairWaiter.resolve === resolve) pairWaiter = null;
-            reject(new Error('Re-pair timed out'));
-          }, 5000);
-          pairWaiter = {
+          const waiter = {
             resolve: (v) => { clearTimeout(pt); resolve(v); },
             reject: (e) => { clearTimeout(pt); reject(e); },
           };
-          sock.send(JSON.stringify({ type: 'pair', code: st.pin, device: detectDeviceName() }));
+          const pt = setTimeout(() => {
+            if (pairWaiter === waiter) pairWaiter = null;
+            reject(new Error('Re-pair timed out'));
+          }, 5000);
+          pairWaiter = waiter;
+          try {
+            sock.send(JSON.stringify({ type: 'pair', code: st.pin, device: detectDeviceName() }));
+          } catch (err) {
+            clearTimeout(pt);
+            if (pairWaiter === waiter) pairWaiter = null;
+            reject(err);
+          }
         });
         st.hostname = info.hostname || st.hostname;
         await e2eeHandshake().catch(() => {});
@@ -304,17 +311,17 @@
       };
       sock.onerror = () => { clearTimeout(t); reject(new Error('Cannot reach WAN relay')); };
       sock.onclose = () => {
-        if (ws === sock) {
-          clearInterval(wsPingTimer);
-          wsPingTimer = null;
-          ws = null;
-          e2eeReset();
-        }
+        if (ws !== sock) return;
+        clearInterval(wsPingTimer);
+        wsPingTimer = null;
+        ws = null;
+        e2eeReset();
         if (st.mode === 'wan' && st.paired && st.pin) {
           scheduleReconnect('PC disconnected');
         }
       };
       sock.onmessage = (ev) => {
+        if (ws !== sock) return;
         let m; try { m = JSON.parse(ev.data); } catch { return; }
         if (m.type === 'paired' && pairWaiter) { const w = pairWaiter; pairWaiter = null; w.resolve(m); }
         else if (m.type === 'pair_error' && pairWaiter) { const w = pairWaiter; pairWaiter = null; w.reject(new Error(m.detail || 'Pairing failed')); }
@@ -335,11 +342,13 @@
 
   async function sendCmdOnce(method, path, body, timeoutMs = 15000) {
     if (st.mode === 'wan') {
-      if (e2eeKey && e2eeSid) {
+      const key = e2eeKey;
+      const sid = e2eeSid;
+      if (key && sid) {
         const iv = crypto.getRandomValues(new Uint8Array(12));
         const pt = encUtf8.encode(JSON.stringify({ method, path, body }));
-        const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, e2eeKey, pt));
-        const res = await rawSendWan('POST', '/api/e2ee/rpc', { sid: e2eeSid, iv: b64FromBytes(iv), ct: b64FromBytes(ct) }, timeoutMs);
+        const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, pt));
+        const res = await rawSendWan('POST', '/api/e2ee/rpc', { sid, iv: b64FromBytes(iv), ct: b64FromBytes(ct) }, timeoutMs);
         if (res.status >= 400) {
           if (res.status === 401) e2eeReset();
           throw new Error(res.data?.detail || `HTTP ${res.status}`);
@@ -347,7 +356,7 @@
         if (res.data?.e2ee && res.data.iv && res.data.ct) {
           const plainBuf = await crypto.subtle.decrypt(
             { name: 'AES-GCM', iv: bytesFromB64(res.data.iv) },
-            e2eeKey,
+            key,
             bytesFromB64(res.data.ct)
           );
           const inner = JSON.parse(decUtf8.decode(plainBuf));
@@ -468,19 +477,20 @@
       if (fresh) closeWs();
       const sock = await openWs();
       return await new Promise((resolve, reject) => {
-        const timer = setTimeout(() => {
-          if (pairWaiter && pairWaiter.resolve === resolve) pairWaiter = null;
-          reject(new Error('Pairing timed out'));
-        }, 5500);
-        pairWaiter = {
+        const waiter = {
           resolve: (v) => { clearTimeout(timer); resolve(v); },
           reject: (e) => { clearTimeout(timer); reject(e); },
         };
+        const timer = setTimeout(() => {
+          if (pairWaiter === waiter) pairWaiter = null;
+          reject(new Error('Pairing timed out'));
+        }, 5500);
+        pairWaiter = waiter;
         try {
           sock.send(JSON.stringify({ type: 'pair', code, device: detectDeviceName() }));
         } catch (err) {
           clearTimeout(timer);
-          pairWaiter = null;
+          if (pairWaiter === waiter) pairWaiter = null;
           reject(err);
         }
       });
@@ -531,6 +541,8 @@
     st.autoScreen = false;
     st.presRunning = false;
     st.pomodoro = { active: false, label: '', remaining: 0 };
+    if (st.lastScreenUrl && st.lastScreenUrl.startsWith('blob:')) URL.revokeObjectURL(st.lastScreenUrl);
+    if (st.lastCamUrl && st.lastCamUrl.startsWith('blob:')) URL.revokeObjectURL(st.lastCamUrl);
     st.lastScreenUrl = null;
     st.lastCamUrl = null;
     if (st.autoCam && typeof stopAutoCam === 'function') stopAutoCam();
@@ -616,8 +628,9 @@
       if (st.mode === 'lan') {
         const r = await fetch(`${st.lanUrl}/api/screen?t=${Date.now()}`, { headers: { 'X-RemoteIt-Pin': st.pin } });
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        const blob = await r.blob();
         if (st.lastScreenUrl && st.lastScreenUrl.startsWith('blob:')) URL.revokeObjectURL(st.lastScreenUrl);
-        src = URL.createObjectURL(await r.blob());
+        src = URL.createObjectURL(blob);
       } else {
         const d = await sendCmd('GET', '/api/screen', undefined, { timeoutMs: 20000, noReconnect: true });
         if (d.image_base64) src = `data:image/jpeg;base64,${d.image_base64}`;
@@ -1007,13 +1020,16 @@
 
     pad.addEventListener('touchstart', (e) => {
       e.preventDefault();
+      if (e.touches.length === e.changedTouches.length) {
+        startTime = Date.now();
+        moved = 0;
+        maxFingers = 0;
+      }
       maxFingers = Math.max(maxFingers, e.touches.length);
       if (e.touches.length === 1) {
         lastX = e.touches[0].clientX;
         lastY = e.touches[0].clientY;
-        startTime = Date.now();
-        moved = 0;
-      } else if (e.touches.length === 2) {
+      } else if (e.touches.length >= 2) {
         lastY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
       }
     }, { passive: false });
@@ -1040,7 +1056,10 @@
     }, { passive: false });
 
     pad.addEventListener('touchend', (e) => {
-      if (e.touches.length === 0) {
+      if (e.touches.length === 1) {
+        lastX = e.touches[0].clientX;
+        lastY = e.touches[0].clientY;
+      } else if (e.touches.length === 0) {
         if (flushT) { clearTimeout(flushT); flush(); }
         if (moved < 10 && Date.now() - startTime < 280) {
           vibe(8);
@@ -1283,7 +1302,12 @@
   $('mAppFilter').addEventListener('input', renderApps);
   $('mCustomTimerForm').addEventListener('submit', (e) => {
     e.preventDefault();
-    startTimer(Math.max(1, parseInt($('mCustomMins').value || '1', 10)) * 60);
+    const mins = parseInt($('mCustomMins').value || '1', 10);
+    if (!Number.isFinite(mins) || mins < 1) {
+      toast('Enter a valid number of minutes');
+      return;
+    }
+    startTimer(Math.min(1440, mins) * 60);
   });
   $('mCancelTimerBtn').addEventListener('click', cancelTimer);
   $('mUnpairBtn').addEventListener('click', unpair);
@@ -1347,7 +1371,14 @@
               vibe([140, 80, 140]);
               toast(`${st.hostname} is idle (CPU ${st.cpu}%)`);
               if ('Notification' in window && Notification.permission === 'granted') {
-                new Notification('RemoteIt', { body: `${st.hostname} CPU dropped to ${st.cpu}%` });
+                const body = `${st.hostname} CPU dropped to ${st.cpu}%`;
+                try {
+                  new Notification('RemoteIt', { body });
+                } catch {
+                  navigator.serviceWorker?.ready
+                    .then((reg) => reg.showNotification('RemoteIt', { body }))
+                    .catch(() => {});
+                }
               }
             }
           } else {
@@ -2386,7 +2417,7 @@
         if (saveBtn) saveBtn.hidden = false;
       } catch (e) {
         const rawMsg = String(e?.message || 'Webcam unavailable');
-        const friendly = /Unsupported command|HTTP 404/i.test(rawMsg)
+        const friendly = /Unknown endpoint|Unsupported command|HTTP 404/i.test(rawMsg)
           ? 'Update RemoteIt.exe on PC for Webcam'
           : rawMsg;
         if (!silent) toast(friendly);
@@ -2482,12 +2513,12 @@
     let wavUrl = null;
     let lastMetaKey = '';
 
-    function updatePosition(playing) {
+    function updatePosition() {
       if (!('mediaSession' in navigator) || typeof navigator.mediaSession.setPositionState !== 'function') return;
       try {
         navigator.mediaSession.setPositionState({
           duration: 30,
-          playbackRate: playing ? 1 : 0,
+          playbackRate: 1,
           position: Math.min(29, Math.max(0, Number(audioEl.currentTime || 0))),
         });
       } catch {}
@@ -2504,7 +2535,7 @@
           audioEl.play().catch(() => {});
           if (st.nowPlaying) st.nowPlaying.playing = true;
           try { navigator.mediaSession.playbackState = 'playing'; } catch {}
-          updatePosition(true);
+          updatePosition();
           sendMedia('play_pause', 'Play');
           render();
         });
@@ -2512,7 +2543,7 @@
           audioEl.pause();
           if (st.nowPlaying) st.nowPlaying.playing = false;
           try { navigator.mediaSession.playbackState = 'paused'; } catch {}
-          updatePosition(false);
+          updatePosition();
           sendMedia('play_pause', 'Pause');
           render();
         });
@@ -2531,20 +2562,20 @@
       if (metaKey !== lastMetaKey) {
         lastMetaKey = metaKey;
         try {
-          const base = `${location.origin}/web/`;
+          const iconBase = document.querySelector('link[rel="apple-touch-icon"]')?.href || location.href;
           navigator.mediaSession.metadata = new MediaMetadata({
             title,
             artist,
             album: 'RemoteIt',
             artwork: [
-              { src: `${base}icon-192.png`, sizes: '192x192', type: 'image/png' },
-              { src: `${base}icon-512.png`, sizes: '512x512', type: 'image/png' },
+              { src: new URL('icon-192.png', iconBase).href, sizes: '192x192', type: 'image/png' },
+              { src: new URL('icon-512.png', iconBase).href, sizes: '512x512', type: 'image/png' },
             ],
           });
         } catch {}
       }
       try { navigator.mediaSession.playbackState = state; } catch {}
-      updatePosition(playing);
+      updatePosition();
     };
 
     lockBtn.addEventListener('click', async () => {

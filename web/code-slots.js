@@ -195,7 +195,7 @@
       if (editing) root.setAttribute('data-focused', '');
       else root.removeAttribute('data-focused');
       row.dataset.status = status;
-      input.readOnly = status === 'success' || isFull();
+      input.readOnly = status === 'success';
       input.value = slots.join('');
 
       for (let i = 0; i < n; i++) {
@@ -396,7 +396,14 @@
         else if (active > 0) clearSlot(active - 1, true);
         return;
       }
-      const d = digitsOf(e.data ?? input.value);
+      if (e.data == null) {
+        const full = digitsOf(input.value);
+        slots.fill('');
+        if (full) insert(full, 0);
+        else { active = 0; syncAttrs(); }
+        return;
+      }
+      const d = digitsOf(e.data);
       if (d) insert(d, d.length >= n ? 0 : active);
       else input.value = slots.join('');
     });

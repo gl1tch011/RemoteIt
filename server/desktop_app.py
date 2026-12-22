@@ -884,10 +884,11 @@ class RemoteItApp(ctk.CTk):
 
     def _append_log(self, text: str) -> None:
         ts = time.strftime("%H:%M:%S")
-        self.activity_lines.insert(0, f"[{ts}] {text}")
-        self.activity_lines = self.activity_lines[:60]
+        line = f"[{ts}] {text}"
 
         def _update() -> None:
+            self.activity_lines.insert(0, line)
+            self.activity_lines = self.activity_lines[:60]
             self.log_box.configure(state="normal")
             self.log_box.delete("1.0", "end")
             self.log_box.insert("1.0", "\n".join(self.activity_lines))
@@ -1019,6 +1020,8 @@ class RemoteItApp(ctk.CTk):
         url, mode_tag, host = target
         self._qr_code_lbl.configure(text=f"Code: {_fmt_code(agent_main.active_pin)}")
         self._qr_mode_lbl.configure(text=f"{mode_tag} · {host}", text_color=MINT)
+        if getattr(self, "_qr_hint_lbl", None) is not None:
+            self._qr_hint_lbl.configure(text=self._tr("qr_hint_wan" if mode_tag == "WAN" else "qr_hint_lan"))
         if url != self._qr_url:
             pil_img = self._make_qr_pil(url)
             if pil_img is not None:
@@ -1087,12 +1090,13 @@ class RemoteItApp(ctk.CTk):
         )
         self._qr_mode_lbl.pack(pady=(4, 2))
 
-        ctk.CTkLabel(
+        self._qr_hint_lbl = ctk.CTkLabel(
             win,
             text=self._tr("qr_hint_wan" if mode_tag == "WAN" else "qr_hint_lan"),
             text_color=MUTED,
             font=ctk.CTkFont(size=11),
-        ).pack(pady=(2, 12))
+        )
+        self._qr_hint_lbl.pack(pady=(2, 12))
 
     # --- Live On-Screen Overlays ---
 
@@ -1391,13 +1395,15 @@ class RemoteItApp(ctk.CTk):
         self.after(
             1400,
             lambda: self.copy_btn.configure(
-                text="Copy Code", fg_color=PRIMARY, hover_color=PRIMARY_HOVER, text_color=PRIMARY_INK
+                text=self._tr("copy_code"), fg_color=PRIMARY, hover_color=PRIMARY_HOVER, text_color=PRIMARY_INK
             ),
         )
 
     def _regen_code(self) -> None:
         self._lan_devices = []
         if self.relay_url and self._relay_state == "online":
+            self._wan_devices = []
+            self._set_connected_devices([])
             self.regen_event.set()
             self._append_log("Requested new pairing code…")
         else:
@@ -1412,30 +1418,49 @@ class RemoteItApp(ctk.CTk):
             self._post_ui(lambda: self._render_code(new_pin, flash=True))
 
         def _on_relay_log(method: str, path: str, status: int, ms: float) -> None:
-            agent_main.request_logs.appendleft(
-                {
-                    "id": f"{int(time.time() * 1000)}-{secrets.token_hex(2)}",
-                    "timestamp": time.strftime("%H:%M:%S"),
-                    "method": method,
-                    "path": path,
-                    "status": status,
-                    "duration_ms": ms,
-                    "client": "wan-relay",
-                }
-            )
+            with agent_main._logs_lock:
+                agent_main.request_logs.appendleft(
+                    {
+                        "id": f"{int(time.time() * 1000)}-{secrets.token_hex(2)}",
+                        "timestamp": time.strftime("%H:%M:%S"),
+                        "method": method,
+                        "path": path,
+                        "status": status,
+                        "duration_ms": ms,
+                        "client": "wan-relay",
+                    }
+                )
             self._append_log(f"{method} {path} → {status} ({ms}ms)")
 
         def _on_lan_pair(dev: str) -> None:
             cleaned = str(dev).strip()[:48]
-            if cleaned and cleaned not in self._lan_devices:
-                self._lan_devices = [cleaned, *self._lan_devices[:3]]
-            self._set_connected_devices([*self._wan_devices, *self._lan_devices])
+
+            def _apply() -> None:
+                if cleaned and cleaned not in self._lan_devices:
+                    self._lan_devices = [cleaned, *self._lan_devices[:3]]
+                self._set_connected_devices([*self._wan_devices, *self._lan_devices])
+
+            self._post_ui(_apply)
 
         def _on_wan_clients(devs: list[str]) -> None:
-            self._wan_devices = [str(d).strip()[:48] for d in (devs or []) if str(d).strip()]
-            self._set_connected_devices([*self._wan_devices, *self._lan_devices])
+            cleaned_devs = [str(d).strip()[:48] for d in (devs or []) if str(d).strip()]
+
+            def _apply() -> None:
+                self._wan_devices = cleaned_devs
+                self._set_connected_devices([*self._wan_devices, *self._lan_devices])
+
+            self._post_ui(_apply)
+
+        def _get_logs_safe() -> list[dict[str, object]]:
+            with agent_main._logs_lock:
+                return list(agent_main.request_logs)
+
+        def _clear_logs_safe() -> None:
+            with agent_main._logs_lock:
+                agent_main.request_logs.clear()
 
         agent_main.on_lan_pair = _on_lan_pair
+        agent_main.on_pin_regenerate = lambda: self._post_ui(self._regen_code)
 
         if self.relay_url:
             start_relay_thread(
@@ -1445,8 +1470,8 @@ class RemoteItApp(ctk.CTk):
                 set_pin=_set_pin,
                 version=agent_main.APP_VERSION,
                 on_log=_on_relay_log,
-                get_logs=lambda: list(agent_main.request_logs),
-                clear_logs=agent_main.request_logs.clear,
+                get_logs=_get_logs_safe,
+                clear_logs=_clear_logs_safe,
                 on_status=self._set_status,
                 regen_event=self.regen_event,
                 on_clients=_on_wan_clients,
@@ -1552,6 +1577,7 @@ class RemoteItApp(ctk.CTk):
                 self._append_log("Share failed: file exceeds 50 MB limit")
                 return
             meta = agent_main.controller.set_shared_file(p.name, p.read_bytes())
+            self._has_shared_file = True
             short = meta["filename"] if len(meta["filename"]) <= 24 else meta["filename"][:21] + "…"
             kb = max(1, round(size / 1024))
             self.share_btn.configure(
@@ -1568,9 +1594,10 @@ class RemoteItApp(ctk.CTk):
 
     def _clear_share_file(self) -> None:
         agent_main.controller.clear_shared_file()
+        self._has_shared_file = False
         self.share_clear_btn.pack_forget()
         self.share_btn.configure(
-            text="Share File → Phone",
+            text=self._tr("share_file"),
             fg_color=CARD_ALT,
             hover_color=BORDER,
             border_color=BORDER,
@@ -1822,7 +1849,8 @@ class RemoteItApp(ctk.CTk):
                         headers={"User-Agent": f"RemoteIt/{agent_main.APP_VERSION}"},
                     )
                     with urllib.request.urlopen(req_sha, timeout=10) as r:
-                        expected_sha = r.read().decode("utf-8", errors="ignore").strip().split()[0].lower()
+                        parts = r.read().decode("utf-8", errors="ignore").strip().split()
+                        expected_sha = parts[0].lower() if parts else ""
 
                 req_exe = urllib.request.Request(
                     self._update_exe_url,
@@ -1844,6 +1872,7 @@ class RemoteItApp(ctk.CTk):
                 bat = tmp_dir / "remoteit_swap.cmd"
                 bat.write_text(
                     "@echo off\r\n"
+                    "chcp 65001 >nul\r\n"
                     "set _MEIPASS2=\r\n"
                     "set _PYI_APPLICATION_HOME_DIR=\r\n"
                     "set _PYI_PARENT_PROCESS_LEVEL=\r\n"
@@ -1860,6 +1889,7 @@ class RemoteItApp(ctk.CTk):
                     f'start "" "{cur_exe}"\r\n'
                     'del "%~f0"\r\n',
                     encoding="utf-8",
+                    newline="",
                 )
                 clean_env = {
                     k: v
@@ -1895,6 +1925,8 @@ class RemoteItApp(ctk.CTk):
     def _start_tray(self) -> bool:
         if self._tray_started:
             return True
+        if platform.system() == "Darwin":
+            return False
         try:
             import pystray  # type: ignore
             from PIL import Image

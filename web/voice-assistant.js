@@ -169,12 +169,12 @@
 
   function extractDurationSeconds(folded) {
     const num = extractNumber(folded);
-    if (/(yarim saat|half an? hour)/.test(folded)) return 1800;
-    if (/(bir saat|1 saat|an hour|one hour)/.test(folded) && (num === null || num === 1)) return 3600;
+    if (/(yarim saat|half an? hour|полчаса)/.test(folded)) return 1800;
+    if (/(bir saat|1 saat|an hour|one hour|через час|один час)/.test(folded) && (num === null || num === 1)) return 3600;
     if (num === null) return null;
-    if (/(saat|hour|hr|hrs)\b/.test(folded)) return Math.min(86400, Math.max(5, num * 3600));
-    if (/(saniye|sn|sec|second|seconds)\b/.test(folded)) return Math.min(86400, Math.max(5, num));
-    if (/(dakika|dk|min|minute|minutes)\b/.test(folded)) return Math.min(86400, Math.max(5, num * 60));
+    if (/(saat|hour|hr|hrs)\b|час/.test(folded)) return Math.min(86400, Math.max(5, num * 3600));
+    if (/(saniye|sn|sec|second|seconds)\b|секунд/.test(folded)) return Math.min(86400, Math.max(5, num));
+    if (/(dakika|dk|min|minute|minutes)\b|минут/.test(folded)) return Math.min(86400, Math.max(5, num * 60));
     return Math.min(86400, Math.max(5, num * 60));
   }
 
@@ -493,7 +493,7 @@
         if (/(cop kutusunu ac|geri donusum|open recycle bin|recycle bin|trash|корзин)/.test(f)) {
           return await runSystemAction('open_recycle_bin', 'open', 'Çöp kutusu açıldı.', 'Opened Recycle Bin.', raw);
         }
-        if (/(indirilenler|yuklemeler|downloads folder|open downloads|загрузки|телеchargement|descargas)/.test(f)) {
+        if (/(indirilenler|yuklemeler|downloads folder|open downloads|загрузки|telechargement|descargas)/.test(f)) {
           return await runSystemAction('open_downloads', 'open', 'İndirilenler klasörü açıldı.', 'Opened Downloads folder.', raw);
         }
         if (/(belgeler|senedler|documents folder|open documents|документы|dokumente|documentos)/.test(f)) {
@@ -800,7 +800,7 @@
         // 19. Spotify search / open
         if (/(spotify|spotifay)/.test(f)) {
           const q = raw
-            .replace(/spotif[ay]['’]?(?:da|de|ta|te)?/gi, ' ')
+            .replace(/spotif(?:y|ay)['’]?(?:da|de|ta|te)?/gi, ' ')
             .replace(/(?:^|\s)(?:a[çc]|ara|arat|[çc]al|oynat|dinle|open|play|search|for|on|in|ouvre|ouvrir|lance|lancer|[öo]ffne|abre|abrir|открой|запусти|найди|افتح|شغل)(?=\s|$)/gi, ' ')
             .replace(/\s+/g, ' ')
             .trim();
@@ -890,8 +890,9 @@
       clearTimeout(commitTimer);
       commitTimer = null;
       if (rec) {
-        try { rec.abort(); } catch {}
+        const oldRec = rec;
         rec = null;
+        try { oldRec.abort(); } catch {}
       }
       if (state === 'listening') setOrbState('idle');
     }
@@ -919,11 +920,12 @@
       if ($('mVoiceTranscript')) { $('mVoiceTranscript').textContent = ''; $('mVoiceTranscript').hidden = true; }
       if ($('mVoiceReply')) { $('mVoiceReply').textContent = ''; $('mVoiceReply').hidden = true; }
 
-      rec = new SR();
-      rec.lang = resolveLangCode(lang);
-      rec.interimResults = true;
-      rec.continuous = false;
-      rec.maxAlternatives = 5;
+      const currentRec = new SR();
+      rec = currentRec;
+      currentRec.lang = resolveLangCode(lang);
+      currentRec.interimResults = true;
+      currentRec.continuous = false;
+      currentRec.maxAlternatives = 5;
 
       let committed = false;
       let lastAlts = [];
@@ -934,9 +936,8 @@
         committed = true;
         clearTimeout(commitTimer);
         commitTimer = null;
-        const activeRec = rec;
-        rec = null;
-        if (activeRec) { try { activeRec.abort(); } catch {} }
+        if (rec === currentRec) rec = null;
+        try { currentRec.abort(); } catch {}
         for (let i = 0; i < unique.length; i++) {
           const isLast = i === unique.length - 1;
           const matched = await matchAndExecute(unique[i], { silentMiss: !isLast });
@@ -948,14 +949,16 @@
       ctx.vibe(10);
       setOrbState('listening');
 
-      rec.onstart = () => {
+      currentRec.onstart = () => {
+        if (rec !== currentRec) return;
         if (state !== 'listening' && !committed) setOrbState('listening');
       };
-      rec.onspeechstart = () => {
+      currentRec.onspeechstart = () => {
+        if (rec !== currentRec) return;
         if (ball) ball.pulse(0.75);
       };
-      rec.onresult = (ev) => {
-        if (committed) return;
+      currentRec.onresult = (ev) => {
+        if (rec !== currentRec || committed) return;
         let interim = '';
         let finalAlts = [];
         for (let i = ev.resultIndex; i < ev.results.length; i++) {
@@ -990,7 +993,8 @@
           commitTimer = setTimeout(() => commitNow(lastAlts.length ? lastAlts : [lastTranscript]), 1150);
         }
       };
-      rec.onerror = (ev) => {
+      currentRec.onerror = (ev) => {
+        if (rec !== currentRec) return;
         const code = ev?.error || '';
         clearTimeout(commitTimer);
         commitTimer = null;
@@ -1008,7 +1012,8 @@
           showReply('', msg('Ses algılanamadı, tekrar dene.', 'Voice recognition error, try again.'), false);
         }
       };
-      rec.onend = () => {
+      currentRec.onend = () => {
+        if (rec !== currentRec) return;
         clearTimeout(commitTimer);
         commitTimer = null;
         rec = null;
@@ -1020,9 +1025,9 @@
       };
 
       try {
-        rec.start();
+        currentRec.start();
       } catch {
-        rec = null;
+        if (rec === currentRec) rec = null;
         setOrbState('idle');
       }
     }
