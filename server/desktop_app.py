@@ -37,7 +37,13 @@ import customtkinter as ctk  # type: ignore
 
 import main as agent_main
 from relay_client import start_relay_thread
-from system_control import get_lan_ip
+from system_control import (
+    build_qr_target,
+    check_internet,
+    get_lan_ip,
+    has_lan_network,
+    resolve_connection_mode,
+)
 
 PUBLIC_SITE_URL = os.getenv("REMOTEIT_SITE_URL", "https://remoteit.app").strip().rstrip("/")
 
@@ -89,6 +95,12 @@ _UI_STRINGS: dict[str, dict[str, str]] = {
         "min_tray": "Minimize to Tray",
         "quit_all": "Quit Completely",
         "cancel": "Cancel",
+        "lan_mode_site": "LAN mode (no internet)",
+        "no_network": "No network",
+        "not_connected": "Not connected",
+        "qr_hint_wan": "Scan with phone camera (Internet / WAN)",
+        "qr_hint_lan": "Scan on same Wi-Fi / Hotspot (LAN)",
+        "qr_no_net": "Connect to Wi-Fi or Hotspot first",
     },
     "tr": {
         "pairing_code": "EŞLEŞTİRME KODU",
@@ -112,6 +124,12 @@ _UI_STRINGS: dict[str, dict[str, str]] = {
         "min_tray": "Tepsiye Küçült",
         "quit_all": "Tamamen Çık",
         "cancel": "İptal",
+        "lan_mode_site": "LAN modu (internet yok)",
+        "no_network": "Ağ yok",
+        "not_connected": "Bağlı değil",
+        "qr_hint_wan": "Telefon kamerasıyla tara (İnternet / WAN)",
+        "qr_hint_lan": "Aynı Wi-Fi / Hotspot ile tara (LAN)",
+        "qr_no_net": "Önce Wi-Fi veya Hotspot'a bağlanın",
     },
 }
 
@@ -382,19 +400,35 @@ class RemoteItApp(ctk.CTk):
         _disable_windows_background_throttling()
 
         self.port = int(os.getenv("REMOTEIT_PORT", "8765"))
-        self.lan_url = f"http://{get_lan_ip()}:{self.port}"
+        self.lan_ip = get_lan_ip()
+        self.has_lan = has_lan_network(self.lan_ip)
+        self.lan_url = f"http://{self.lan_ip}:{self.port}"
         relay_env = os.getenv("REMOTEIT_RELAY_URL", agent_main.DEFAULT_RELAY_URL).strip()
         self.relay_url = "" if relay_env.lower() in {"off", "none", "false", "0"} else relay_env
+        self._relay_state = "connecting" if self.relay_url else "disabled"
+        self.has_internet = False
+        self._conn_mode = resolve_connection_mode(
+            self.has_lan, self.has_internet, bool(self.relay_url), self._relay_state
+        )
+        self._wan_devices: list[str] = []
+        self._lan_devices: list[str] = []
+        self._qr_win: ctk.CTkToplevel | None = None
+        self._qr_url = ""
+        self._qr_img_lbl: ctk.CTkLabel | None = None
+        self._qr_code_lbl: ctk.CTkLabel | None = None
+        self._qr_mode_lbl: ctk.CTkLabel | None = None
         self.regen_event = threading.Event()
         self.activity_lines: list[str] = []
         self.digit_labels: list[ctk.CTkLabel] = []
         self.digit_frames: list[ctk.CTkFrame] = []
 
         self._build_ui()
+        self._apply_connection_state(log_change=False)
         self._drain_ui_queue()
         self._start_tray()
         agent_main.controller.set_overlay_handler(lambda ev: self._post_ui(lambda e=ev: self._handle_overlay(e)))
         self._start_services()
+        self._start_network_monitor()
         self._start_update_check()
         self.protocol("WM_DELETE_WINDOW", self._on_close)
 
@@ -635,8 +669,12 @@ class RemoteItApp(ctk.CTk):
         info_card.pack(fill="x", pady=(0, 12))
 
         self._info_row(info_card, "Device", f"{socket.gethostname()} · {platform.system()}", top=True)
-        self._info_row(info_card, "Site", PUBLIC_SITE_URL.replace("https://", "") if self.relay_url else "LAN only")
-        self._info_row(info_card, "LAN", self.lan_url.replace("http://", ""), bottom=True)
+        self.site_val_lbl = self._info_row(
+            info_card, "Site", PUBLIC_SITE_URL.replace("https://", "") if self.relay_url else self._tr("lan_mode_site")
+        )
+        self.lan_val_lbl = self._info_row(
+            info_card, "LAN", self.lan_url.replace("http://", "") if self.has_lan else self._tr("not_connected"), bottom=True
+        )
 
         link_row = ctk.CTkFrame(info_card, fg_color="transparent")
         link_row.pack(fill="x", padx=14, pady=(0, 14))
@@ -653,7 +691,7 @@ class RemoteItApp(ctk.CTk):
             border_color=BORDER,
             text_color=TEXT,
             font=ctk.CTkFont(size=12, weight="bold"),
-            command=lambda: webbrowser.open(PUBLIC_SITE_URL if self.relay_url else self.lan_url),
+            command=self._open_site,
         )
         self.open_site_btn.grid(row=0, column=0, sticky="ew", padx=(0, 5))
 
@@ -825,11 +863,15 @@ class RemoteItApp(ctk.CTk):
         )
         self.quit_btn.pack(side="right")
 
-    def _info_row(self, parent: ctk.CTkFrame, label: str, value: str, top: bool = False, bottom: bool = False) -> None:
+    def _info_row(
+        self, parent: ctk.CTkFrame, label: str, value: str, top: bool = False, bottom: bool = False
+    ) -> ctk.CTkLabel:
         row = ctk.CTkFrame(parent, fg_color="transparent")
         row.pack(fill="x", padx=14, pady=(12 if top else 3, 10 if bottom else 3))
         ctk.CTkLabel(row, text=label, text_color=MUTED, font=ctk.CTkFont(size=12), width=54, anchor="w").pack(side="left")
-        ctk.CTkLabel(row, text=value, text_color=TEXT, font=ctk.CTkFont(family="Consolas", size=11), anchor="e").pack(side="right")
+        val_lbl = ctk.CTkLabel(row, text=value, text_color=TEXT, font=ctk.CTkFont(family="Consolas", size=11), anchor="e")
+        val_lbl.pack(side="right")
+        return val_lbl
 
     def _render_code(self, code: str, flash: bool = False) -> None:
         for lbl, ch in zip(self.digit_labels, _digits(code)):
@@ -838,6 +880,7 @@ class RemoteItApp(ctk.CTk):
             for box in self.digit_frames:
                 box.configure(border_color=MINT)
             self.after(700, lambda: [b.configure(border_color=BORDER_STRONG) for b in self.digit_frames])
+        self._refresh_qr_window()
 
     def _append_log(self, text: str) -> None:
         ts = time.strftime("%H:%M:%S")
@@ -852,17 +895,97 @@ class RemoteItApp(ctk.CTk):
 
         self._post_ui(_update)
 
+    def _apply_connection_state(self, log_change: bool = True) -> None:
+        prev_mode = self._conn_mode
+        new_mode = resolve_connection_mode(
+            self.has_lan, self.has_internet, bool(self.relay_url), self._relay_state
+        )
+        self._conn_mode = new_mode
+
+        if new_mode == "wan":
+            self.status_pill.configure(text="● ONLINE · WAN", text_color=MINT)
+            self.status_wrap.configure(fg_color=MINT_BG, border_color=MINT_BORDER)
+            self.site_val_lbl.configure(text=PUBLIC_SITE_URL.replace("https://", ""), text_color=TEXT)
+        elif new_mode == "lan":
+            self.status_pill.configure(text="● ONLINE · LAN", text_color=MINT)
+            self.status_wrap.configure(fg_color=MINT_BG, border_color=MINT_BORDER)
+            self.site_val_lbl.configure(text=self._tr("lan_mode_site"), text_color=MINT)
+        elif new_mode == "connecting":
+            self.status_pill.configure(text="● CONNECTING…", text_color=WARN)
+            self.status_wrap.configure(fg_color=WARN_BG, border_color=WARN_BORDER)
+            self.site_val_lbl.configure(text=PUBLIC_SITE_URL.replace("https://", ""), text_color=MUTED)
+        else:
+            self.status_pill.configure(text="● OFFLINE · NO NET", text_color=ERR)
+            self.status_wrap.configure(fg_color=ERR_BG, border_color=ERR_BORDER)
+            self.site_val_lbl.configure(text=self._tr("no_network"), text_color=ERR)
+
+        self.lan_val_lbl.configure(
+            text=f"{self.lan_ip}:{self.port}" if self.has_lan else self._tr("not_connected"),
+            text_color=TEXT if self.has_lan else MUTED,
+        )
+
+        if log_change and new_mode != prev_mode:
+            if new_mode == "wan":
+                self._append_log("Switched to WAN mode (internet connected)")
+            elif new_mode == "lan":
+                self._append_log(f"Switched to LAN mode ({self.lan_ip}:{self.port} — no internet)")
+            elif new_mode == "offline":
+                self._append_log("No network detected (offline)")
+
+        self._refresh_qr_window()
+
+    def _start_network_monitor(self) -> None:
+        def _worker() -> None:
+            while not self._shutting_down:
+                try:
+                    lan_ip = get_lan_ip()
+                    has_lan = has_lan_network(lan_ip)
+                    if self._relay_state == "online":
+                        has_net = True
+                    elif has_lan and self.relay_url:
+                        has_net = check_internet(timeout=1.5)
+                    else:
+                        has_net = False
+
+                    changed = (
+                        lan_ip != self.lan_ip
+                        or has_lan != self.has_lan
+                        or has_net != self.has_internet
+                    )
+                    if changed:
+                        def _sync(ip: str = lan_ip, lan: bool = has_lan, net: bool = has_net) -> None:
+                            ip_changed = ip != self.lan_ip and lan
+                            self.lan_ip = ip
+                            self.has_lan = lan
+                            self.lan_url = f"http://{ip}:{self.port}"
+                            self.has_internet = net
+                            if ip_changed:
+                                self._append_log(f"LAN address updated: {self.lan_url}")
+                            self._apply_connection_state(log_change=True)
+
+                        self._post_ui(_sync)
+                except Exception:
+                    pass
+                time.sleep(3.0)
+
+        threading.Thread(target=_worker, name="remoteit-netmon", daemon=True).start()
+
+    def _open_site(self) -> None:
+        if self._conn_mode == "wan" or (self._conn_mode == "connecting" and self.has_internet):
+            webbrowser.open(PUBLIC_SITE_URL)
+        elif self.has_lan:
+            webbrowser.open(self.lan_url)
+        else:
+            self._append_log("No network connected — connect to Wi-Fi or Hotspot first")
+
     def _set_status(self, state: str, code: str | None) -> None:
         def _update() -> None:
+            self._relay_state = state
             if state == "online":
-                self.status_pill.configure(text="● ONLINE · WAN", text_color=MINT)
-                self.status_wrap.configure(fg_color=MINT_BG, border_color=MINT_BORDER)
-            elif state == "connecting":
-                self.status_pill.configure(text="● CONNECTING…", text_color=WARN)
-                self.status_wrap.configure(fg_color=WARN_BG, border_color=WARN_BORDER)
-            else:
-                self.status_pill.configure(text="● OFFLINE", text_color=ERR)
-                self.status_wrap.configure(fg_color=ERR_BG, border_color=ERR_BORDER)
+                self.has_internet = True
+            elif state == "offline":
+                self.has_internet = False
+            self._apply_connection_state(log_change=True)
             if code:
                 self._render_code(code)
 
@@ -870,53 +993,106 @@ class RemoteItApp(ctk.CTk):
         if state == "online" and code:
             self._append_log(f"Connected to WAN relay (code {_fmt_code(code)})")
 
-    def _show_qr(self) -> None:
-        base = PUBLIC_SITE_URL if self.relay_url else self.lan_url.rstrip("/")
-        url = f"{base}/?code={agent_main.active_pin}"
+    def _make_qr_pil(self, url: str) -> object | None:
         try:
             import qrcode  # type: ignore
 
             qr = qrcode.QRCode(border=2, box_size=8)
             qr.add_data(url)
             qr.make(fit=True)
-            pil_img = qr.make_image(fill_color="#08090D", back_color="#FFFFFF").convert("RGB")
+            return qr.make_image(fill_color="#08090D", back_color="#FFFFFF").convert("RGB")
         except Exception as exc:
             self._append_log(f"QR unavailable: {exc}")
+            return None
+
+    def _refresh_qr_window(self) -> None:
+        if self._qr_win is None or not self._qr_win.winfo_exists():
+            return
+        if self._qr_img_lbl is None or self._qr_code_lbl is None or self._qr_mode_lbl is None:
+            return
+        target = build_qr_target(
+            self._conn_mode, PUBLIC_SITE_URL, self.lan_url, agent_main.active_pin, self.has_lan, self.has_internet
+        )
+        if target is None:
+            self._qr_mode_lbl.configure(text=self._tr("qr_no_net"), text_color=ERR)
+            return
+        url, mode_tag, host = target
+        self._qr_code_lbl.configure(text=f"Code: {_fmt_code(agent_main.active_pin)}")
+        self._qr_mode_lbl.configure(text=f"{mode_tag} · {host}", text_color=MINT)
+        if url != self._qr_url:
+            pil_img = self._make_qr_pil(url)
+            if pil_img is not None:
+                self._qr_url = url
+                self._qr_image = ctk.CTkImage(light_image=pil_img, dark_image=pil_img, size=(210, 210))
+                self._qr_img_lbl.configure(image=self._qr_image)
+
+    def _show_qr(self) -> None:
+        # Refresh LAN IP right before creating the QR so hotspot/Wi-Fi switches take effect immediately
+        fresh_ip = get_lan_ip()
+        fresh_lan = has_lan_network(fresh_ip)
+        if fresh_ip != self.lan_ip or fresh_lan != self.has_lan:
+            self.lan_ip = fresh_ip
+            self.has_lan = fresh_lan
+            self.lan_url = f"http://{fresh_ip}:{self.port}"
+            self._apply_connection_state(log_change=True)
+
+        target = build_qr_target(
+            self._conn_mode, PUBLIC_SITE_URL, self.lan_url, agent_main.active_pin, self.has_lan, self.has_internet
+        )
+        if target is None:
+            self._append_log("QR unavailable: no Wi-Fi, hotspot, or internet connection detected")
             return
 
-        if hasattr(self, "_qr_win") and self._qr_win is not None and self._qr_win.winfo_exists():
+        url, mode_tag, host = target
+        pil_img = self._make_qr_pil(url)
+        if pil_img is None:
+            return
+
+        if self._qr_win is not None and self._qr_win.winfo_exists():
             self._qr_win.destroy()
 
         win = ctk.CTkToplevel(self)
         win.title("Scan to Pair — RemoteIt")
         self.update_idletasks()
-        px = self.winfo_rootx() + (self.winfo_width() - 300) // 2
-        py = self.winfo_rooty() + (self.winfo_height() - 360) // 2
-        win.geometry(f"300x360+{max(40, px)}+{max(40, py)}")
+        px = self.winfo_rootx() + (self.winfo_width() - 310) // 2
+        py = self.winfo_rooty() + (self.winfo_height() - 390) // 2
+        win.geometry(f"310x390+{max(40, px)}+{max(40, py)}")
         win.resizable(False, False)
         win.configure(fg_color=BG)
         win.transient(self)
         _apply_windows_dark_titlebar(win)
         _apply_window_icon(win, self._ico)
         self._qr_win = win
+        self._qr_url = url
 
         card = ctk.CTkFrame(win, fg_color="#FFFFFF", corner_radius=16)
-        card.pack(padx=28, pady=(24, 14))
+        card.pack(padx=28, pady=(22, 12))
         self._qr_image = ctk.CTkImage(light_image=pil_img, dark_image=pil_img, size=(210, 210))
-        ctk.CTkLabel(card, image=self._qr_image, text="").pack(padx=10, pady=10)
+        self._qr_img_lbl = ctk.CTkLabel(card, image=self._qr_image, text="")
+        self._qr_img_lbl.pack(padx=10, pady=10)
 
-        ctk.CTkLabel(
+        self._qr_code_lbl = ctk.CTkLabel(
             win,
             text=f"Code: {_fmt_code(agent_main.active_pin)}",
             text_color=TEXT,
             font=ctk.CTkFont(family="Consolas", size=18, weight="bold"),
-        ).pack()
+        )
+        self._qr_code_lbl.pack()
+
+        self._qr_mode_lbl = ctk.CTkLabel(
+            win,
+            text=f"{mode_tag} · {host}",
+            text_color=MINT,
+            font=ctk.CTkFont(family="Consolas", size=11, weight="bold"),
+        )
+        self._qr_mode_lbl.pack(pady=(4, 2))
+
         ctk.CTkLabel(
             win,
-            text="Point your phone camera to connect instantly",
+            text=self._tr("qr_hint_wan" if mode_tag == "WAN" else "qr_hint_lan"),
             text_color=MUTED,
-            font=ctk.CTkFont(size=12),
-        ).pack(pady=(4, 12))
+            font=ctk.CTkFont(size=11),
+        ).pack(pady=(2, 12))
 
     # --- Live On-Screen Overlays ---
 
@@ -1220,11 +1396,13 @@ class RemoteItApp(ctk.CTk):
         )
 
     def _regen_code(self) -> None:
-        if self.relay_url:
+        self._lan_devices = []
+        if self.relay_url and self._relay_state == "online":
             self.regen_event.set()
             self._append_log("Requested new pairing code…")
         else:
             agent_main.active_pin = f"{secrets.randbelow(1_000_000):06d}"
+            self._set_connected_devices(list(self._wan_devices))
             self._render_code(agent_main.active_pin, flash=True)
             self._append_log(f"New LAN code: {_fmt_code(agent_main.active_pin)}")
 
@@ -1247,7 +1425,17 @@ class RemoteItApp(ctk.CTk):
             )
             self._append_log(f"{method} {path} → {status} ({ms}ms)")
 
-        agent_main.on_lan_pair = lambda dev: self._set_connected_devices([dev])
+        def _on_lan_pair(dev: str) -> None:
+            cleaned = str(dev).strip()[:48]
+            if cleaned and cleaned not in self._lan_devices:
+                self._lan_devices = [cleaned, *self._lan_devices[:3]]
+            self._set_connected_devices([*self._wan_devices, *self._lan_devices])
+
+        def _on_wan_clients(devs: list[str]) -> None:
+            self._wan_devices = [str(d).strip()[:48] for d in (devs or []) if str(d).strip()]
+            self._set_connected_devices([*self._wan_devices, *self._lan_devices])
+
+        agent_main.on_lan_pair = _on_lan_pair
 
         if self.relay_url:
             start_relay_thread(
@@ -1261,7 +1449,7 @@ class RemoteItApp(ctk.CTk):
                 clear_logs=agent_main.request_logs.clear,
                 on_status=self._set_status,
                 regen_event=self.regen_event,
-                on_clients=self._set_connected_devices,
+                on_clients=_on_wan_clients,
             )
 
         def _run_lan() -> None:
@@ -1273,7 +1461,10 @@ class RemoteItApp(ctk.CTk):
                 self._append_log(f"LAN server error: {exc}")
 
         threading.Thread(target=_run_lan, name="remoteit-lan", daemon=True).start()
-        self._append_log(f"LAN agent ready on {self.lan_url}")
+        if self.has_lan:
+            self._append_log(f"LAN agent ready on {self.lan_url}")
+        else:
+            self._append_log(f"LAN agent listening on port {self.port} (waiting for network)")
 
     def _tr(self, key: str, **kwargs: object) -> str:
         table = _UI_STRINGS.get(getattr(self, "_lang", "en"), _UI_STRINGS["en"])
@@ -1305,6 +1496,7 @@ class RemoteItApp(ctk.CTk):
                 self.start_min_chk.configure(text=self._tr("start_min"))
             if hasattr(self, "quit_btn") and self.quit_btn is not None:
                 self.quit_btn.configure(text=self._tr("quit"))
+            self._apply_connection_state(log_change=False)
             devs = list(getattr(self, "_connected_devices", []))
             if devs:
                 lbl = self._tr("connected_one", dev=devs[0]) if len(devs) == 1 else self._tr("connected_many", n=len(devs), devs=", ".join(devs[:2]))

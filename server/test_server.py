@@ -142,6 +142,61 @@ class RemoteItServerTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertTrue(any(a["id"] == first["id"] for a in data["apps"]))
 
+    def test_lan_wan_mode_and_qr_selection(self) -> None:
+        from system_control import build_qr_target, has_lan_network, resolve_connection_mode
+
+        self.assertTrue(has_lan_network("192.168.43.15"))
+        self.assertTrue(has_lan_network("172.20.10.3"))
+        self.assertTrue(has_lan_network("10.0.0.12"))
+        self.assertFalse(has_lan_network("127.0.0.1"))
+        self.assertFalse(has_lan_network("169.254.12.34"))
+        self.assertFalse(has_lan_network("0.0.0.0"))
+
+        # Hotspot / Wi-Fi connected, NO internet -> LAN mode & LAN QR
+        mode = resolve_connection_mode(has_lan=True, has_internet=False, relay_enabled=True, relay_state="offline")
+        self.assertEqual(mode, "lan")
+        qr = build_qr_target(mode, "https://remoteit.app", "http://192.168.43.15:8765", "123456", has_lan=True, has_internet=False)
+        self.assertEqual(qr, ("http://192.168.43.15:8765/?code=123456", "LAN", "192.168.43.15:8765"))
+
+        # Even while relay is trying to connect, if there is no internet -> LAN mode immediately
+        mode_conn_no_net = resolve_connection_mode(has_lan=True, has_internet=False, relay_enabled=True, relay_state="connecting")
+        self.assertEqual(mode_conn_no_net, "lan")
+
+        # Both network & internet (relay online) -> WAN mode & WAN QR
+        mode_wan = resolve_connection_mode(has_lan=True, has_internet=True, relay_enabled=True, relay_state="online")
+        self.assertEqual(mode_wan, "wan")
+        qr_wan = build_qr_target(mode_wan, "https://remoteit.app", "http://192.168.43.15:8765", "123456", has_lan=True, has_internet=True)
+        self.assertEqual(qr_wan, ("https://remoteit.app/?code=123456", "WAN", "remoteit.app"))
+
+        # Neither network nor internet -> offline & no QR
+        mode_off = resolve_connection_mode(has_lan=False, has_internet=False, relay_enabled=True, relay_state="offline")
+        self.assertEqual(mode_off, "offline")
+        self.assertIsNone(build_qr_target(mode_off, "https://remoteit.app", "http://127.0.0.1:8765", "123456", has_lan=False, has_internet=False))
+
+    def test_get_lan_ip_prefers_physical_hotspot_over_virtual(self) -> None:
+        import socket as _socket
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        import system_control
+
+        fake_addrs = {
+            "vEthernet (WSL)": [SimpleNamespace(family=_socket.AF_INET, address="172.24.16.1")],
+            "Wi-Fi": [SimpleNamespace(family=_socket.AF_INET, address="192.168.43.15")],
+            "Loopback": [SimpleNamespace(family=_socket.AF_INET, address="127.0.0.1")],
+        }
+        fake_stats = {
+            "vEthernet (WSL)": SimpleNamespace(isup=True),
+            "Wi-Fi": SimpleNamespace(isup=True),
+            "Loopback": SimpleNamespace(isup=True),
+        }
+        fake_psutil = SimpleNamespace(
+            net_if_addrs=lambda: fake_addrs,
+            net_if_stats=lambda: fake_stats,
+        )
+        with patch.object(system_control, "_probe_route_ips", return_value=[]):
+            with patch.dict("sys.modules", {"psutil": fake_psutil}):
+                self.assertEqual(system_control.get_lan_ip(), "192.168.43.15")
+
 
 if __name__ == "__main__":
     unittest.main()

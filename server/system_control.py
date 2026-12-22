@@ -141,14 +141,161 @@ DEFAULT_APPS: list[AppEntry] = [
 ]
 
 
-def get_lan_ip() -> str:
-    """Best-effort detection of the machine's primary LAN IPv4 address."""
+_VIRTUAL_IFACE_RE = re.compile(
+    r"(vethernet|wsl|hyper-v|virtualbox|vbox|vmware|vmnet|docker|^br-|^veth|"
+    r"tailscale|zerotier|hamachi|wireguard|^wg\d|nordlynx|^tun\d|^tap\d|^utun|"
+    r"loopback|bluetooth|npcap|radmin|virtual)",
+    re.IGNORECASE,
+)
+_PHYSICAL_IFACE_RE = re.compile(
+    r"(wi-?fi|wlan|wireless|ethernet|^eth\d|^en\d|^wlp|^enp|local area connection)",
+    re.IGNORECASE,
+)
+
+
+def _is_usable_lan_ip(ip: str) -> bool:
+    """Return True if ip is a routable non-loopback, non-link-local IPv4 address."""
     try:
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-            sock.connect(("8.8.8.8", 80))
-            return sock.getsockname()[0]
+        import ipaddress
+
+        addr = ipaddress.IPv4Address(str(ip).strip())
+        return not (addr.is_loopback or addr.is_link_local or addr.is_unspecified or addr.is_multicast)
+    except Exception:
+        return False
+
+
+def _probe_route_ips() -> list[str]:
+    """Query OS routing table via non-sending UDP connect across public and common LAN gateways."""
+    found: list[str] = []
+    for target in ("8.8.8.8", "1.1.1.1", "192.168.1.1", "192.168.43.1", "172.20.10.1", "10.0.0.1"):
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+                sock.connect((target, 80))
+                ip = sock.getsockname()[0]
+                if _is_usable_lan_ip(ip) and ip not in found:
+                    found.append(ip)
+        except OSError:
+            continue
+    return found
+
+
+def get_lan_ip() -> str:
+    """Best-effort detection of the machine's primary LAN IPv4 address (works even without internet)."""
+    route_ips = _probe_route_ips()
+
+    # Prefer inspecting active UP interfaces via psutil so offline hotspots / local routers work
+    # reliably and virtual adapters (WSL, Hyper-V, VPNs, Docker) don't shadow Wi-Fi/Ethernet.
+    try:
+        import ipaddress
+        import psutil  # type: ignore
+
+        addrs = psutil.net_if_addrs()
+        stats = psutil.net_if_stats()
+        candidates: list[tuple[int, str]] = []
+        for iface, addr_list in addrs.items():
+            st = stats.get(iface)
+            if st is not None and not st.isup:
+                continue
+            for item in addr_list:
+                if item.family != socket.AF_INET:
+                    continue
+                ip = str(item.address or "").strip()
+                if not _is_usable_lan_ip(ip):
+                    continue
+                addr = ipaddress.IPv4Address(ip)
+                score = 0
+                if addr.is_private:
+                    score += 30
+                if ip.startswith(("192.168.", "172.20.10.")):
+                    score += 10
+                if _PHYSICAL_IFACE_RE.search(iface):
+                    score += 25
+                if _VIRTUAL_IFACE_RE.search(iface):
+                    score -= 60
+                if ip in route_ips:
+                    score += 20
+                    if route_ips and ip == route_ips[0]:
+                        score += 10
+                candidates.append((score, ip))
+        if candidates:
+            candidates.sort(key=lambda pair: pair[0], reverse=True)
+            return candidates[0][1]
+    except Exception:
+        pass
+
+    if route_ips:
+        return route_ips[0]
+
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ip = str(info[4][0])
+            if _is_usable_lan_ip(ip):
+                return ip
     except OSError:
-        return "127.0.0.1"
+        pass
+
+    return "127.0.0.1"
+
+
+def has_lan_network(ip: str | None = None) -> bool:
+    """Return True if the machine currently has a usable local network (Wi-Fi/Hotspot/Ethernet) IPv4."""
+    target = ip if ip is not None else get_lan_ip()
+    return _is_usable_lan_ip(target)
+
+
+def check_internet(timeout: float = 2.0) -> bool:
+    """Fast TCP connectivity check to public endpoints without DNS stall on offline hotspots."""
+    for host, port in (("1.1.1.1", 443), ("8.8.8.8", 443)):
+        try:
+            with socket.create_connection((host, port), timeout=timeout):
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def resolve_connection_mode(
+    has_lan: bool,
+    has_internet: bool,
+    relay_enabled: bool,
+    relay_state: str,
+) -> str:
+    """Decide PC app connection mode:
+    - Both network & internet (relay online) -> 'wan'
+    - Network present, no internet (or relay offline/disabled) -> 'lan'
+    - Internet present while relay handshake in flight -> 'connecting'
+    - Neither network nor internet -> 'offline'
+    """
+    if relay_enabled and relay_state == "online":
+        return "wan"
+    if relay_enabled and has_internet and relay_state == "connecting":
+        return "connecting"
+    if has_lan:
+        return "lan"
+    if relay_enabled and has_internet:
+        return "connecting"
+    return "offline"
+
+
+def build_qr_target(
+    mode: str,
+    public_site_url: str,
+    lan_url: str,
+    pin: str,
+    has_lan: bool,
+    has_internet: bool = False,
+) -> tuple[str, str, str] | None:
+    """Return (qr_url, mode_tag, display_host) for the QR code, or None when offline with no network."""
+    pub = public_site_url.strip().rstrip("/")
+    lan = lan_url.strip().rstrip("/")
+    if mode == "wan" or (mode == "connecting" and has_internet):
+        host = pub.replace("https://", "").replace("http://", "")
+        return f"{pub}/?code={pin}", "WAN", host
+    if mode == "lan" or has_lan:
+        host = lan.replace("http://", "").replace("https://", "")
+        return f"{lan}/?code={pin}", "LAN", host
+    return None
+
 
 
 @dataclass
