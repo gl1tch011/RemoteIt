@@ -263,7 +263,7 @@
     'Copy ← PC': 'Al ← PC',
     'Quick Drop · Send File': 'Hızlı Gönder · Dosya',
     'Choose Photo or File': 'Fotoğraf veya Dosya Seç',
-    'Saved straight to PC Downloads · up to 50 MB': 'Doğrudan PC İndirilenler\'e kaydedilir · en fazla 50 MB',
+    'Saved straight to PC Downloads · no size limit': 'Doğrudan PC İndirilenler\'e kaydedilir · boyut sınırı yok',
     'Open automatically on PC': 'PC\'de otomatik aç',
     'System Telemetry': 'Sistem Bilgisi',
     'Device': 'Cihaz',

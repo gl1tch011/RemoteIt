@@ -389,6 +389,30 @@ def upload_file(body: UploadRequest) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+class UploadChunkRequest(BaseModel):
+    upload_id: str
+    filename: str
+    chunk_index: int
+    total_chunks: int
+    data_base64: str
+    open_after: bool = False
+
+
+@app.post("/api/upload/chunk", dependencies=[Depends(require_pin)])
+def upload_file_chunk(body: UploadChunkRequest) -> dict[str, Any]:
+    try:
+        return controller.save_upload_chunk(
+            body.upload_id,
+            body.filename,
+            body.chunk_index,
+            body.total_chunks,
+            body.data_base64,
+            open_after=body.open_after,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @app.post("/api/brightness", dependencies=[Depends(require_pin)])
 def brightness(body: BrightnessRequest) -> dict[str, Any]:
     return controller.set_brightness(body.level)

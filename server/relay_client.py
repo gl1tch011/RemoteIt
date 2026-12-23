@@ -132,6 +132,15 @@ def dispatch_command(
                 str(payload.get("data_base64", "")),
                 open_after=bool(payload.get("open_after", False)),
             )
+        if m == "POST" and path == "/api/upload/chunk":
+            return 200, controller.save_upload_chunk(
+                str(payload.get("upload_id", "")),
+                str(payload.get("filename", "file.bin")),
+                int(payload.get("chunk_index", 0)),
+                int(payload.get("total_chunks", 1)),
+                str(payload.get("data_base64", "")),
+                open_after=bool(payload.get("open_after", False)),
+            )
         if m == "POST" and path == "/api/brightness":
             return 200, controller.set_brightness(int(payload.get("level", 70)))
         if m == "GET" and path == "/api/windows":
@@ -248,7 +257,7 @@ async def _relay_loop(
                 ping_interval=20,
                 ping_timeout=30,
                 compression=None,
-                max_size=100 * 1024 * 1024,
+                max_size=None,
                 max_queue=256,
             ) as ws:
                 try:

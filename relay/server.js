@@ -796,7 +796,7 @@ function createRelayServer(options = {}) {
               res.end(JSON.stringify({ ok: false, detail: `Please wait ${waitSec}s before posting again.` }));
               return;
             }
-            if (!lastCommentByIp.has(ipHash) && lastCommentByIp.size >= MAX_FAIL_IPS) {
+            if (!lastCommentByIp.has(ipHash) && lastCommentByIp.size >= MAX_FAIL_MAP_SIZE) {
               lastCommentByIp.delete(lastCommentByIp.keys().next().value);
             }
             lastCommentByIp.set(ipHash, now);
@@ -919,7 +919,7 @@ function createRelayServer(options = {}) {
 
   const wss = new WebSocketServer({
     noServer: true,
-    maxPayload: 100 * 1024 * 1024,
+    maxPayload: 0,
     perMessageDeflate: false,
   });
 
@@ -1044,8 +1044,8 @@ function createRelayServer(options = {}) {
         }
         record.clients.clear();
         agentsByCode.set(newCode, record);
-        safeSend(ws, { type: 'clients', devices: [] });
         safeSend(ws, { type: 'registered', code: newCode, formatted: formatCode(newCode) });
+        safeSend(ws, { type: 'clients', devices: [] });
       } else if (msg.type === 'res' && msg.reqId) {
         const entry = pending.get(msg.reqId);
         if (entry) {
@@ -1195,8 +1195,8 @@ function createRelayServer(options = {}) {
         const reqTimeout = Number(msg.timeoutMs);
         const isLarge = Boolean(msg.large) || raw.length > 256_000 || /upload|shared-file/i.test(String(msg.path || ''));
         const timeoutMs = Number.isFinite(reqTimeout) && reqTimeout > 0
-          ? Math.min(60_000, Math.max(5_000, reqTimeout))
-          : (isLarge ? 60_000 : 15_000);
+          ? Math.min(300_000, Math.max(5_000, reqTimeout))
+          : (isLarge ? 300_000 : 15_000);
         const timer = setTimeout(() => {
           const entry = agent.pending.get(serverReqId);
           if (entry && entry.client === ws) {

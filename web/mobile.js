@@ -1160,31 +1160,72 @@
     } catch (e) { toast(e.message); }
   });
 
-  // Quick Drop File Upload
+  // Quick Drop File Upload (no size limit — streams >8 MB files in 4 MB chunks)
+  const blobToBase64 = (blob) => new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).split(',')[1] || '');
+    r.onerror = reject;
+    r.readAsDataURL(blob);
+  });
+
   $('mFileInput').addEventListener('change', async (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    if (file.size > 50 * 1024 * 1024) return toast('Max file size is 50 MB');
+    const openAfter = $('mDropOpenChk').checked;
     $('mDropLabel').textContent = `Sending ${file.name}…`;
     if (st.mode === 'simulated') {
       setTimeout(() => { $('mDropLabel').textContent = 'Choose Photo or File'; toast(`Sent ${file.name} (Demo)`); }, 500);
       return;
     }
     try {
-      const b64 = await new Promise((resolve, reject) => {
-        const r = new FileReader();
-        r.onload = () => resolve(String(r.result).split(',')[1] || '');
-        r.onerror = reject;
-        r.readAsDataURL(file);
-      });
-      const res = await sendCmd('POST', '/api/upload', {
-        filename: file.name,
-        data_base64: b64,
-        open_after: $('mDropOpenChk').checked,
-      }, { timeoutMs: 65000, noReconnect: true });
+      const CHUNK_SIZE = 4 * 1024 * 1024; // 4 MB chunks
+      let res;
+      if (file.size <= CHUNK_SIZE * 2) {
+        const b64 = await blobToBase64(file);
+        res = await sendCmd('POST', '/api/upload', {
+          filename: file.name,
+          data_base64: b64,
+          open_after: openAfter,
+        }, { timeoutMs: 300000, noReconnect: true });
+      } else {
+        const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
+        const uploadId = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+        let fallbackSingle = false;
+        for (let idx = 0; idx < totalChunks; idx += 1) {
+          const pct = Math.round((idx / totalChunks) * 100);
+          $('mDropLabel').textContent = `Sending ${file.name} · ${pct}%`;
+          const slice = file.slice(idx * CHUNK_SIZE, Math.min(file.size, (idx + 1) * CHUNK_SIZE));
+          const b64 = await blobToBase64(slice);
+          try {
+            res = await sendCmd('POST', '/api/upload/chunk', {
+              upload_id: uploadId,
+              filename: file.name,
+              chunk_index: idx,
+              total_chunks: totalChunks,
+              data_base64: b64,
+              open_after: openAfter,
+            }, { timeoutMs: 120000, noReconnect: true });
+          } catch (chunkErr) {
+            if (idx === 0 && /404|not found|unknown/i.test(String(chunkErr?.message || ''))) {
+              fallbackSingle = true;
+              break;
+            }
+            throw chunkErr;
+          }
+        }
+        if (fallbackSingle) {
+          $('mDropLabel').textContent = `Sending ${file.name}…`;
+          const b64 = await blobToBase64(file);
+          res = await sendCmd('POST', '/api/upload', {
+            filename: file.name,
+            data_base64: b64,
+            open_after: openAfter,
+          }, { timeoutMs: 300000, noReconnect: true });
+        }
+      }
       vibe([10, 30, 10]);
-      toast(`Saved ${res.filename} to Downloads`);
+      toast(`Saved ${(res && res.filename) || file.name} to Downloads`);
     } catch (err) { toast(err.message); }
     finally { $('mDropLabel').textContent = 'Choose Photo or File'; }
   });

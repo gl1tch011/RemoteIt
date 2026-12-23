@@ -1842,11 +1842,7 @@ class SystemController:
     }
 
     def save_uploaded_file(self, filename: str, data_base64: str, open_after: bool = False) -> dict[str, Any]:
-        if len(data_base64 or "") > 70_000_000:
-            raise ValueError("File exceeds 50 MB limit")
-        raw = base64.b64decode(data_base64, validate=False)
-        if len(raw) > 50 * 1024 * 1024:
-            raise ValueError("File exceeds 50 MB limit")
+        raw = base64.b64decode(data_base64 or "", validate=False)
         base = Path(filename or "file.bin").name
         safe = re.sub(r"[^A-Za-z0-9._ -]", "_", base).strip(" .") or "remoteit_file.bin"
         can_open = bool(open_after) and Path(safe).suffix.lower() in self._SAFE_OPEN_EXTS
@@ -1874,6 +1870,65 @@ class SystemController:
             except Exception:
                 pass
         return {"ok": True, "filename": dest.name, "size": len(raw), "path": str(dest), "opened": opened}
+
+    def save_upload_chunk(
+        self,
+        upload_id: str,
+        filename: str,
+        chunk_index: int,
+        total_chunks: int,
+        data_base64: str,
+        open_after: bool = False,
+    ) -> dict[str, Any]:
+        safe_id = re.sub(r"[^A-Za-z0-9_-]", "", str(upload_id or ""))[:48]
+        if not safe_id:
+            raise ValueError("Invalid upload_id")
+        if total_chunks < 1 or chunk_index < 0 or chunk_index >= total_chunks:
+            raise ValueError("Invalid chunk index")
+        raw = base64.b64decode(data_base64 or "", validate=False)
+        base = Path(filename or "file.bin").name
+        safe = re.sub(r"[^A-Za-z0-9._ -]", "_", base).strip(" .") or "remoteit_file.bin"
+        is_last = chunk_index == total_chunks - 1
+        can_open = bool(open_after) and Path(safe).suffix.lower() in self._SAFE_OPEN_EXTS
+        if self.dry_run:
+            return {
+                "ok": True,
+                "done": is_last,
+                "chunk_index": chunk_index,
+                "filename": safe,
+                "size": len(raw),
+                "path": f"Downloads/{safe}",
+                "opened": is_last and can_open,
+            }
+        downloads = Path.home() / "Downloads"
+        downloads.mkdir(parents=True, exist_ok=True)
+        part = downloads / f".remoteit_upload_{safe_id}.part"
+        mode = "wb" if chunk_index == 0 else "ab"
+        with part.open(mode) as fh:
+            fh.write(raw)
+        if not is_last:
+            return {"ok": True, "done": False, "chunk_index": chunk_index}
+        dest = downloads / safe
+        stem, suffix = dest.stem, dest.suffix
+        idx = 1
+        while dest.exists():
+            dest = downloads / f"{stem} ({idx}){suffix}"
+            idx += 1
+        part.replace(dest)
+        total_size = dest.stat().st_size
+        opened = False
+        if can_open:
+            try:
+                if SYSTEM == "Windows":
+                    os.startfile(str(dest))  # type: ignore[attr-defined]
+                elif SYSTEM == "Darwin":
+                    self._run_quiet(["open", str(dest)])
+                else:
+                    self._run_quiet(["xdg-open", str(dest)])
+                opened = True
+            except Exception:
+                pass
+        return {"ok": True, "done": True, "filename": dest.name, "size": total_size, "path": str(dest), "opened": opened}
 
     # --- Screen Brightness ---
 
@@ -2581,8 +2636,6 @@ class SystemController:
     # --- Reverse Drop (PC -> Phone File Sharing) ---
 
     def set_shared_file(self, filename: str, data_bytes: bytes) -> dict[str, Any]:
-        if len(data_bytes) > 50 * 1024 * 1024:
-            raise ValueError("File exceeds 50 MB limit")
         base = Path(filename or "file.bin").name
         safe = re.sub(r"[^A-Za-z0-9._ -]", "_", base).strip(" .") or "remoteit_file.bin"
         file_id = os.urandom(6).hex()
