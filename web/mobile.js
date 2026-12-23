@@ -59,6 +59,7 @@
     timer: { active: false, action: null, total: 0, remaining: 0 },
     pomodoro: { active: false, label: '', remaining: 0 },
     autoScreen: false,
+    screenQuality: localStorage.getItem('remoteit_screen_qual') || 'balanced',
     activeTab: 'remote',
     e2ee: false,
     mixerOpen: false,
@@ -625,14 +626,15 @@
     try {
       if (!silent) toast('Capturing…');
       let src = null;
+      const q = encodeURIComponent(st.screenQuality || 'balanced');
       if (st.mode === 'lan') {
-        const r = await fetch(`${st.lanUrl}/api/screen?t=${Date.now()}`, { headers: { 'X-RemoteIt-Pin': st.pin } });
+        const r = await fetch(`${st.lanUrl}/api/screen?q=${q}&t=${Date.now()}`, { headers: { 'X-RemoteIt-Pin': st.pin } });
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         const blob = await r.blob();
         if (st.lastScreenUrl && st.lastScreenUrl.startsWith('blob:')) URL.revokeObjectURL(st.lastScreenUrl);
         src = URL.createObjectURL(blob);
       } else {
-        const d = await sendCmd('GET', '/api/screen', undefined, { timeoutMs: 20000, noReconnect: true });
+        const d = await sendCmd('GET', `/api/screen?q=${q}`, undefined, { timeoutMs: 20000, noReconnect: true });
         if (d.image_base64) src = `data:image/jpeg;base64,${d.image_base64}`;
       }
       if (src) {
@@ -1386,6 +1388,27 @@
   $('mUnpairBtn').addEventListener('click', unpair);
   $('mUnpairTop').addEventListener('click', unpair);
   $('mRefreshScreenBtn').addEventListener('click', () => captureScreen(false));
+  const QUAL_ORDER = ['fast', 'balanced', 'hd'];
+  const QUAL_LABEL = { fast: 'Fast', balanced: 'Bal', hd: 'HD' };
+  const syncScreenQualBtn = () => {
+    const b = $('mScreenQualBtn');
+    if (!b) return;
+    b.textContent = QUAL_LABEL[st.screenQuality] || 'Bal';
+    b.classList.toggle('is-on', st.screenQuality === 'hd');
+  };
+  syncScreenQualBtn();
+  if ($('mScreenQualBtn')) {
+    $('mScreenQualBtn').addEventListener('click', () => {
+      vibe(8);
+      const idx = QUAL_ORDER.indexOf(st.screenQuality);
+      st.screenQuality = QUAL_ORDER[(idx + 1) % QUAL_ORDER.length];
+      try { localStorage.setItem('remoteit_screen_qual', st.screenQuality); } catch {}
+      syncScreenQualBtn();
+      toast(`Screen quality: ${st.screenQuality.toUpperCase()}`);
+      if (st.paired) captureScreen(true);
+    });
+  }
+
   $('mAutoScreenBtn').addEventListener('click', () => {
     st.autoScreen = !st.autoScreen;
     if (st.autoScreen && st.autoCam && typeof stopAutoCam === 'function') stopAutoCam();
@@ -1393,11 +1416,15 @@
     if (st.autoScreen) captureScreen(true);
   });
 
-  // Auto-screen loop (high-rate: 450ms on WAN, 220ms on LAN; guarded by screenBusy)
+  // Auto-screen loop (adaptive by quality mode; guarded by screenBusy)
   let lastAutoScreenAt = 0;
   setInterval(() => {
     if (!st.paired || st.mode === 'simulated' || !st.autoScreen || st.activeTab !== 'screen' || st.reconnecting || document.hidden) return;
-    const gap = st.mode === 'lan' ? 220 : 450;
+    const isFast = st.screenQuality === 'fast';
+    const isHd = st.screenQuality === 'hd';
+    const gap = st.mode === 'lan'
+      ? (isFast ? 160 : isHd ? 380 : 220)
+      : (isFast ? 320 : isHd ? 750 : 450);
     if (Date.now() - lastAutoScreenAt < gap) return;
     lastAutoScreenAt = Date.now();
     captureScreen(true);
@@ -2183,22 +2210,67 @@
     } catch (e) { toast(e.message); }
   });
 
-  // --- Reverse Drop (PC -> Phone Download) ---
+  // --- Reverse Drop (PC -> Phone Download, chunked for large files) ---
   $('mRevDropBtn').addEventListener('click', async () => {
+    const btn = $('mRevDropBtn');
+    const origText = btn ? btn.textContent : 'Download';
     vibe(10);
     toast('Downloading…');
+    if (btn) btn.disabled = true;
     try {
-      const d = await sendCmd('GET', '/api/shared-file/download', undefined, { timeoutMs: 65000, noReconnect: true });
-      const bytes = bytesFromB64(d.data_base64);
-      const blob = new Blob([bytes], { type: 'application/octet-stream' });
+      const CHUNK_SIZE = 4 * 1024 * 1024;
+      const expectedSize = Number(st.sharedFile?.size || 0);
+      let filename = st.sharedFile?.filename || 'remoteit_file';
+      let blob;
+      if (expectedSize > CHUNK_SIZE * 2) {
+        const parts = [];
+        let offset = 0;
+        let fallbackSingle = false;
+        while (true) {
+          const pct = expectedSize > 0 ? Math.min(99, Math.round((offset / expectedSize) * 100)) : 0;
+          if (btn) btn.textContent = `${pct}%`;
+          let c;
+          try {
+            c = await sendCmd('GET', `/api/shared-file/chunk?offset=${offset}&length=${CHUNK_SIZE}`, undefined, { timeoutMs: 120000, noReconnect: true });
+          } catch (chunkErr) {
+            if (offset === 0 && /404|not found|unknown/i.test(String(chunkErr?.message || ''))) {
+              fallbackSingle = true;
+              break;
+            }
+            throw chunkErr;
+          }
+          if (c.filename) filename = c.filename;
+          if (c.data_base64) parts.push(bytesFromB64(c.data_base64));
+          offset += Number(c.length || 0);
+          if (c.eof || !c.length) break;
+        }
+        if (fallbackSingle) {
+          if (btn) btn.textContent = '…';
+          const d = await sendCmd('GET', '/api/shared-file/download', undefined, { timeoutMs: 300000, noReconnect: true });
+          filename = d.filename || filename;
+          blob = new Blob([bytesFromB64(d.data_base64)], { type: 'application/octet-stream' });
+        } else {
+          blob = new Blob(parts, { type: 'application/octet-stream' });
+        }
+      } else {
+        const d = await sendCmd('GET', '/api/shared-file/download', undefined, { timeoutMs: 300000, noReconnect: true });
+        filename = d.filename || filename;
+        blob = new Blob([bytesFromB64(d.data_base64)], { type: 'application/octet-stream' });
+      }
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = d.filename || 'remoteit_file';
+      a.download = filename;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 5000);
-      toast(`Saved ${d.filename}`);
+      toast(`Saved ${filename}`);
     } catch (e) { toast(e.message); }
+    finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = origText;
+      }
+    }
   });
   $('mRevDropClear').addEventListener('click', async () => {
     st.sharedFile = null;

@@ -2635,18 +2635,27 @@ class SystemController:
 
     # --- Reverse Drop (PC -> Phone File Sharing) ---
 
-    def set_shared_file(self, filename: str, data_bytes: bytes) -> dict[str, Any]:
+    def set_shared_file(self, filename: str, data_bytes: bytes | None = None, file_path: str | Path | None = None) -> dict[str, Any]:
         base = Path(filename or "file.bin").name
         safe = re.sub(r"[^A-Za-z0-9._ -]", "_", base).strip(" .") or "remoteit_file.bin"
         file_id = os.urandom(6).hex()
+        p = Path(file_path) if file_path is not None else None
+        if p is not None and p.is_file():
+            size = p.stat().st_size
+            raw_data = None
+        else:
+            raw_data = data_bytes or b""
+            size = len(raw_data)
+            p = None
         with self._lock:
             self._shared_file = {
                 "id": file_id,
                 "filename": safe,
-                "size": len(data_bytes),
-                "data": data_bytes,
+                "size": size,
+                "data": raw_data,
+                "path": p,
             }
-        return {"available": True, "id": file_id, "filename": safe, "size": len(data_bytes)}
+        return {"available": True, "id": file_id, "filename": safe, "size": size}
 
     def get_shared_file_meta(self) -> dict[str, Any]:
         with self._lock:
@@ -2660,11 +2669,40 @@ class SystemController:
             sf = self._shared_file
             if not sf:
                 return None
+            p = sf.get("path")
+            raw = p.read_bytes() if (p is not None and p.is_file()) else (sf.get("data") or b"")
             return {
                 "id": sf["id"],
                 "filename": sf["filename"],
-                "size": sf["size"],
-                "data_base64": base64.b64encode(sf["data"]).decode("ascii"),
+                "size": len(raw),
+                "data_base64": base64.b64encode(raw).decode("ascii"),
+            }
+
+    def get_shared_file_chunk(self, offset: int = 0, length: int = 4 * 1024 * 1024) -> dict[str, Any] | None:
+        with self._lock:
+            sf = self._shared_file
+            if not sf:
+                return None
+            total_size = int(sf["size"])
+            off = max(0, min(int(offset), total_size))
+            req_len = max(1, min(int(length), 8 * 1024 * 1024))
+            p = sf.get("path")
+            if p is not None and p.is_file():
+                with p.open("rb") as fh:
+                    fh.seek(off)
+                    chunk = fh.read(req_len)
+            else:
+                raw = sf.get("data") or b""
+                chunk = raw[off : off + req_len]
+            next_off = off + len(chunk)
+            return {
+                "id": sf["id"],
+                "filename": sf["filename"],
+                "size": total_size,
+                "offset": off,
+                "length": len(chunk),
+                "eof": next_off >= total_size,
+                "data_base64": base64.b64encode(chunk).decode("ascii"),
             }
 
     def clear_shared_file(self) -> dict[str, Any]:

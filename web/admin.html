@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RemoteIt · Reviews Admin</title>
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="theme-color" content="#08090d" />
+  <style>
+    :root {
+      --bg: #08090d;
+      --panel: rgba(17, 20, 28, 0.84);
+      --border: rgba(255, 255, 255, 0.09);
+      --ink: #f4f6f9;
+      --muted: #9aa3b2;
+      --mint: #76dcb4;
+      --danger: #f87171;
+      --star: #ffb627;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: radial-gradient(900px 500px at 50% -10%, rgba(118, 220, 180, 0.09), transparent), var(--bg);
+      color: var(--ink);
+      font-family: Inter, system-ui, -apple-system, sans-serif;
+      padding: 28px 18px 60px;
+    }
+    .wrap { max-width: 860px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+    .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; letter-spacing: -0.02em; }
+    .pill {
+      font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--mint); background: rgba(118, 220, 180, 0.12); border: 1px solid rgba(118, 220, 180, 0.28);
+      padding: 3px 9px; border-radius: 999px;
+    }
+    .card {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 16px;
+      padding: 20px; backdrop-filter: blur(14px);
+    }
+    .login-row { display: flex; gap: 10px; flex-wrap: wrap; }
+    input[type="password"] {
+      flex: 1 1 240px; padding: 11px 14px; border-radius: 10px;
+      background: rgba(8, 10, 16, 0.85); border: 1px solid var(--border); color: var(--ink);
+      font-size: 14px; outline: none;
+    }
+    input[type="password"]:focus { border-color: rgba(118, 220, 180, 0.55); }
+    button {
+      cursor: pointer; border: 0; border-radius: 10px; padding: 10px 16px;
+      font-size: 13px; font-weight: 600; font-family: inherit; transition: opacity 0.15s ease, transform 0.12s ease;
+    }
+    button:active { transform: scale(0.98); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-primary { background: var(--mint); color: #07130e; }
+    .btn-ghost { background: rgba(255, 255, 255, 0.07); color: var(--ink); border: 1px solid var(--border); }
+    .btn-danger { background: rgba(248, 113, 113, 0.15); color: #fca5a5; border: 1px solid rgba(248, 113, 113, 0.32); padding: 7px 12px; font-size: 12px; }
+    .btn-unban { background: rgba(118, 220, 180, 0.14); color: var(--mint); border: 1px solid rgba(118, 220, 180, 0.3); padding: 7px 12px; font-size: 12px; }
+    .status { font-size: 13px; color: var(--muted); margin-top: 10px; min-height: 18px; }
+    .status.err { color: var(--danger); }
+    .status.ok { color: var(--mint); }
+    .sec-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; gap: 10px; }
+    .sec-head h2 { margin: 0; font-size: 16px; font-weight: 700; }
+    .list { display: flex; flex-direction: column; gap: 10px; }
+    .item {
+      display: flex; align-items: flex-start; justify-content: space-between; gap: 14px;
+      padding: 13px 14px; border-radius: 12px; background: rgba(8, 10, 16, 0.62); border: 1px solid var(--border);
+    }
+    .item-main { min-width: 0; flex: 1; }
+    .item-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); margin-bottom: 6px; }
+    .item-meta strong { color: var(--ink); font-size: 13.5px; }
+    .stars { color: var(--star); letter-spacing: 1px; }
+    .stars.low { color: var(--danger); }
+    .item-text { margin: 0; font-size: 13.5px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; color: rgba(244, 246, 249, 0.9); }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+    .empty { margin: 0; padding: 16px; text-align: center; color: var(--muted); font-size: 13px; border: 1px dashed var(--border); border-radius: 12px; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="top">
+      <div class="brand">
+        <span>RemoteIt</span>
+        <span class="pill">Admin</span>
+      </div>
+      <div style="display:flex;gap:8px">
+        <button type="button" id="refreshBtn" class="btn-ghost" hidden>Refresh</button>
+        <button type="button" id="logoutBtn" class="btn-ghost" hidden>Lock</button>
+        <a href="/" class="btn-ghost" style="text-decoration:none;display:inline-flex;align-items:center;padding:8px 14px;border-radius:10px;font-size:13px">← Site</a>
+      </div>
+    </div>
+
+    <section id="authCard" class="card">
+      <div class="sec-head">
+        <h2>Admin Key Required</h2>
+      </div>
+      <form id="authForm" class="login-row">
+        <input type="password" id="keyInput" placeholder="Enter ADMIN_KEY…" autocomplete="current-password" required />
+        <button type="submit" class="btn-primary" id="unlockBtn">Unlock</button>
+      </form>
+      <div id="authStatus" class="status"></div>
+    </section>
+
+    <section id="commentsCard" class="card" hidden>
+      <div class="sec-head">
+        <h2>Public Reviews (<span id="commentsCount">0</span>)</h2>
+      </div>
+      <div id="commentsList" class="list"></div>
+    </section>
+
+    <section id="bansCard" class="card" hidden>
+      <div class="sec-head">
+        <h2>Banned Users (<span id="bansCount">0</span>)</h2>
+      </div>
+      <div id="bansList" class="list"></div>
+    </section>
+  </div>
+
+  <script>
+    (() => {
+      const API_BASE = (location.hostname.endsWith('.run.app') || location.hostname.endsWith('.cloud.run'))
+        ? location.origin
+        : 'https://remoteit-relay.cloud.run';
+
+      const $ = (id) => document.getElementById(id);
+      let adminKey = '';
+      try { adminKey = sessionStorage.getItem('remoteit_admin_key') || ''; } catch {}
+
+      const setStatus = (msg, cls = '') => {
+        const el = $('authStatus');
+        el.textContent = msg || '';
+        el.className = `status${cls ? ` ${cls}` : ''}`;
+      };
+
+      const renderData = (comments, bans) => {
+        $('commentsCount').textContent = String(comments.length);
+        $('bansCount').textContent = String(bans.length);
+
+        const cList = $('commentsList');
+        cList.innerHTML = '';
+        if (!comments.length) {
+          cList.innerHTML = '<p class="empty">No comments yet.</p>';
+        } else {
+          for (const c of comments) {
+            const row = document.createElement('div');
+            row.className = 'item';
+            const main = document.createElement('div');
+            main.className = 'item-main';
+            const meta = document.createElement('div');
+            meta.className = 'item-meta';
+            const author = document.createElement('strong');
+            author.textContent = c.author || 'Anonymous';
+            meta.appendChild(author);
+            const st = Number(c.stars) || 0;
+            if (st >= 1 && st <= 5) {
+              const sEl = document.createElement('span');
+              sEl.className = `stars${st === 1 ? ' low' : ''}`;
+              sEl.textContent = '★'.repeat(st) + '☆'.repeat(5 - st);
+              meta.appendChild(sEl);
+            }
+            const time = document.createElement('span');
+            time.textContent = c.createdAt ? new Date(c.createdAt).toLocaleString() : '';
+            meta.appendChild(time);
+            const txt = document.createElement('p');
+            txt.className = 'item-text';
+            txt.textContent = c.text || '';
+            main.appendChild(meta);
+            main.appendChild(txt);
+
+            const del = document.createElement('button');
+            del.type = 'button';
+            del.className = 'btn-danger';
+            del.textContent = 'Delete';
+            del.addEventListener('click', async () => {
+              del.disabled = true;
+              try {
+                const r = await fetch(`${API_BASE}/api/admin/comments`, {
+                  method: 'DELETE',
+                  headers: { 'Content-Type': 'application/json', 'X-Admin-Key': adminKey },
+                  body: JSON.stringify({ id: c.id }),
+                });
+                const d = await r.json().catch(() => ({}));
+                if (!r.ok) throw new Error(d.detail || 'Delete failed');
+                renderData(d.comments || [], bans);
+              } catch (e) {
+                alert(e.message);
+                del.disabled = false;
+              }
+            });
+
+            row.appendChild(main);
+            row.appendChild(del);
+            cList.appendChild(row);
+          }
+        }
+
+        const bList = $('bansList');
+        bList.innerHTML = '';
+        if (!bans.length) {
+          bList.innerHTML = '<p class="empty">No banned IPs.</p>';
+        } else {
+          for (const b of bans) {
+            const row = document.createElement('div');
+            row.className = 'item';
+            const main = document.createElement('div');
+            main.className = 'item-main';
+            const meta = document.createElement('div');
+            meta.className = 'item-meta';
+            const hash = document.createElement('strong');
+            hash.className = 'mono';
+            hash.textContent = b.ipHash;
+            const reason = document.createElement('span');
+            reason.textContent = `Reason: ${b.reason || 'profanity'}`;
+            const time = document.createElement('span');
+            time.textContent = b.bannedAt ? new Date(b.bannedAt).toLocaleString() : '';
+            meta.appendChild(hash);
+            meta.appendChild(reason);
+            meta.appendChild(time);
+            main.appendChild(meta);
+
+            const unban = document.createElement('button');
+            unban.type = 'button';
+            unban.className = 'btn-unban';
+            unban.textContent = 'Unban';
+            unban.addEventListener('click', async () => {
+              unban.disabled = true;
+              try {
+                const r = await fetch(`${API_BASE}/api/admin/bans`, {
+                  method: 'DELETE',
+                  headers: { 'Content-Type': 'application/json', 'X-Admin-Key': adminKey },
+                  body: JSON.stringify({ ipHash: b.ipHash }),
+                });
+                const d = await r.json().catch(() => ({}));
+                if (!r.ok) throw new Error(d.detail || 'Unban failed');
+                renderData(comments, d.bans || []);
+              } catch (e) {
+                alert(e.message);
+                unban.disabled = false;
+              }
+            });
+
+            row.appendChild(main);
+            row.appendChild(unban);
+            bList.appendChild(row);
+          }
+        }
+      };
+
+      const loadAdmin = async (key) => {
+        setStatus('Connecting…');
+        try {
+          const r = await fetch(`${API_BASE}/api/admin/comments`, {
+            headers: { 'X-Admin-Key': key },
+          });
+          const d = await r.json().catch(() => ({}));
+          if (!r.ok) {
+            setStatus(d.detail || `Error HTTP ${r.status}`, 'err');
+            return false;
+          }
+          adminKey = key;
+          try { sessionStorage.setItem('remoteit_admin_key', key); } catch {}
+          $('authCard').hidden = true;
+          $('commentsCard').hidden = false;
+          $('bansCard').hidden = false;
+          $('refreshBtn').hidden = false;
+          $('logoutBtn').hidden = false;
+          renderData(d.comments || [], d.bans || []);
+          return true;
+        } catch (e) {
+          setStatus('Network error — could not reach relay.', 'err');
+          return false;
+        }
+      };
+
+      $('authForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const k = $('keyInput').value.trim();
+        if (!k) return;
+        $('unlockBtn').disabled = true;
+        await loadAdmin(k);
+        $('unlockBtn').disabled = false;
+      });
+
+      $('refreshBtn').addEventListener('click', () => { if (adminKey) loadAdmin(adminKey); });
+      $('logoutBtn').addEventListener('click', () => {
+        adminKey = '';
+        try { sessionStorage.removeItem('remoteit_admin_key'); } catch {}
+        $('keyInput').value = '';
+        $('authCard').hidden = false;
+        $('commentsCard').hidden = true;
+        $('bansCard').hidden = true;
+        $('refreshBtn').hidden = true;
+        $('logoutBtn').hidden = true;
+        setStatus('Locked.');
+      });
+
+      if (adminKey) loadAdmin(adminKey);
+    })();
+  </script>
+</body>
+</html>

@@ -291,8 +291,15 @@ def cancel_timer() -> dict[str, Any]:
 
 
 @app.get("/api/screen", dependencies=[Depends(require_pin)])
-def screen_snapshot() -> Response:
-    frame = controller.capture_screen_jpeg()
+def screen_snapshot(q: str = "balanced") -> Response:
+    mode = (q or "balanced").lower()
+    if mode == "fast":
+        mw, qual = 640, 38
+    elif mode == "hd":
+        mw, qual = 1440, 76
+    else:
+        mw, qual = 960, 52
+    frame = controller.capture_screen_jpeg(max_width=mw, quality=qual)
     if frame is None:
         raise HTTPException(status_code=503, detail="Screen capture unavailable in this environment")
     return Response(content=frame, media_type="image/jpeg")
@@ -577,6 +584,14 @@ def shared_file_meta() -> dict[str, Any]:
 @app.get("/api/shared-file/download", dependencies=[Depends(require_pin)])
 def shared_file_download() -> dict[str, Any]:
     data = controller.get_shared_file_data()
+    if data is None:
+        raise HTTPException(status_code=404, detail="No file currently shared")
+    return data
+
+
+@app.get("/api/shared-file/chunk", dependencies=[Depends(require_pin)])
+def shared_file_chunk(offset: int = 0, length: int = 4 * 1024 * 1024) -> dict[str, Any]:
+    data = controller.get_shared_file_chunk(offset=offset, length=length)
     if data is None:
         raise HTTPException(status_code=404, detail="No file currently shared")
     return data

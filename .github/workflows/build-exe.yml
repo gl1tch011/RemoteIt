@@ -108,16 +108,15 @@ jobs:
             "Unsigned open-source build (no commercial code-signing certificate configured yet). If Windows SmartScreen warns, click More info → Run anyway, or verify the SHA-256 below / run server/desktop_app.py directly from source."
           }
           $notes = @(
-            "Standalone Windows executable (v1.3.0) — no Python or installation required."
+            "Standalone Windows executable (v1.3.1) — no Python or installation required."
             "Double-click **RemoteIt.exe** and enter the 6-digit pairing code on https://remoteit.app"
             ""
-            "### What's new in v1.3.0"
-            "- Universal multilingual Voice Assistant (Auto + 15 languages, 5-alternative matching)"
-            "- Full Turkish & English (`TR / EN`) UI across main site, mobile controller, and desktop app"
-            "- Exact Windows master volume (`pycaw` 2025+ COM-safe) and 3-layer screen brightness (`Dxva2` + WMI + GDI gamma)"
-            "- Live connected phone name in desktop app with 1-click disconnect + Start in tray option"
-            "- SHA-256 verified 1-click Auto-Updater"
-            "- Full PWA installability, flicker-free live screen, and 60-minute Cloud Run WebSocket stability"
+            "### What's new in v1.3.1"
+            "- **Unlimited File Transfers (Both Ways):** Removed 50 MB cap on Send to PC (Quick Drop) and PC → Phone (Reverse Drop) with 4 MB chunked streaming and live progress %"
+            "- **4× Faster Input & Streaming:** Boosted packet throughput, touchpad/Air Laser flush rates, live volume/brightness sliders, and faster auto-screen/webcam refresh"
+            "- **Live Screen Quality Modes:** 1-tap `Fast / Bal / HD` quality switcher for slow cellular or crisp Wi-Fi viewing"
+            "- **Security Hardening:** Removed Trusted Device auto-reconnect; all sessions require the active 6-digit pairing code"
+            "- **Community Reviews & Moderation:** Public reviews on remoteit.app with profanity auto-ban, 1-star email alerts, and hidden Admin Panel"
             ""
             "- **Status:** $sigNote"
             "- **SHA-256:** ``$hash``"
@@ -131,6 +130,6 @@ jobs:
           git tag -f $tag
           git push -f origin $tag
           gh release create $tag dist/RemoteIt.exe dist/RemoteIt.exe.sha256 `
-            --title "RemoteIt Desktop v1.3.0" `
+            --title "RemoteIt Desktop v1.3.1" `
             --notes $notes `
             --latest

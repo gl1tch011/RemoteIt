@@ -27,6 +27,7 @@ before(async () => {
   relay = createRelayServer({
     disableEmailAlerts: true,
     commentCooldownMs: 0,
+    adminKey: 'test-secret-admin-key',
     onOneStarAlert: (entry) => oneStarAlerts.push(entry),
   });
   await new Promise((resolve) => relay.server.listen(0, '127.0.0.1', resolve));
@@ -231,5 +232,51 @@ test('comments are public, profanity bans IP, and 1-star reviews trigger owner a
   assert.strictEqual(oneStarAlerts.length, 2);
   assert.strictEqual(oneStarAlerts[1].source, 'rating');
 });
+
+test('admin panel requires key and can delete comments and unban IPs', async () => {
+  // Missing / wrong key -> 401
+  const unauth = await fetch(`http://127.0.0.1:${port}/api/admin/comments`);
+  assert.strictEqual(unauth.status, 401);
+
+  const wrong = await fetch(`http://127.0.0.1:${port}/api/admin/comments`, {
+    headers: { 'X-Admin-Key': 'wrong-key' },
+  });
+  assert.strictEqual(wrong.status, 401);
+
+  // Authorized -> lists comments & bans from previous test
+  const ok = await fetch(`http://127.0.0.1:${port}/api/admin/comments`, {
+    headers: { 'X-Admin-Key': 'test-secret-admin-key' },
+  });
+  assert.strictEqual(ok.status, 200);
+  const data = await ok.json();
+  assert.strictEqual(data.ok, true);
+  assert.ok(data.comments.length >= 1);
+  assert.ok(data.bans.length >= 1);
+
+  // Delete a comment
+  const targetId = data.comments[0].id;
+  const delC = await fetch(`http://127.0.0.1:${port}/api/admin/comments`, {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json', 'X-Admin-Key': 'test-secret-admin-key' },
+    body: JSON.stringify({ id: targetId }),
+  });
+  assert.strictEqual(delC.status, 200);
+  const delCData = await delC.json();
+  assert.strictEqual(delCData.deleted, 1);
+  assert.strictEqual(delCData.comments.some((c) => c.id === targetId), false);
+
+  // Unban an IP
+  const targetHash = data.bans[0].ipHash;
+  const delB = await fetch(`http://127.0.0.1:${port}/api/admin/bans`, {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json', 'X-Admin-Key': 'test-secret-admin-key' },
+    body: JSON.stringify({ ipHash: targetHash }),
+  });
+  assert.strictEqual(delB.status, 200);
+  const delBData = await delB.json();
+  assert.strictEqual(delBData.unbanned, true);
+  assert.strictEqual(delBData.bans.some((b) => b.ipHash === targetHash), false);
+});
+
 
 

@@ -166,8 +166,19 @@ function createRelayServer(options = {}) {
   const lastCommentByIp = new Map();
   const COMMENT_COOLDOWN_MS = options.commentCooldownMs ?? 10_000;
   const ALERT_EMAIL = String(options.alertEmail ?? process.env.ALERT_EMAIL ?? 'rsulovbabk3@gmail.com').trim();
+  const ADMIN_KEY = String(options.adminKey ?? process.env.ADMIN_KEY ?? '').trim();
   const DISABLE_EMAIL_ALERTS = Boolean(options.disableEmailAlerts) || process.env.ALERT_EMAIL_ENABLED === 'false';
   const onOneStarAlert = typeof options.onOneStarAlert === 'function' ? options.onOneStarAlert : null;
+
+  function isAdminAuthorized(req) {
+    if (!ADMIN_KEY) return false;
+    const provided = String(req.headers['x-admin-key'] || '').trim();
+    if (!provided) return false;
+    const a = Buffer.from(provided);
+    const b = Buffer.from(ADMIN_KEY);
+    if (a.length !== b.length) return false;
+    return crypto.timingSafeEqual(a, b);
+  }
 
   const FS_PROJECT = (process.env.FIRESTORE_PROJECT || '').trim();
   const FS_DATABASE = (process.env.FIRESTORE_DATABASE || 'remoteit-db').trim();
@@ -586,8 +597,8 @@ function createRelayServer(options = {}) {
 
     if (req.method === 'OPTIONS') {
       res.setHeader('Access-Control-Allow-Origin', '*');
-      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, HEAD, OPTIONS');
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, HEAD, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Admin-Key');
       res.writeHead(204);
       res.end();
       return;
@@ -855,6 +866,99 @@ function createRelayServer(options = {}) {
       return;
     }
 
+    if (urlPath === '/api/admin/comments' || urlPath === '/api/admin/bans') {
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Cache-Control', 'no-store');
+      if (!ADMIN_KEY) {
+        res.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, detail: 'Admin panel is not configured on this server.' }));
+        return;
+      }
+      if (!isAdminAuthorized(req)) {
+        res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, detail: 'Invalid admin key.' }));
+        return;
+      }
+      const listBans = () => [...bannedIps.entries()].map(([ipHash, info]) => ({
+        ipHash,
+        bannedAt: info && info.bannedAt ? info.bannedAt : '',
+        reason: info && info.reason ? info.reason : 'profanity',
+      }));
+
+      if (urlPath === '/api/admin/comments' && (req.method === 'GET' || req.method === 'HEAD')) {
+        ensureCommentsLoaded(5_000).then(() => {
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(req.method === 'HEAD' ? undefined : JSON.stringify({
+            ok: true,
+            comments: commentsList,
+            bans: listBans(),
+          }));
+        });
+        return;
+      }
+
+      if (req.method === 'DELETE') {
+        let raw = '';
+        let tooBig = false;
+        req.on('data', (chunk) => {
+          raw += chunk;
+          if (raw.length > 2048) { tooBig = true; req.destroy(); }
+        });
+        req.on('end', async () => {
+          try {
+            if (tooBig) {
+              if (!res.headersSent) { res.writeHead(413); res.end('Payload Too Large'); }
+              return;
+            }
+            let body;
+            try { body = JSON.parse(raw || '{}'); } catch {
+              res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+              res.end(JSON.stringify({ ok: false, detail: 'Invalid JSON' }));
+              return;
+            }
+            await ensureCommentsLoaded(5_000);
+            if (urlPath === '/api/admin/comments') {
+              const id = String(body.id || '').trim();
+              if (!id) {
+                res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+                res.end(JSON.stringify({ ok: false, detail: 'Missing comment id' }));
+                return;
+              }
+              const beforeLen = commentsList.length;
+              commentsList = commentsList.filter((c) => c.id !== id);
+              if (commentsList.length !== beforeLen) await persistComments();
+              res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+              res.end(JSON.stringify({ ok: true, deleted: beforeLen - commentsList.length, comments: commentsList }));
+              return;
+            }
+            if (urlPath === '/api/admin/bans') {
+              const ipHash = String(body.ipHash || '').trim();
+              if (!ipHash) {
+                res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+                res.end(JSON.stringify({ ok: false, detail: 'Missing ipHash' }));
+                return;
+              }
+              const existed = bannedIps.delete(ipHash);
+              if (existed) await persistBans();
+              res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+              res.end(JSON.stringify({ ok: true, unbanned: existed, bans: listBans() }));
+              return;
+            }
+          } catch (err) {
+            console.error('[admin] DELETE error:', err && err.message ? err.message : err);
+            if (!res.headersSent) {
+              res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+              res.end(JSON.stringify({ ok: false, detail: 'Internal server error' }));
+            }
+          }
+        });
+        return;
+      }
+      res.writeHead(405);
+      res.end('Method Not Allowed');
+      return;
+    }
+
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       res.writeHead(405);
       res.end('Method Not Allowed');
@@ -880,6 +984,7 @@ function createRelayServer(options = {}) {
     else if (rel === '/privacy') rel = '/privacy.html';
     else if (rel === '/terms') rel = '/terms.html';
     else if (rel === '/remote') rel = '/mobile.html';
+    else if (rel === '/admin') rel = '/admin.html';
     const filePath = path.resolve(STATIC_DIR, '.' + rel);
     if (filePath !== STATIC_DIR && !filePath.startsWith(STATIC_PREFIX)) {
       res.writeHead(403);

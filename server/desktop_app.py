@@ -1572,10 +1572,10 @@ class RemoteItApp(ctk.CTk):
             return
         try:
             p = Path(path)
-            meta = agent_main.controller.set_shared_file(p.name, p.read_bytes())
+            meta = agent_main.controller.set_shared_file(p.name, file_path=p)
             self._has_shared_file = True
             short = meta["filename"] if len(meta["filename"]) <= 24 else meta["filename"][:21] + "…"
-            kb = max(1, round(size / 1024))
+            kb = max(1, round(meta["size"] / 1024))
             self.share_btn.configure(
                 text=f"Sharing: {short} ({kb} KB)",
                 fg_color=MINT_BG,

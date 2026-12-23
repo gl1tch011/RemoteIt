@@ -82,7 +82,14 @@ def dispatch_command(
         if m == "DELETE" and path == "/api/power/timer":
             return 200, controller.cancel_power_timer()
         if m == "GET" and path == "/api/screen":
-            frame = controller.capture_screen_jpeg(max_width=960, quality=50)
+            q_mode = (qs.get("q", ["balanced"])[0] or "balanced").lower()
+            if q_mode == "fast":
+                mw, qual = 640, 38
+            elif q_mode == "hd":
+                mw, qual = 1440, 76
+            else:
+                mw, qual = 960, 52
+            frame = controller.capture_screen_jpeg(max_width=mw, quality=qual)
             if frame is None:
                 return 503, {"detail": "Screen capture unavailable on this machine"}
             return 200, {
@@ -206,6 +213,16 @@ def dispatch_command(
             return 200, controller.get_shared_file_meta()
         if m == "GET" and path == "/api/shared-file/download":
             sf = controller.get_shared_file_data()
+            if sf is None:
+                return 404, {"detail": "No file currently shared"}
+            return 200, sf
+        if m == "GET" and path == "/api/shared-file/chunk":
+            try:
+                off = int((qs.get("offset", ["0"])[0] or "0"))
+                length = int((qs.get("length", [str(4 * 1024 * 1024)])[0] or str(4 * 1024 * 1024)))
+            except Exception:
+                off, length = 0, 4 * 1024 * 1024
+            sf = controller.get_shared_file_chunk(offset=off, length=length)
             if sf is None:
                 return 404, {"detail": "No file currently shared"}
             return 200, sf
