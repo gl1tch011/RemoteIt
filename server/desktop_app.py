@@ -1576,8 +1576,9 @@ class RemoteItApp(ctk.CTk):
             self._has_shared_file = True
             short = meta["filename"] if len(meta["filename"]) <= 24 else meta["filename"][:21] + "…"
             kb = max(1, round(meta["size"] / 1024))
+            size_lbl = f"{kb / 1048576:.2f} GB" if kb >= 1048576 else (f"{kb / 1024:.1f} MB" if kb >= 1024 else f"{kb} KB")
             self.share_btn.configure(
-                text=f"Sharing: {short} ({kb} KB)",
+                text=f"Sharing: {short} ({size_lbl})",
                 fg_color=MINT_BG,
                 hover_color=MINT_BORDER,
                 border_color=MINT_BORDER,

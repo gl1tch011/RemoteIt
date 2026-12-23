@@ -1,6 +1,6 @@
 // Copyright (c) 2026 gl1tch011 — RemoteIt (MIT License)
 // Root-scoped Network-first Service Worker for PWA installability across / and /remote.
-const CACHE_NAME = 'remoteit-pwa-v2';
+const CACHE_NAME = 'remoteit-pwa-v3';
 
 self.addEventListener('install', () => {
   self.skipWaiting();
