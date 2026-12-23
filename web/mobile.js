@@ -1010,13 +1010,13 @@
       const dx = Math.round(accX), dy = Math.round(accY);
       accX -= dx; accY -= dy;
       if (dx || dy) fireMouse({ action: 'move', dx, dy });
-      if (Math.abs(accScroll) >= 18) {
+      if (Math.abs(accScroll) >= 14) {
         const delta = accScroll > 0 ? -1 : 1;
         accScroll = 0;
         fireMouse({ action: 'scroll', delta });
       }
     }
-    function schedule() { if (!flushT) flushT = setTimeout(flush, 32); }
+    function schedule() { if (!flushT) flushT = setTimeout(flush, 12); }
 
     pad.addEventListener('touchstart', (e) => {
       e.preventDefault();
@@ -1095,7 +1095,7 @@
     setTimeout(() => dot.remove(), 480);
     vibe(8);
     fireMouse({ action: 'click_abs', x, y });
-    if (st.mode !== 'simulated') setTimeout(() => captureScreen(true), 360);
+    if (st.mode !== 'simulated') setTimeout(() => captureScreen(true), 180);
   });
 
   // Save screenshot snapshot
@@ -1189,7 +1189,9 @@
     finally { $('mDropLabel').textContent = 'Choose Photo or File'; }
   });
 
-  // Brightness
+  // Brightness (live throttled while dragging)
+  let brightLiveT = 0;
+  let brightPending = null;
   $('mBrightSlider').addEventListener('pointerdown', () => { brightDragging = true; });
   $('mBrightSlider').addEventListener('pointerup', () => { brightDragging = false; lastBrightEditAt = Date.now(); });
   $('mBrightSlider').addEventListener('pointercancel', () => { brightDragging = false; });
@@ -1198,10 +1200,24 @@
     lastBrightEditAt = Date.now();
     st.brightness = Number(e.target.value);
     $('mBrightVal').textContent = `${st.brightness}%`;
+    if (st.mode !== 'simulated') {
+      brightPending = st.brightness;
+      if (!brightLiveT) {
+        brightLiveT = setTimeout(() => {
+          brightLiveT = 0;
+          if (brightPending !== null) {
+            const lv = brightPending; brightPending = null;
+            sendCmd('POST', '/api/brightness', { level: lv }, { noReconnect: true }).catch(() => {});
+          }
+        }, 80);
+      }
+    }
   });
   $('mBrightSlider').addEventListener('change', (e) => {
     brightDragging = false;
     lastBrightEditAt = Date.now();
+    if (brightLiveT) { clearTimeout(brightLiveT); brightLiveT = 0; }
+    brightPending = null;
     run(`Brightness ${e.target.value}%`, 'POST', '/api/brightness', { level: Number(e.target.value) });
   });
 
@@ -1240,7 +1256,7 @@
       dot.style.top = `${y * 100}%`;
       dot.hidden = false;
       pendingPt = { x, y };
-      if (!flushT) flushT = setTimeout(sendLaser, 30);
+      if (!flushT) flushT = setTimeout(sendLaser, 14);
     }
     function stopLaser() {
       dot.hidden = true;
@@ -1277,12 +1293,16 @@
     try { await sendCmd('POST', '/api/blackout', { active: st.blackout }); } catch (e) { toast(e.message); }
   });
 
+  let volLiveT = 0;
+  let volPending = null;
   $('mVolSlider').addEventListener('pointerdown', () => { volDragging = true; });
   $('mVolSlider').addEventListener('pointerup', () => { volDragging = false; lastVolEditAt = Date.now(); });
   $('mVolSlider').addEventListener('pointercancel', () => { volDragging = false; });
   $('mVolSlider').addEventListener('change', (e) => {
     volDragging = false;
     lastVolEditAt = Date.now();
+    if (volLiveT) { clearTimeout(volLiveT); volLiveT = 0; }
+    volPending = null;
     vol('set', Number(e.target.value));
   });
   $('mVolSlider').addEventListener('input', (e) => {
@@ -1291,6 +1311,18 @@
     st.volume = Number(e.target.value);
     if (st.volume > 0) st.muted = false;
     render();
+    if (st.mode !== 'simulated') {
+      volPending = st.volume;
+      if (!volLiveT) {
+        volLiveT = setTimeout(() => {
+          volLiveT = 0;
+          if (volPending !== null) {
+            const v = volPending; volPending = null;
+            sendCmd('POST', '/api/volume', { action: 'set', value: v }, { noReconnect: true }).catch(() => {});
+          }
+        }, 55);
+      }
+    }
   });
   $('mSearchForm').addEventListener('submit', (e) => {
     e.preventDefault();
@@ -1320,15 +1352,15 @@
     if (st.autoScreen) captureScreen(true);
   });
 
-  // Auto-screen loop (1400ms on WAN to avoid saturating E2EE/mobile, 600ms on LAN)
+  // Auto-screen loop (high-rate: 450ms on WAN, 220ms on LAN; guarded by screenBusy)
   let lastAutoScreenAt = 0;
   setInterval(() => {
     if (!st.paired || st.mode === 'simulated' || !st.autoScreen || st.activeTab !== 'screen' || st.reconnecting || document.hidden) return;
-    const gap = st.mode === 'lan' ? 600 : 1400;
+    const gap = st.mode === 'lan' ? 220 : 450;
     if (Date.now() - lastAutoScreenAt < gap) return;
     lastAutoScreenAt = Date.now();
     captureScreen(true);
-  }, 350);
+  }, 120);
 
   let tick = 0;
   setInterval(() => {
@@ -2456,7 +2488,7 @@
           camTimer = setInterval(() => {
             if (!st.paired || document.hidden || st.activeTab !== 'screen' || st.reconnecting) return;
             captureWebcam(true);
-          }, 2500);
+          }, 700);
         }
       });
     }

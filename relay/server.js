@@ -30,12 +30,12 @@ const MAX_AGENTS = 5000;
 const MAX_CLIENTS = 10_000;
 const MAX_AGENTS_PER_IP = 10;
 const MAX_CLIENTS_PER_AGENT = 5;
-const MAX_PENDING_PER_AGENT = 64;
+const MAX_PENDING_PER_AGENT = 256;
 const MAX_FAILS_PER_IP = 8;
 const MAX_FAILS_PER_SOCKET = 5;
 const FAIL_WINDOW_MS = 60_000;
 const MAX_FAIL_MAP_SIZE = 10_000;
-const MAX_MSGS_PER_SEC = 150;
+const MAX_MSGS_PER_SEC = 500;
 
 function formatCode(code) {
   return code.length === 6 ? `${code.slice(0, 3)} ${code.slice(3)}` : code;

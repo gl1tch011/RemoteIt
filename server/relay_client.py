@@ -249,6 +249,7 @@ async def _relay_loop(
                 ping_timeout=30,
                 compression=None,
                 max_size=100 * 1024 * 1024,
+                max_queue=256,
             ) as ws:
                 try:
                     sock = ws.transport.get_extra_info("socket") if ws.transport else None
@@ -273,7 +274,7 @@ async def _relay_loop(
                 e2ee_sessions: dict[str, E2EESession] = {}
 
                 ws_send_lock = asyncio.Lock()
-                cmd_sem = asyncio.Semaphore(8)
+                cmd_sem = asyncio.Semaphore(32)
                 in_flight_tasks: set[asyncio.Task[Any]] = set()
 
                 async def _ws_send_json(payload_obj: dict[str, Any]) -> None:
