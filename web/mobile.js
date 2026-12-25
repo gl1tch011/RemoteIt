@@ -2437,9 +2437,6 @@
       if (stepsOther) stepsOther.hidden = isIos;
       if (iosNote) iosNote.hidden = !isIosNonSafari;
       sheet.hidden = false;
-      if (window.RemoteItI18n && window.RemoteItI18n.apply) {
-        window.RemoteItI18n.apply(sheet);
-      }
     }
 
     function closeInstallSheet() {
@@ -2457,10 +2454,7 @@
           if (choice && choice.outcome === 'accepted') {
             installed = true;
             syncInstallUi();
-            const msg = window.RemoteItI18n
-              ? window.RemoteItI18n.t('Added to Home Screen!', 'Ana ekrana eklendi!')
-              : 'Added to Home Screen!';
-            toast(msg);
+            toast('Added to Home Screen!');
           }
         } catch {
           openInstallSheet();
@@ -2481,10 +2475,7 @@
       installed = true;
       closeInstallSheet();
       syncInstallUi();
-      const msg = window.RemoteItI18n
-        ? window.RemoteItI18n.t('Added to Home Screen!', 'Ana ekrana eklendi!')
-        : 'Added to Home Screen!';
-      toast(msg);
+      toast('Added to Home Screen!');
     });
 
     if (standaloneMq && standaloneMq.addEventListener) {

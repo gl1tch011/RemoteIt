@@ -15,8 +15,7 @@ Control your computer remotely from your phone — over **WAN** (anywhere, no po
 ## Features
 
 - **End-to-End Encryption (E2EE)** — Ephemeral ECDH P-256 + AES-256-GCM encryption between your phone and PC over the WAN relay.
-- **Siri-Style Multilingual Voice Assistant** — Universal voice control (Auto + 15 languages, 5-alternative matching) with an interactive WebGL2 `<CrystalizedBall />` orb, optional spoken replies, and Windows system commands.
-- **Full Turkish & English UI (`TR / EN`)** — Instant language toggle across the desktop website, mobile PWA controller, and Windows desktop app.
+- **Siri-Style Multilingual Voice Assistant** — Universal voice control with an interactive WebGL2 `<CrystalizedBall />` orb, optional spoken replies, and Windows system commands.
 - **Landscape Stream Deck** — Curated daily apps with real Windows PNG icons, custom PC app shortcuts (`+ Deck Apps`), running highlights, and pinned favorites.
 - **Deep Windows System Controls** — Battery saver & power plans, dark/light mode, Wi-Fi & Bluetooth, Windows settings, Recycle Bin, quick folders, window snapping, and audio output switching.
 - **Exact Volume, 3-Layer Brightness & Per-App Mixer** — Real-time Windows master volume (`pycaw`), 3-layer screen brightness (`Dxva2` DDC/CI + WMI + GDI gamma fallback), per-app mixer, and audio output switcher.

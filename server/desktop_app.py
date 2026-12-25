@@ -72,65 +72,34 @@ ERR_BORDER = "#4D262B"
 
 _PREFS_FILE = Path.home() / ".remoteit" / "prefs.json"
 
-_UI_STRINGS: dict[str, dict[str, str]] = {
-    "en": {
-        "pairing_code": "PAIRING CODE",
-        "pairing_hint": "Enter this code on your phone to connect",
-        "waiting_phone": "○ Waiting for phone…",
-        "connected_one": "● Connected: {dev}",
-        "connected_many": "● Connected ({n}): {devs}",
-        "copy_code": "Copy Code",
-        "new_code": "New Code",
-        "open_site": "Open Website",
-        "show_qr": "Show QR Code",
-        "share_file": "Share File → Phone",
-        "deck_apps": "+ Deck Apps",
-        "live_activity": "LIVE ACTIVITY",
-        "visible_log": "● Visible log",
-        "autostart": "Start with Windows",
-        "start_min": "Start in tray",
-        "quit": "Quit",
-        "close_title": "Close RemoteIt?",
-        "close_body": "Keep running in the system tray so your phone stays connected, or quit completely?",
-        "min_tray": "Minimize to Tray",
-        "quit_all": "Quit Completely",
-        "cancel": "Cancel",
-        "lan_mode_site": "LAN mode (no internet)",
-        "no_network": "No network",
-        "not_connected": "Not connected",
-        "qr_hint_wan": "Scan with phone camera (Internet / WAN)",
-        "qr_hint_lan": "Scan on same Wi-Fi / Hotspot (LAN)",
-        "qr_no_net": "Connect to Wi-Fi or Hotspot first",
-    },
-    "tr": {
-        "pairing_code": "EŞLEŞTİRME KODU",
-        "pairing_hint": "Bağlanmak için bu kodu telefonunda gir",
-        "waiting_phone": "○ Telefon bekleniyor…",
-        "connected_one": "● Bağlı: {dev}",
-        "connected_many": "● Bağlı ({n}): {devs}",
-        "copy_code": "Kodu Kopyala",
-        "new_code": "Yeni Kod",
-        "open_site": "Siteyi Aç",
-        "show_qr": "QR Kod Göster",
-        "share_file": "Dosya Paylaş → Telefon",
-        "deck_apps": "+ Deck Uyg.",
-        "live_activity": "CANLI AKIŞ",
-        "visible_log": "● Canlı kayıt",
-        "autostart": "Windows ile Başlat",
-        "start_min": "Tepside başlat",
-        "quit": "Çıkış",
-        "close_title": "RemoteIt Kapatılsın mı?",
-        "close_body": "Telefon bağlantısının kopmaması için sistem tepsisine küçültülsün mü, yoksa tamamen çıkılsın mı?",
-        "min_tray": "Tepsiye Küçült",
-        "quit_all": "Tamamen Çık",
-        "cancel": "İptal",
-        "lan_mode_site": "LAN modu (internet yok)",
-        "no_network": "Ağ yok",
-        "not_connected": "Bağlı değil",
-        "qr_hint_wan": "Telefon kamerasıyla tara (İnternet / WAN)",
-        "qr_hint_lan": "Aynı Wi-Fi / Hotspot ile tara (LAN)",
-        "qr_no_net": "Önce Wi-Fi veya Hotspot'a bağlanın",
-    },
+_UI_STRINGS: dict[str, str] = {
+    "pairing_code": "PAIRING CODE",
+    "pairing_hint": "Enter this code on your phone to connect",
+    "waiting_phone": "○ Waiting for phone…",
+    "connected_one": "● Connected: {dev}",
+    "connected_many": "● Connected ({n}): {devs}",
+    "copy_code": "Copy Code",
+    "new_code": "New Code",
+    "open_site": "Open Website",
+    "show_qr": "Show QR Code",
+    "share_file": "Share File → Phone",
+    "deck_apps": "+ Deck Apps",
+    "live_activity": "LIVE ACTIVITY",
+    "visible_log": "● Visible log",
+    "autostart": "Start with Windows",
+    "start_min": "Start in tray",
+    "quit": "Quit",
+    "close_title": "Close RemoteIt?",
+    "close_body": "Keep running in the system tray so your phone stays connected, or quit completely?",
+    "min_tray": "Minimize to Tray",
+    "quit_all": "Quit Completely",
+    "cancel": "Cancel",
+    "lan_mode_site": "LAN mode (no internet)",
+    "no_network": "No network",
+    "not_connected": "Not connected",
+    "qr_hint_wan": "Scan with phone camera (Internet / WAN)",
+    "qr_hint_lan": "Scan on same Wi-Fi / Hotspot (LAN)",
+    "qr_no_net": "Connect to Wi-Fi or Hotspot first",
 }
 
 
@@ -158,33 +127,6 @@ def _save_pref(key: str, val: object) -> None:
         _PREFS_FILE.write_text(json.dumps(data, indent=2), encoding="utf-8")
     except Exception:
         pass
-
-
-def _load_ui_lang() -> str:
-    val = str(_load_pref("lang", "") or "").lower()
-    if val in _UI_STRINGS:
-        return val
-    if platform.system() == "Windows":
-        try:
-            lang_id = int(ctypes.windll.kernel32.GetUserDefaultUILanguage())
-            if (lang_id & 0x3FF) == 0x1F:  # Primary language Turkish (0x041F)
-                return "tr"
-            return "en"
-        except Exception:
-            return "en"
-    try:
-        import locale
-
-        loc = (locale.getlocale()[0] or "").lower()
-        if loc.startswith("tr"):
-            return "tr"
-    except Exception:
-        pass
-    return "en"
-
-
-def _save_ui_lang(lang: str) -> None:
-    _save_pref("lang", lang)
 
 
 def _asset_path(name: str) -> Path:
@@ -519,8 +461,6 @@ class RemoteItApp(ctk.CTk):
             font=ctk.CTkFont(size=11),
         ).pack(anchor="w")
 
-        self._lang = _load_ui_lang()
-
         self.status_wrap = ctk.CTkFrame(
             header,
             fg_color=WARN_BG if self.relay_url else MINT_BG,
@@ -538,22 +478,6 @@ class RemoteItApp(ctk.CTk):
             font=ctk.CTkFont(size=11, weight="bold"),
         )
         self.status_pill.pack()
-
-        self.lang_btn = ctk.CTkButton(
-            header,
-            text=self._lang.upper(),
-            width=36,
-            height=26,
-            corner_radius=999,
-            fg_color=CARD_ALT,
-            hover_color=BORDER,
-            border_width=1,
-            border_color=BORDER_STRONG,
-            text_color=TEXT,
-            font=ctk.CTkFont(size=10, weight="bold"),
-            command=self._toggle_ui_lang,
-        )
-        self.lang_btn.pack(side="right", padx=(0, 6), pady=4)
 
         # Hero Pairing Code Card (6 inset digit tiles matching web/desktop.html)
         code_card = ctk.CTkFrame(wrap, fg_color=CARD, corner_radius=18, border_width=1, border_color=BORDER_STRONG)
@@ -1492,44 +1416,8 @@ class RemoteItApp(ctk.CTk):
             self._append_log(f"LAN agent listening on port {self.port} (waiting for network)")
 
     def _tr(self, key: str, **kwargs: object) -> str:
-        table = _UI_STRINGS.get(getattr(self, "_lang", "en"), _UI_STRINGS["en"])
-        text = table.get(key) or _UI_STRINGS["en"].get(key, key)
+        text = _UI_STRINGS.get(key, key)
         return text.format(**kwargs) if kwargs else text
-
-    def _toggle_ui_lang(self) -> None:
-        self._lang = "en" if getattr(self, "_lang", "en") == "tr" else "tr"
-        _save_ui_lang(self._lang)
-        self._apply_ui_lang()
-
-    def _apply_ui_lang(self) -> None:
-        try:
-            self.lang_btn.configure(text=self._lang.upper())
-            self.pairing_kicker_lbl.configure(text=self._tr("pairing_code"))
-            self.pairing_hint_lbl.configure(text=self._tr("pairing_hint"))
-            self.copy_btn.configure(text=self._tr("copy_code"))
-            self.regen_btn.configure(text=self._tr("new_code"))
-            self.open_site_btn.configure(text=self._tr("open_site"))
-            self.show_qr_btn.configure(text=self._tr("show_qr"))
-            if not getattr(self, "_has_shared_file", False):
-                self.share_btn.configure(text=self._tr("share_file"))
-            self.deck_apps_btn.configure(text=self._tr("deck_apps"))
-            self.act_head_lbl.configure(text=self._tr("live_activity"))
-            self.act_vis_lbl.configure(text=self._tr("visible_log"))
-            if self.autostart_chk is not None:
-                self.autostart_chk.configure(text=self._tr("autostart"))
-            if self.start_min_chk is not None:
-                self.start_min_chk.configure(text=self._tr("start_min"))
-            if hasattr(self, "quit_btn") and self.quit_btn is not None:
-                self.quit_btn.configure(text=self._tr("quit"))
-            self._apply_connection_state(log_change=False)
-            devs = list(getattr(self, "_connected_devices", []))
-            if devs:
-                lbl = self._tr("connected_one", dev=devs[0]) if len(devs) == 1 else self._tr("connected_many", n=len(devs), devs=", ".join(devs[:2]))
-                self.device_lbl.configure(text=lbl)
-            else:
-                self.device_lbl.configure(text=self._tr("waiting_phone"))
-        except Exception:
-            pass
 
     def _set_connected_devices(self, devices: list[str]) -> None:
         cleaned = [str(d).strip()[:48] for d in (devices or []) if str(d).strip()]

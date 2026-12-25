@@ -1114,7 +1114,6 @@
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
           <span class="top-btn-lbl">Install</span>
         </button>
-        <button type="button" data-lang-toggle class="icon-pill" style="min-width:36px;padding:0 9px;font-size:11px;font-weight:700;" aria-label="Switch language">EN</button>
         <span id="mE2eeBadge" class="e2ee-badge" hidden>E2EE</span>
         <button type="button" id="mDeckTopBtn" class="top-deck-btn" hidden aria-label="Open Stream Deck" title="Stream Deck">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
@@ -1768,12 +1767,11 @@
   <div id="mToast" class="toast" hidden></div>
 
   <!-- Siri-like Voice Assistant Overlay -->
-  <div id="mVoiceOverlay" class="voice-overlay" data-no-i18n hidden role="dialog" aria-modal="true" aria-label="Voice Assistant">
+  <div id="mVoiceOverlay" class="voice-overlay" hidden role="dialog" aria-modal="true" aria-label="Voice Assistant">
     <div id="mVoiceBackdrop" class="voice-backdrop"></div>
     <div id="mVoiceStage" class="voice-stage" data-vstate="idle">
       <header class="voice-head">
         <select id="mVoiceLangSel" class="voice-lang-sel" aria-label="Voice language">
-          <option value="tr-TR">🇹🇷 Türkçe</option>
           <option value="en-US">🇺🇸 English</option>
           <option value="ru-RU">🇷🇺 Русский</option>
         </select>
@@ -1792,7 +1790,7 @@
         <button type="button" id="mVoiceOrbBtn" class="voice-orb-btn" aria-label="Tap to speak">
           <div id="mVoiceBallMount" class="voice-ball-mount"></div>
         </button>
-        <div id="mVoiceStatus" class="voice-status">Konuşmak için küreye dokun</div>
+        <div id="mVoiceStatus" class="voice-status">Tap the orb to speak</div>
         <div id="mVoiceTranscript" class="voice-transcript" hidden></div>
         <div id="mVoiceReply" class="voice-reply" hidden></div>
       </div>
@@ -1800,8 +1798,8 @@
       <footer class="voice-foot">
         <div id="mVoiceChips" class="voice-chips"></div>
         <form id="mVoiceForm" class="search-bar">
-          <input id="mVoiceInput" type="text" placeholder="Veya komut yaz (örn: &quot;sesi 50 yap&quot;)…" autocomplete="off" />
-          <button type="submit" id="mVoiceSend" class="search-go" style="width:auto;padding:0 14px;font-size:12.5px;font-weight:700">Gönder</button>
+          <input id="mVoiceInput" type="text" placeholder="Type a command (e.g. &quot;volume 50&quot;)…" autocomplete="off" />
+          <button type="submit" id="mVoiceSend" class="search-go" style="width:auto;padding:0 14px;font-size:12.5px;font-weight:700">Go</button>
         </form>
       </footer>
     </div>
@@ -1872,7 +1870,6 @@
   <script src="crystalized-ball.js"></script>
   <script src="voice-assistant.js"></script>
   <script src="mobile.js?v=11"></script>
-  <script src="i18n.js?v=8"></script>
   <script>try{if(location.protocol!=='file:'&&/^\/(web\/)?mobile(\.html)?$/i.test(location.pathname))history.replaceState(null,'','/remote'+location.search+location.hash);}catch(e){}</script>
 </body>
 </html>
