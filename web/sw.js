@@ -1,6 +1,6 @@
 // Copyright (c) 2026 gl1tch011 — RemoteIt (MIT License)
 // Network-first Service Worker for PWA installability without stale-cache traps.
-const CACHE_NAME = 'remoteit-pwa-v4';
+const CACHE_NAME = 'remoteit-pwa-v5';
 
 self.addEventListener('install', () => {
   self.skipWaiting();
