@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security Vulnerability (Private Report)
+    url: https://github.com/gl1tch011/RemoteIt/security/advisories/new
+    about: Please report security issues privately via GitHub Security Advisories.
+  - name: Live Website
+    url: https://remoteit.app
+    about: Open RemoteIt in your phone browser or download the latest release.

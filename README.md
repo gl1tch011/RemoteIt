@@ -1,7 +1,11 @@
 <div align="center">
-  <img src="web/icon-192.png" alt="RemoteIt Logo" width="76" height="76" />
-  <h1>RemoteIt</h1>
-  <p><strong>Control your computer remotely from your phone — over WAN (anywhere, no port forwarding) or local Wi-Fi (LAN) — using a temporary 6-digit pairing code or QR code.</strong></p>
+  <a href="https://remoteit.app">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.svg" />
+      <source media="(prefers-color-scheme: light)" srcset="docs/assets/banner-light.svg" />
+      <img alt="RemoteIt — Control your PC from your phone" src="docs/assets/banner-dark.svg" width="100%" />
+    </picture>
+  </a>
 
   <p>
     <a href="https://github.com/gl1tch011/RemoteIt/releases/latest">
@@ -23,6 +27,7 @@
     <a href="https://remoteit.app"><strong>Website</strong></a> ·
     <a href="https://github.com/gl1tch011/RemoteIt/releases/latest/download/RemoteIt.exe"><strong>Download RemoteIt.exe</strong></a> ·
     <a href="#preview"><strong>Preview</strong></a> ·
+    <a href="#why-remoteit"><strong>Comparison</strong></a> ·
     <a href="#features"><strong>Features</strong></a> ·
     <a href="#running-on-macos--linux-no-git-required"><strong>macOS &amp; Linux</strong></a> ·
     <a href="SECURITY.md"><strong>Security</strong></a>
@@ -60,6 +65,39 @@
   </tr>
 </table>
 
+### Voice Assistant (WebGL2 Orb) & Landscape Stream Deck
+
+<table>
+  <tr>
+    <th align="center">Siri-Style Multilingual Voice Assistant</th>
+    <th align="center">Landscape Stream Deck &amp; Macros</th>
+  </tr>
+  <tr>
+    <td align="center" valign="top">
+      <img src="docs/assets/voice-orb.gif" alt="RemoteIt WebGL2 Voice Assistant Orb" width="240" />
+      <br />
+      <sub>Interactive WebGL2 <code>&lt;CrystalizedBall /&gt;</code> orb, live transcript &amp; spoken replies</sub>
+    </td>
+    <td align="center" valign="middle">
+      <img src="docs/assets/stream-deck.gif" alt="RemoteIt Landscape Stream Deck" width="540" />
+      <br />
+      <sub>Real app icons, live running indicators, custom macros, search &amp; pinned favorites</sub>
+    </td>
+  </tr>
+</table>
+
+## Why RemoteIt?
+
+| Feature | **RemoteIt** | TeamViewer / AnyDesk | Unified Remote |
+| :--- | :---: | :---: | :---: |
+| **Zero accounts & zero sign-up** | ✅ | ❌ | ⚠️ Paid features |
+| **No phone app store install (PWA)** | ✅ | ❌ | ❌ |
+| **Works over WAN (anywhere) & LAN** | ✅ | ✅ | ❌ LAN / BT only |
+| **PIN-bound E2EE v2 (zero-knowledge relay)** | ✅ | ⚠️ Closed source | ❌ |
+| **Siri-style Voice Assistant + Stream Deck** | ✅ | ❌ | ❌ |
+| **Unlimited chunked file transfer (2-way)** | ✅ | ⚠️ Limits | ❌ |
+| **100% Free, Open Source & Self-Hostable** | ✅ MIT | ❌ | ❌ |
+
 ## How It Works
 
 1. Download and run **[RemoteIt.exe](https://github.com/gl1tch011/RemoteIt/releases/latest/download/RemoteIt.exe)** on your Windows PC (no installation or Python required — or use the 1-line installer on macOS/Linux below).
@@ -79,18 +117,41 @@ flowchart LR
 
 ## Features
 
+<details open>
+<summary><strong>🔐 Security, Voice Assistant &amp; Stream Deck</strong></summary>
+
 - **End-to-End Encryption (E2EE v2)** — Ephemeral PIN-bound ECDH P-256 + AES-256-GCM encryption with plaintext downgrade protection between your phone and PC over the WAN relay.
-- **Siri-Style Multilingual Voice Assistant** — Universal voice control with an interactive WebGL2 `<CrystalizedBall />` orb, optional spoken replies, and Windows system commands.
-- **Landscape Stream Deck** — Curated daily apps with real Windows PNG icons, custom PC app shortcuts (`+ Deck Apps`), running highlights, and pinned favorites.
-- **Deep Windows System Controls** — Battery saver & power plans, dark/light mode, Wi-Fi & Bluetooth, Windows settings, Recycle Bin, quick folders, window snapping, and audio output switching.
-- **Exact Volume, 3-Layer Brightness & Per-App Mixer** — Real-time Windows master volume (`pycaw`), 3-layer screen brightness (`Dxva2` DDC/CI + WMI + GDI gamma fallback), per-app mixer, and audio output switcher.
-- **Touchpad, Keyboard & Shortcuts** — 1-finger move/tap, 2-finger scroll/right-click, Unicode text input, and quick Windows shortcuts (`Alt+Tab`, `Win+Shift+S`, `Ctrl+Shift+Esc`, `F11`).
-- **Live Screen & Multi-Monitor** — Flicker-free live screen preview with `Fast` / `Balanced` / `HD` modes, tap-to-click, snapshot saving, and monitor switching.
-- **Air Laser, Air Draw & Presenter** — On-screen click-through laser pointer, live freehand annotation overlay, and PowerPoint controls with stopwatch.
+- **Siri-Style Multilingual Voice Assistant** — Universal voice control with an interactive WebGL2 `<CrystalizedBall />` orb, optional spoken replies, and system commands.
+- **Landscape Stream Deck** — Curated daily apps with real Windows PNG icons, custom PC app shortcuts (`+ Deck Apps`), custom keyboard/URL macros, running highlights, and pinned favorites.
+
+</details>
+
+<details open>
+<summary><strong>🎛️ System Controls, Audio, Brightness &amp; Media</strong></summary>
+
+- **Deep System Controls** — Battery saver & power plans, dark/light mode, Wi-Fi & Bluetooth, Windows settings, Recycle Bin, quick folders, window snapping, and audio output switching.
+- **Exact Volume, 3-Layer Brightness & Per-App Mixer** — Real-time Windows master volume (`pycaw`), Linux `pactl` per-app mixer, 3-layer screen brightness (`Dxva2` DDC/CI + WMI + GDI gamma fallback), and audio output switcher.
 - **Media & Now Playing** — Global media keys (works on Desktop & background), dynamic play/pause state, and live track display for Spotify, YouTube, YouTube Music, SoundCloud, and VLC.
+
+</details>
+
+<details>
+<summary><strong>🖱️ Touchpad, Live Screen, Air Laser &amp; Presenter</strong></summary>
+
+- **Touchpad, Keyboard & Shortcuts** — 1-finger move/tap, 2-finger scroll/right-click, Unicode text input, and quick shortcuts (`Alt+Tab`, `Win+Shift+S`, `Ctrl+Shift+Esc`, `F11`).
+- **Live Screen & Multi-Monitor** — Flicker-free live screen preview with `Fast` / `Balanced` / `HD` modes, tap-to-click, snapshot saving, monitor switching, and Linux Wayland capture fallback.
+- **Air Laser, Air Draw & Presenter** — On-screen click-through laser pointer, live freehand annotation overlay, and PowerPoint controls with stopwatch.
+
+</details>
+
+<details>
+<summary><strong>📦 Unlimited File Drop, Power Timers &amp; Desktop QoL</strong></summary>
+
 - **Quick Drop, Reverse Drop & Clipboard Sync** — Send files of any size via 4 MB chunked streaming between phone and PC (`Downloads`), and sync clipboards both ways.
 - **Power, Timers & Focus Overlay** — Lock, sleep, hibernate, restart, shutdown, countdown timer, Wake-on-LAN, and on-screen Pomodoro pill.
 - **Desktop Quality-of-Life & Reliability** — Live connected phone name + 1-click disconnect, SHA-256 verified 1-click Auto-Updater, Start-in-tray option, close-to-tray dialog, idempotent Boss Key, full PWA installability, and 60-minute Cloud Run WebSocket stability with 250ms auto-reconnect.
+
+</details>
 
 ## Repository Structure
 
@@ -151,6 +212,20 @@ Free code signing is provided by [SignPath.io](https://signpath.io/), certificat
 ## Security
 
 See [SECURITY.md](SECURITY.md) for the security architecture and vulnerability reporting process.
+
+## Contributing
+
+Bug reports, macOS/Linux hardware feedback, and pull requests are welcome! Use the [Issue Templates](https://github.com/gl1tch011/RemoteIt/issues/new/choose) to report a bug or suggest a feature.
+
+## Star History
+
+<a href="https://www.star-history.com/#gl1tch011/RemoteIt&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=gl1tch011/RemoteIt&type=Date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=gl1tch011/RemoteIt&type=Date" />
+    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=gl1tch011/RemoteIt&type=Date" width="680" />
+  </picture>
+</a>
 
 ## License
 

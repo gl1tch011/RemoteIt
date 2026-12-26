@@ -1,0 +1,67 @@
+name: Bug Report
+description: Report a bug or unexpected behavior in RemoteIt
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting an issue! Please fill in the details below so we can reproduce and fix it quickly.
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Desktop OS
+      options:
+        - Windows 11
+        - Windows 10
+        - macOS
+        - Linux (X11)
+        - Linux (Wayland)
+    validations:
+      required: true
+  - type: dropdown
+    id: mobile
+    attributes:
+      label: Mobile Browser / OS
+      options:
+        - iOS Safari / PWA
+        - Android Chrome / PWA
+        - Other
+    validations:
+      required: false
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Connection Mode
+      options:
+        - WAN (remoteit.app relay)
+        - LAN (local Wi-Fi)
+        - Self-hosted relay
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Clear description of the bug and what you expected to happen.
+      placeholder: When I tap ..., it does ... instead of ...
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Open RemoteIt on PC
+        2. Pair on phone
+        3. Tap ...
+    validations:
+      required: false
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs / Screenshots (optional)
+      description: Paste any terminal output or drag-and-drop a screenshot.
+      render: shell
+    validations:
+      required: false
