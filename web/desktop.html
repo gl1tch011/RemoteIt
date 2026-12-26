@@ -236,13 +236,11 @@
               <span class="os-badge">Python 3.10+</span>
             </div>
             <p>
-              Open <strong>Terminal</strong> and run the commands below. The script sets up an isolated
-              <code>.venv</code>, installs dependencies, and launches the app automatically.
+              Open <strong>Terminal</strong> and run the single command below — no <code>git</code> needed.
+              It downloads RemoteIt, creates an isolated <code>.venv</code>, and launches automatically.
             </p>
             <div class="cmd-box">
-              <pre id="cmdMac">git clone https://github.com/gl1tch011/RemoteIt.git
-cd RemoteIt
-bash server/run.sh</pre>
+              <pre id="cmdMac">curl -fsSL https://remoteit.app/install.sh | bash</pre>
               <button type="button" class="btn btn-soft btn-xs cmd-copy" data-copy-target="cmdMac">Copy</button>
             </div>
             <p class="os-tip">
@@ -263,18 +261,16 @@ bash server/run.sh</pre>
               <span class="os-badge">Python 3.10+</span>
             </div>
             <p>
-              Clone the repo and run the launcher script. Works with the desktop GUI (if Tk is installed)
-              or falls back cleanly to terminal mode printing your 6-digit code.
+              Run the single command below — works on fresh Ubuntu/Debian without <code>git</code>.
+              Launches the desktop GUI (if Tk is installed) or falls back cleanly to terminal mode.
             </p>
             <div class="cmd-box">
-              <pre id="cmdLinux">git clone https://github.com/gl1tch011/RemoteIt.git
-cd RemoteIt
-bash server/run.sh</pre>
+              <pre id="cmdLinux">wget -qO- https://remoteit.app/install.sh | bash</pre>
               <button type="button" class="btn btn-soft btn-xs cmd-copy" data-copy-target="cmdLinux">Copy</button>
             </div>
             <p class="os-tip">
-              Optional packages (Ubuntu/Debian): <code>sudo apt install python3-venv python3-tk xdotool xclip playerctl</code>
-              for the GUI window, touchpad/keyboard (X11), clipboard sync, and media keys.
+              Or with curl: <code>curl -fsSL https://remoteit.app/install.sh | bash</code>. Optional packages (Ubuntu/Debian):
+              <code>sudo apt install python3-venv python3-tk xdotool xclip playerctl</code> for GUI, touchpad/keyboard (X11), clipboard, and media keys.
             </p>
           </div>
         </div>

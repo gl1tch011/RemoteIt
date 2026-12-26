@@ -1010,8 +1010,8 @@ class SystemController:
                     self._win_tap_key(0xAD, 1, extended=True)
 
     def set_volume(self, action: str, value: int | None = None, step: int = 10) -> dict[str, Any]:
-        # Sync real Windows volume first so up/down/mute always act on the true OS level
-        live = self._read_win_volume()
+        # Sync real Windows volume first for relative actions so up/down/mute act on the true OS level
+        live = None if action == "set" else self._read_win_volume()
         with self._lock:
             if live is not None:
                 self._volume, self._muted = live
@@ -1032,8 +1032,16 @@ class SystemController:
             else:
                 raise ValueError(f"Unsupported volume action: {action}")
             vol, muted = self._volume, self._muted
+            seq = getattr(self, "_volume_seq", 0) + 1
+            self._volume_seq = seq
+            vol_lock = getattr(self, "_volume_apply_lock", None)
+            if vol_lock is None:
+                vol_lock = threading.Lock()
+                self._volume_apply_lock = vol_lock
 
-        self._apply_os_volume(vol, muted, action=action, prev_level=prev)
+        with vol_lock:
+            if getattr(self, "_volume_seq", 0) == seq:
+                self._apply_os_volume(vol, muted, action=action, prev_level=prev)
         return {"volume": vol, "muted": muted}
 
     # --- Media ---
@@ -2043,45 +2051,183 @@ class SystemController:
         except Exception:
             return False
 
+    @staticmethod
+    def _win_lcd_ioctl_get() -> int | None:
+        """Fast (~2ms) native Win32 IOCTL_VIDEO_QUERY_DISPLAY_BRIGHTNESS on \\\\.\\LCD."""
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            class DISPLAY_BRIGHTNESS(ctypes.Structure):
+                _fields_ = [
+                    ("ucDisplayPolicy", ctypes.c_ubyte),
+                    ("ucACBrightness", ctypes.c_ubyte),
+                    ("ucDCBrightness", ctypes.c_ubyte),
+                ]
+
+            kernel32 = ctypes.windll.kernel32
+            kernel32.CreateFileW.argtypes = [
+                wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
+                wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE,
+            ]
+            kernel32.CreateFileW.restype = wintypes.HANDLE
+            kernel32.DeviceIoControl.argtypes = [
+                wintypes.HANDLE, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD,
+                ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p,
+            ]
+            kernel32.DeviceIoControl.restype = wintypes.BOOL
+            kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+
+            GENERIC_READ = 0x80000000
+            FILE_SHARE_READ_WRITE = 0x00000003
+            OPEN_EXISTING = 3
+            INVALID_HANDLE_VALUE = wintypes.HANDLE(-1).value
+            IOCTL_VIDEO_QUERY_DISPLAY_BRIGHTNESS = 0x00230498
+
+            h = kernel32.CreateFileW(r"\\.\LCD", GENERIC_READ, FILE_SHARE_READ_WRITE, None, OPEN_EXISTING, 0, None)
+            if not h or h == INVALID_HANDLE_VALUE:
+                return None
+            try:
+                out = DISPLAY_BRIGHTNESS()
+                returned = wintypes.DWORD(0)
+                ok = kernel32.DeviceIoControl(
+                    h, IOCTL_VIDEO_QUERY_DISPLAY_BRIGHTNESS,
+                    None, 0,
+                    ctypes.byref(out), ctypes.sizeof(out),
+                    ctypes.byref(returned), None,
+                )
+                if not ok:
+                    return None
+                # ucDisplayPolicy: 1 = AC, 2 = DC, 3 = Both
+                val = int(out.ucDCBrightness) if out.ucDisplayPolicy == 2 else int(out.ucACBrightness)
+                return max(0, min(100, val))
+            finally:
+                kernel32.CloseHandle(h)
+        except Exception:
+            return None
+
+    @staticmethod
+    def _set_brightness_wmi_lcd(lvl: int) -> bool:
+        """Set internal laptop panel brightness via native Win32 LCD IOCTL, falling back to typed PowerShell WMI."""
+        # 1. Fast native Win32 IOCTL_VIDEO_SET_DISPLAY_BRIGHTNESS (~2ms, no PowerShell)
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            class DISPLAY_BRIGHTNESS(ctypes.Structure):
+                _fields_ = [
+                    ("ucDisplayPolicy", ctypes.c_ubyte),
+                    ("ucACBrightness", ctypes.c_ubyte),
+                    ("ucDCBrightness", ctypes.c_ubyte),
+                ]
+
+            kernel32 = ctypes.windll.kernel32
+            kernel32.CreateFileW.argtypes = [
+                wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
+                wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE,
+            ]
+            kernel32.CreateFileW.restype = wintypes.HANDLE
+            kernel32.DeviceIoControl.argtypes = [
+                wintypes.HANDLE, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD,
+                ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p,
+            ]
+            kernel32.DeviceIoControl.restype = wintypes.BOOL
+            kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+
+            GENERIC_READ_WRITE = 0xC0000000
+            FILE_SHARE_READ_WRITE = 0x00000003
+            OPEN_EXISTING = 3
+            INVALID_HANDLE_VALUE = wintypes.HANDLE(-1).value
+            IOCTL_VIDEO_SET_DISPLAY_BRIGHTNESS = 0x0023049C
+
+            h = kernel32.CreateFileW(r"\\.\LCD", GENERIC_READ_WRITE, FILE_SHARE_READ_WRITE, None, OPEN_EXISTING, 0, None)
+            if h and h != INVALID_HANDLE_VALUE:
+                try:
+                    # 3 = DISPLAYPOLICY_BOTH (applies on both AC and battery)
+                    db = DISPLAY_BRIGHTNESS(3, lvl, lvl)
+                    returned = wintypes.DWORD(0)
+                    if kernel32.DeviceIoControl(
+                        h, IOCTL_VIDEO_SET_DISPLAY_BRIGHTNESS,
+                        ctypes.byref(db), ctypes.sizeof(db),
+                        None, 0, ctypes.byref(returned), None,
+                    ):
+                        return True
+                finally:
+                    kernel32.CloseHandle(h)
+        except Exception:
+            pass
+
+        # 2. Typed PowerShell WMI fallback ([uint32] Timeout and [byte] Brightness)
+        win_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        ps_script = (
+            "try { "
+            "$m = Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightnessMethods -ErrorAction Stop; "
+            "if (-not $m) { exit 1 }; "
+            f"$m | Invoke-CimMethod -MethodName WmiSetBrightness -Arguments @{{Timeout=[uint32]1;Brightness=[byte]{lvl}}} -ErrorAction Stop | Out-Null; "
+            "exit 0 "
+            "} catch { "
+            "try { "
+            "$w = Get-WmiObject -Namespace root/WMI -Class WmiMonitorBrightnessMethods -ErrorAction Stop; "
+            "if (-not $w) { exit 1 }; "
+            f"$w | ForEach-Object {{ $_.WmiSetBrightness(1, {lvl}) }}; "
+            "exit 0 "
+            "} catch { exit 1 } }"
+        )
+        cmd = ["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps_script]
+        try:
+            res = subprocess.run(
+                cmd,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=8,
+                creationflags=win_flags,
+            )
+            return res.returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            return False
+
     def _read_win_brightness(self) -> int | None:
-        """Read exact Windows screen brightness (0..100) via Dxva2 or WMI (cached 4s)."""
+        """Read exact Windows screen brightness (0..100) via LCD IOCTL, Dxva2, or WMI (cached 4s)."""
         if self.dry_run:
             return getattr(self, "_brightness", 70)
         if SYSTEM != "Windows":
+            return getattr(self, "_brightness", None)
+        if getattr(self, "_brightness_mode", None) == "gamma":
             return getattr(self, "_brightness", None)
         now = time.monotonic()
         cached_val = getattr(self, "_brightness_cache_val", None)
         cached_at = getattr(self, "_brightness_cache_at", 0.0)
         if cached_val is not None and (now - cached_at) < 4.0:
             return cached_val
-        val: int | None = None
-        # 1. Fast native 64-bit Win32 Dxva2 DDC/CI (~2ms on external monitors)
-        try:
-            import ctypes
-            from ctypes import wintypes
-
-            dxva2, PHYSICAL_MONITOR, hmonitors = self._win_dxva2_handles()
-            for hmon in hmonitors:
-                count = wintypes.DWORD(0)
-                if not dxva2.GetNumberOfPhysicalMonitorsFromHMONITOR(wintypes.HMONITOR(hmon), ctypes.byref(count)) or count.value == 0:
-                    continue
-                arr = (PHYSICAL_MONITOR * count.value)()
-                if not dxva2.GetPhysicalMonitorsFromHMONITOR(wintypes.HMONITOR(hmon), count.value, arr):
-                    continue
-                try:
-                    lo, cur, hi = wintypes.DWORD(0), wintypes.DWORD(0), wintypes.DWORD(0)
-                    if dxva2.GetMonitorBrightness(arr[0].hPhysicalMonitor, ctypes.byref(lo), ctypes.byref(cur), ctypes.byref(hi)):
-                        span = max(1, int(hi.value) - int(lo.value))
-                        val = max(0, min(100, int(round((int(cur.value) - int(lo.value)) * 100.0 / span))))
-                        break
-                finally:
-                    dxva2.DestroyPhysicalMonitors(count.value, arr)
-        except Exception:
-            pass
-        # 2. Fallback: WMI WmiMonitorBrightness for laptop internal displays
+        val: int | None = self._win_lcd_ioctl_get()
+        # 2. Fast native 64-bit Win32 Dxva2 DDC/CI (~2ms on external monitors)
         if val is None:
             try:
-                kw: dict[str, Any] = {"capture_output": True, "text": True, "timeout": 2.5}
+                import ctypes
+                from ctypes import wintypes
+
+                dxva2, PHYSICAL_MONITOR, hmonitors = self._win_dxva2_handles()
+                for hmon in hmonitors:
+                    count = wintypes.DWORD(0)
+                    if not dxva2.GetNumberOfPhysicalMonitorsFromHMONITOR(wintypes.HMONITOR(hmon), ctypes.byref(count)) or count.value == 0:
+                        continue
+                    arr = (PHYSICAL_MONITOR * count.value)()
+                    if not dxva2.GetPhysicalMonitorsFromHMONITOR(wintypes.HMONITOR(hmon), count.value, arr):
+                        continue
+                    try:
+                        lo, cur, hi = wintypes.DWORD(0), wintypes.DWORD(0), wintypes.DWORD(0)
+                        if dxva2.GetMonitorBrightness(arr[0].hPhysicalMonitor, ctypes.byref(lo), ctypes.byref(cur), ctypes.byref(hi)):
+                            span = max(1, int(hi.value) - int(lo.value))
+                            val = max(0, min(100, int(round((int(cur.value) - int(lo.value)) * 100.0 / span))))
+                            break
+                    finally:
+                        dxva2.DestroyPhysicalMonitors(count.value, arr)
+            except Exception:
+                pass
+        # 3. Fallback: WMI WmiMonitorBrightness for laptop internal displays
+        if val is None:
+            try:
+                kw: dict[str, Any] = {"capture_output": True, "text": True, "timeout": 4.0}
                 if hasattr(subprocess, "CREATE_NO_WINDOW"):
                     kw["creationflags"] = subprocess.CREATE_NO_WINDOW
                 res = subprocess.run(
@@ -2104,37 +2250,37 @@ class SystemController:
 
     def set_brightness(self, level: int) -> dict[str, Any]:
         lvl = max(5, min(100, int(level)))
-        self._brightness = lvl
-        self._brightness_cache_val = lvl
-        self._brightness_cache_at = time.monotonic()
+        with self._lock:
+            self._brightness = lvl
+            self._brightness_cache_val = lvl
+            self._brightness_cache_at = time.monotonic()
+            seq = getattr(self, "_brightness_seq", 0) + 1
+            self._brightness_seq = seq
+            bright_lock = getattr(self, "_brightness_apply_lock", None)
+            if bright_lock is None:
+                bright_lock = threading.Lock()
+                self._brightness_apply_lock = bright_lock
         if self.dry_run:
             return {"brightness": lvl, "supported": True}
         supported = False
-        if SYSTEM == "Windows":
-            supported = self._set_brightness_dxva2(lvl)
-            if not supported:
-                win_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-                cmd = [
-                    "powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command",
-                    f"$m = Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightnessMethods -ErrorAction Stop; "
-                    f"if (-not $m) {{ exit 1 }}; "
-                    f"$m | Invoke-CimMethod -MethodName WmiSetBrightness -Arguments @{{Timeout=1;Brightness={lvl}}} -ErrorAction Stop | Out-Null",
-                ]
-                try:
-                    res = subprocess.run(
-                        cmd,
-                        stdout=subprocess.DEVNULL,
-                        stderr=subprocess.DEVNULL,
-                        timeout=3,
-                        creationflags=win_flags,
-                    )
-                    supported = res.returncode == 0
-                except (OSError, subprocess.SubprocessError):
-                    supported = False
-            if not supported:
-                supported = self._set_brightness_gamma(lvl)
-        elif SYSTEM == "Linux" and shutil.which("brightnessctl"):
-            supported = self._run_quiet(["brightnessctl", "set", f"{lvl}%"])
+        with bright_lock:
+            if getattr(self, "_brightness_seq", 0) != seq:
+                return {"brightness": getattr(self, "_brightness", lvl), "supported": True}
+            if SYSTEM == "Windows":
+                # Apply both internal laptop LCD (IOCTL/WMI) and external DDC/CI monitors
+                lcd_ok = self._set_brightness_wmi_lcd(lvl)
+                dxva_ok = self._set_brightness_dxva2(lvl)
+                supported = lcd_ok or dxva_ok
+                if supported:
+                    self._brightness_mode = "hardware"
+                else:
+                    supported = self._set_brightness_gamma(lvl)
+                    if supported:
+                        self._brightness_mode = "gamma"
+            elif SYSTEM == "Linux" and shutil.which("brightnessctl"):
+                supported = self._run_quiet(["brightnessctl", "set", f"{lvl}%"])
+            self._brightness_cache_val = lvl
+            self._brightness_cache_at = time.monotonic()
         return {"brightness": lvl, "supported": supported}
 
     # --- Open Windows / Task Switcher ---
@@ -2524,7 +2670,10 @@ class SystemController:
                 try:
                     default_dev = AudioUtilities.GetSpeakers()
                     if default_dev is not None:
-                        default_id = str(getattr(default_dev, "id", "") or "")
+                        if callable(getattr(default_dev, "GetId", None)):
+                            default_id = str(default_dev.GetId() or "")
+                        else:
+                            default_id = str(getattr(default_dev, "id", "") or "")
                 except Exception:
                     pass
                 devices: list[dict[str, Any]] = []

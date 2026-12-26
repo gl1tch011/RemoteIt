@@ -1332,7 +1332,8 @@ class RemoteItApp(ctk.CTk):
             self._append_log("Requested new pairing code…")
         else:
             agent_main.active_pin = f"{secrets.randbelow(1_000_000):06d}"
-            self._set_connected_devices(list(self._wan_devices))
+            self._wan_devices = []
+            self._set_connected_devices([])
             self._render_code(agent_main.active_pin, flash=True)
             self._append_log(f"New LAN code: {_fmt_code(agent_main.active_pin)}")
 

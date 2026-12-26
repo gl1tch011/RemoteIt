@@ -11,9 +11,28 @@ if ! command -v python3 >/dev/null 2>&1; then
 fi
 
 NEW_VENV=0
+if [ -d ".venv" ] && [ ! -f ".venv/bin/activate" ]; then
+  echo "Removing incomplete virtual environment..."
+  rm -rf .venv
+fi
+
 if [ ! -d ".venv" ]; then
   echo "Creating virtual environment..."
-  python3 -m venv .venv
+  if ! python3 -m venv .venv; then
+    rm -rf .venv
+    if [ "$(uname -s)" = "Linux" ] && command -v apt-get >/dev/null 2>&1; then
+      echo "python3-venv is missing. Installing python3-venv (may ask for sudo password)..."
+      if sudo apt-get update -qq && sudo apt-get install -y python3-venv python3-tk; then
+        python3 -m venv .venv
+      else
+        echo "Error: could not install python3-venv. Run: sudo apt install python3-venv python3-tk"
+        exit 1
+      fi
+    else
+      echo "Error: failed to create Python virtual environment. Please install python3-venv."
+      exit 1
+    fi
+  fi
   NEW_VENV=1
 fi
 

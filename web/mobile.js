@@ -412,7 +412,7 @@
       if (s.volume !== undefined && s.volume !== null) st.volume = Number(s.volume);
       st.muted = Boolean(s.muted);
     }
-    if (!brightDragging && Date.now() - lastBrightEditAt > 1800) {
+    if (!brightDragging && Date.now() - lastBrightEditAt > 3500) {
       if (s.brightness !== undefined && s.brightness !== null) st.brightness = Number(s.brightness);
     }
     st.cpu = Math.round(s.cpu_percent ?? st.cpu);

@@ -210,6 +210,29 @@ class RemoteItServerTests(unittest.TestCase):
         bad_cors = self.client.get("/api/health", headers={"Origin": "https://evil.example"})
         self.assertIsNone(bad_cors.headers.get("access-control-allow-origin"))
 
+    def test_brightness_100_and_gamma_fallback(self) -> None:
+        from unittest.mock import patch
+        import system_control
+
+        # 1. API sets brightness to 100% cleanly
+        res = self.client.post("/api/brightness", json={"level": 100}, headers=HEADERS)
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json(), {"brightness": 100, "supported": True})
+        st = self.client.get("/api/status", headers=HEADERS).json()
+        self.assertEqual(st["brightness"], 100)
+
+        # 2. On Windows, if hardware methods fail and gamma fallback runs,
+        # _read_win_brightness must keep 100 instead of snapping back to stale WMI 50
+        ctrl = SystemController(dry_run=False)
+        with patch.object(system_control, "SYSTEM", "Windows"), \
+             patch.object(ctrl, "_set_brightness_wmi_lcd", return_value=False), \
+             patch.object(ctrl, "_set_brightness_dxva2", return_value=False), \
+             patch.object(ctrl, "_set_brightness_gamma", return_value=True):
+            out = ctrl.set_brightness(100)
+            self.assertEqual(out, {"brightness": 100, "supported": True})
+            ctrl._brightness_cache_at = 0.0  # expire cache to simulate 4s later status poll
+            self.assertEqual(ctrl._read_win_brightness(), 100)
+
 
 if __name__ == "__main__":
     unittest.main()
