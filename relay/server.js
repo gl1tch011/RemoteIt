@@ -1051,6 +1051,23 @@ function createRelayServer(options = {}) {
       return;
     }
 
+    if (urlPath === '/install.sh') {
+      const installFile = path.resolve(__dirname, '..', 'install.sh');
+      fs.readFile(installFile, (err, content) => {
+        if (err) {
+          res.writeHead(404);
+          res.end('Not found');
+          return;
+        }
+        res.writeHead(200, {
+          'Content-Type': 'text/x-shellscript; charset=utf-8',
+          'Cache-Control': 'no-cache, must-revalidate',
+        });
+        res.end(req.method === 'HEAD' ? undefined : content);
+      });
+      return;
+    }
+
     // Serve static web UI (also handles /web/ prefix and clean routes)
     let rel = urlPath.replace(/^\/web(?=\/|$)/, '') || '/';
     if (rel === '/') rel = '/index.html';

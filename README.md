@@ -45,15 +45,19 @@ RemoteIt/
 └── web/             # Desktop landing page & mobile web controller
 ```
 
-## Running from Source (macOS & Linux)
+## Running on macOS & Linux (No `git` Required)
 
+**Linux (Ubuntu / Debian / etc.):**
 ```bash
-git clone https://github.com/gl1tch011/RemoteIt.git
-cd RemoteIt
-bash server/run.sh
+wget -qO- https://remoteit.app/install.sh | bash
 ```
 
-The launcher creates `server/.venv`, installs dependencies, and opens the GUI (`desktop_app.py`) — or falls back to terminal mode (`main.py`) if Tkinter is not installed.
+**macOS (or Linux with `curl`):**
+```bash
+curl -fsSL https://remoteit.app/install.sh | bash
+```
+
+The installer downloads RemoteIt into `~/RemoteIt`, creates `server/.venv` (automatically installing `python3-venv` on Ubuntu/Debian if missing), installs dependencies, and opens the GUI (`desktop_app.py`) — or falls back to terminal mode (`main.py`) if Tkinter is not available.
 
 > **Note:** macOS and Linux support is experimental and has not been tested on real hardware yet because the developer does not own a Mac or Linux machine. Issues and PRs are welcome!
 
