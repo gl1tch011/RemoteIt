@@ -41,7 +41,7 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)(:\d+)?$|^https://(www\.)?remoteit\.app$|^https://remoteit-relay\.cloud\.run$",
     allow_credentials=False,
     allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "X-RemoteIt-Pin"],
@@ -110,7 +110,7 @@ async def log_requests(request: Request, call_next):
 
 def require_pin(request: Request, x_remoteit_pin: str | None = Header(default=None)) -> None:
     if not active_pin:
-        return
+        raise HTTPException(status_code=503, detail="Pairing code not initialized")
     ip = _client_ip(request)
     _check_lan_rate(ip)
     submitted = (x_remoteit_pin or "").replace(" ", "").strip()

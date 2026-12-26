@@ -27,6 +27,7 @@ before(async () => {
   relay = createRelayServer({
     disableEmailAlerts: true,
     commentCooldownMs: 0,
+    trustProxy: true,
     adminKey: 'test-secret-admin-key',
     onOneStarAlert: (entry) => oneStarAlerts.push(entry),
   });
@@ -277,6 +278,80 @@ test('admin panel requires key and can delete comments and unban IPs', async () 
   assert.strictEqual(delBData.unbanned, true);
   assert.strictEqual(delBData.bans.some((b) => b.ipHash === targetHash), false);
 });
+
+test('security hardening: CSP header, admin rate-limit & CORS, 1-star toggle dedup, reclaimToken', async () => {
+  // 1. CSP header present
+  const h = await fetch(`http://127.0.0.1:${port}/health`);
+  assert.ok(h.headers.get('content-security-policy'));
+
+  // 2. Admin CORS rejects arbitrary origins, allows official origin
+  const badOrigin = await fetch(`http://127.0.0.1:${port}/api/admin/comments`, {
+    headers: { Origin: 'https://evil.example', 'X-Admin-Key': 'test-secret-admin-key' },
+  });
+  assert.strictEqual(badOrigin.headers.get('access-control-allow-origin'), null);
+
+  const okOrigin = await fetch(`http://127.0.0.1:${port}/api/admin/comments`, {
+    headers: { Origin: 'https://remoteit.app', 'X-Admin-Key': 'test-secret-admin-key' },
+  });
+  assert.strictEqual(okOrigin.headers.get('access-control-allow-origin'), 'https://remoteit.app');
+
+  // 3. Admin brute-force rate-limit (5 wrong attempts -> 429 on 6th)
+  for (let i = 0; i < 5; i += 1) {
+    const r = await fetch(`http://127.0.0.1:${port}/api/admin/comments`, {
+      headers: { 'X-Forwarded-For': '99.99.99.1', 'X-Admin-Key': 'bad' },
+    });
+    assert.strictEqual(r.status, 401);
+  }
+  const blocked = await fetch(`http://127.0.0.1:${port}/api/admin/comments`, {
+    headers: { 'X-Forwarded-For': '99.99.99.1', 'X-Admin-Key': 'test-secret-admin-key' },
+  });
+  assert.strictEqual(blocked.status, 429);
+
+  // 4. 1-star toggle spam from same IP only alerts once
+  const beforeAlerts = oneStarAlerts.length;
+  await fetch(`http://127.0.0.1:${port}/api/rating`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '88.88.88.1' },
+    body: JSON.stringify({ stars: 1 }),
+  });
+  await fetch(`http://127.0.0.1:${port}/api/rating`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '88.88.88.1' },
+    body: JSON.stringify({ stars: 5 }),
+  });
+  await fetch(`http://127.0.0.1:${port}/api/rating`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '88.88.88.1' },
+    body: JSON.stringify({ stars: 1 }),
+  });
+  assert.strictEqual(oneStarAlerts.length, beforeAlerts + 1);
+
+  // 5. Active agent code cannot be hijacked without reclaimToken
+  const a1 = await openWs(`ws://127.0.0.1:${port}/ws/agent`);
+  const reg1P = waitMsg(a1);
+  a1.send(JSON.stringify({ type: 'register', code: '777123', hostname: 'SHARED-PC' }));
+  const reg1 = await reg1P;
+  assert.strictEqual(reg1.code, '777123');
+  assert.ok(reg1.reclaimToken);
+
+  const intruder = await openWs(`ws://127.0.0.1:${port}/ws/agent`);
+  const reg2P = waitMsg(intruder);
+  intruder.send(JSON.stringify({ type: 'register', code: '777123', hostname: 'SHARED-PC' }));
+  const reg2 = await reg2P;
+  assert.notStrictEqual(reg2.code, '777123');
+
+  // Legitimate reconnect WITH reclaimToken succeeds
+  const a1Re = await openWs(`ws://127.0.0.1:${port}/ws/agent`);
+  const reg3P = waitMsg(a1Re);
+  a1Re.send(JSON.stringify({ type: 'register', code: '777123', hostname: 'SHARED-PC', reclaimToken: reg1.reclaimToken }));
+  const reg3 = await reg3P;
+  assert.strictEqual(reg3.code, '777123');
+
+  a1.close();
+  intruder.close();
+  a1Re.close();
+});
+
 
 
 

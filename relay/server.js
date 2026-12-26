@@ -33,9 +33,11 @@ const MAX_CLIENTS_PER_AGENT = 5;
 const MAX_PENDING_PER_AGENT = 256;
 const MAX_FAILS_PER_IP = 8;
 const MAX_FAILS_PER_SOCKET = 5;
+const MAX_ADMIN_FAILS_PER_IP = 5;
 const FAIL_WINDOW_MS = 60_000;
 const MAX_FAIL_MAP_SIZE = 10_000;
 const MAX_MSGS_PER_SEC = 500;
+const MAX_WS_PAYLOAD = 16 * 1024 * 1024; // 16 MB cap (supports 4 MB base64 chunks safely)
 
 function formatCode(code) {
   return code.length === 6 ? `${code.slice(0, 3)} ${code.slice(3)}` : code;
@@ -63,6 +65,10 @@ function applySecurityHeaders(res) {
   res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  res.setHeader(
+    'Content-Security-Policy',
+    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https: wss: ws:; frame-ancestors 'none'; object-src 'none'; base-uri 'self'"
+  );
 }
 
 // Profanity / argo filter (Azerbaijani, Turkish, English, Russian)
@@ -165,10 +171,57 @@ function createRelayServer(options = {}) {
   const MAX_BANS = 5000;
   const lastCommentByIp = new Map();
   const COMMENT_COOLDOWN_MS = options.commentCooldownMs ?? 10_000;
-  const ALERT_EMAIL = String(options.alertEmail ?? process.env.ALERT_EMAIL ?? 'rsulovbabk3@gmail.com').trim();
+  const TRUST_PROXY = Boolean(
+    options.trustProxy ??
+      (process.env.TRUST_PROXY === '1' || process.env.TRUST_PROXY === 'true' || Boolean(process.env.K_SERVICE))
+  );
+  const ALERT_EMAIL = String(options.alertEmail ?? process.env.ALERT_EMAIL ?? '').trim();
   const ADMIN_KEY = String(options.adminKey ?? process.env.ADMIN_KEY ?? '').trim();
   const DISABLE_EMAIL_ALERTS = Boolean(options.disableEmailAlerts) || process.env.ALERT_EMAIL_ENABLED === 'false';
   const onOneStarAlert = typeof options.onOneStarAlert === 'function' ? options.onOneStarAlert : null;
+  const adminFailByIp = new Map();
+  const alertedOneStarIps = new Set();
+  const ADMIN_ALLOWED_ORIGINS = new Set(
+    options.adminAllowedOrigins || [
+      'https://remoteit.app',
+      'https://www.remoteit.app',
+      'https://remoteit-relay.cloud.run',
+    ]
+  );
+
+  function applyAdminCors(req, res) {
+    const origin = String(req.headers.origin || '').trim();
+    if (origin && (ADMIN_ALLOWED_ORIGINS.has(origin) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin))) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+    }
+  }
+
+  function isAdminRateLimited(ip) {
+    const entry = adminFailByIp.get(ip);
+    if (!entry) return false;
+    if (Date.now() > entry.resetAt) {
+      adminFailByIp.delete(ip);
+      return false;
+    }
+    return entry.count >= MAX_ADMIN_FAILS_PER_IP;
+  }
+
+  function recordAdminFail(ip) {
+    const now = Date.now();
+    if (!adminFailByIp.has(ip) && adminFailByIp.size >= MAX_FAIL_MAP_SIZE) {
+      for (const [k, v] of adminFailByIp) {
+        if (now > v.resetAt) adminFailByIp.delete(k);
+        if (adminFailByIp.size < MAX_FAIL_MAP_SIZE * 0.8) break;
+      }
+    }
+    const entry = adminFailByIp.get(ip);
+    if (!entry || now > entry.resetAt) {
+      adminFailByIp.set(ip, { count: 1, resetAt: now + FAIL_WINDOW_MS });
+    } else {
+      entry.count += 1;
+    }
+  }
 
   function isAdminAuthorized(req) {
     if (!ADMIN_KEY) return false;
@@ -529,11 +582,14 @@ function createRelayServer(options = {}) {
   }
 
   function getClientIp(req) {
-    const xff = String(req.headers['x-forwarded-for'] || '')
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
-    return xff.length ? xff[xff.length - 1] : (req.socket.remoteAddress || 'unknown');
+    if (TRUST_PROXY) {
+      const xff = String(req.headers['x-forwarded-for'] || '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (xff.length) return xff[xff.length - 1];
+    }
+    return req.socket.remoteAddress || 'unknown';
   }
 
   function getRatingSummary(ipHash) {
@@ -596,7 +652,12 @@ function createRelayServer(options = {}) {
     applySecurityHeaders(res);
 
     if (req.method === 'OPTIONS') {
-      res.setHeader('Access-Control-Allow-Origin', '*');
+      const optPath = (req.url || '/').split('?')[0];
+      if (optPath.startsWith('/api/admin/')) {
+        applyAdminCors(req, res);
+      } else {
+        res.setHeader('Access-Control-Allow-Origin', '*');
+      }
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, HEAD, OPTIONS');
       res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Admin-Key');
       res.writeHead(204);
@@ -673,7 +734,11 @@ function createRelayServer(options = {}) {
             }
             ratingsByIp.set(ipHash, stars);
             await persistRatings();
-            if (stars === 1 && prevStar !== 1) {
+            if (stars === 1 && prevStar !== 1 && !alertedOneStarIps.has(ipHash)) {
+              if (alertedOneStarIps.size >= MAX_RATINGS) {
+                alertedOneStarIps.delete(alertedOneStarIps.values().next().value);
+              }
+              alertedOneStarIps.add(ipHash);
               notifyOneStar({ source: 'rating', ipHash });
             }
             res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -867,18 +932,26 @@ function createRelayServer(options = {}) {
     }
 
     if (urlPath === '/api/admin/comments' || urlPath === '/api/admin/bans') {
-      res.setHeader('Access-Control-Allow-Origin', '*');
+      applyAdminCors(req, res);
       res.setHeader('Cache-Control', 'no-store');
       if (!ADMIN_KEY) {
         res.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({ ok: false, detail: 'Admin panel is not configured on this server.' }));
         return;
       }
+      const adminIp = getClientIp(req);
+      if (isAdminRateLimited(adminIp)) {
+        res.writeHead(429, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, detail: 'Too many failed admin attempts. Wait a minute.' }));
+        return;
+      }
       if (!isAdminAuthorized(req)) {
+        recordAdminFail(adminIp);
         res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({ ok: false, detail: 'Invalid admin key.' }));
         return;
       }
+      adminFailByIp.delete(adminIp);
       const listBans = () => [...bannedIps.entries()].map(([ipHash, info]) => ({
         ipHash,
         bannedAt: info && info.bannedAt ? info.bannedAt : '',
@@ -1024,7 +1097,7 @@ function createRelayServer(options = {}) {
 
   const wss = new WebSocketServer({
     noServer: true,
-    maxPayload: 0,
+    maxPayload: MAX_WS_PAYLOAD,
     perMessageDeflate: false,
   });
 
@@ -1110,9 +1183,17 @@ function createRelayServer(options = {}) {
         }
         const requested = String(msg.code || '').replace(/\D/g, '').slice(0, 6);
         const reqHost = String(msg.hostname || 'PC').slice(0, 64);
+        const providedToken = String(msg.reclaimToken || '').trim();
         const existing = requested.length === 6 ? agentsByCode.get(requested) : null;
-        const samePc = Boolean(existing && existing.ip === ws._ip && existing.hostname === reqHost);
-        const canReclaim = !existing || samePc || existing.ws.readyState !== WebSocket.OPEN || !existing.ws._alive;
+        let validReclaim = false;
+        if (existing && existing.reclaimToken && providedToken) {
+          const a = Buffer.from(providedToken);
+          const b = Buffer.from(existing.reclaimToken);
+          if (a.length === b.length && crypto.timingSafeEqual(a, b)) {
+            validReclaim = true;
+          }
+        }
+        const canReclaim = !existing || validReclaim || existing.ws.readyState !== WebSocket.OPEN || !existing.ws._alive;
         if (existing && canReclaim) {
           detachClients(existing, 'Computer reconnected');
           try { existing.ws.terminate(); } catch {}
@@ -1121,6 +1202,7 @@ function createRelayServer(options = {}) {
         const code = requested.length === 6 && canReclaim
           ? requested
           : generateCode(agentsByCode);
+        const reclaimToken = crypto.randomBytes(16).toString('hex');
         currentCode = code;
         const record = {
           ws,
@@ -1128,11 +1210,12 @@ function createRelayServer(options = {}) {
           hostname: reqHost,
           os: String(msg.os || 'Unknown').slice(0, 32),
           version: String(msg.version || '0.1.0').slice(0, 16),
+          reclaimToken,
           clients: new Set(),
           pending,
         };
         agentsByCode.set(code, record);
-        safeSend(ws, { type: 'registered', code, formatted: formatCode(code) });
+        safeSend(ws, { type: 'registered', code, formatted: formatCode(code), reclaimToken });
       } else if (msg.type === 'regenerate') {
         const record = currentCode ? agentsByCode.get(currentCode) : null;
         if (!record || record.ws !== ws) {
@@ -1140,8 +1223,10 @@ function createRelayServer(options = {}) {
           return;
         }
         const newCode = generateCode(agentsByCode);
+        const newReclaimToken = crypto.randomBytes(16).toString('hex');
         agentsByCode.delete(currentCode);
         currentCode = newCode;
+        record.reclaimToken = newReclaimToken;
         // Revoke all previously paired clients on code rotation (never leak the new code!)
         for (const client of record.clients) {
           client._pairedAgent = null;
@@ -1149,7 +1234,7 @@ function createRelayServer(options = {}) {
         }
         record.clients.clear();
         agentsByCode.set(newCode, record);
-        safeSend(ws, { type: 'registered', code: newCode, formatted: formatCode(newCode) });
+        safeSend(ws, { type: 'registered', code: newCode, formatted: formatCode(newCode), reclaimToken: newReclaimToken });
         safeSend(ws, { type: 'clients', devices: [] });
       } else if (msg.type === 'res' && msg.reqId) {
         const entry = pending.get(msg.reqId);
@@ -1341,6 +1426,9 @@ function createRelayServer(options = {}) {
     const now = Date.now();
     for (const [ip, entry] of failByIp) {
       if (now > entry.resetAt) failByIp.delete(ip);
+    }
+    for (const [ip, entry] of adminFailByIp) {
+      if (now > entry.resetAt) adminFailByIp.delete(ip);
     }
     for (const [ip, ts] of lastCommentByIp) {
       if (now - ts >= COMMENT_COOLDOWN_MS) lastCommentByIp.delete(ip);

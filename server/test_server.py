@@ -197,6 +197,19 @@ class RemoteItServerTests(unittest.TestCase):
             with patch.dict("sys.modules", {"psutil": fake_psutil}):
                 self.assertEqual(system_control.get_lan_ip(), "192.168.43.15")
 
+    def test_security_fail_closed_pin_and_cors(self) -> None:
+        # Empty PIN must fail closed (503), never bypass auth
+        main.active_pin = ""
+        self.assertEqual(self.client.get("/api/status").status_code, 503)
+        main.active_pin = "123456"
+
+        # CORS allows official RemoteIt origin and rejects arbitrary public sites
+        ok_cors = self.client.get("/api/health", headers={"Origin": "https://remoteit.app"})
+        self.assertEqual(ok_cors.headers.get("access-control-allow-origin"), "https://remoteit.app")
+
+        bad_cors = self.client.get("/api/health", headers={"Origin": "https://evil.example"})
+        self.assertIsNone(bad_cors.headers.get("access-control-allow-origin"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -261,6 +261,7 @@ async def _relay_loop(
 
     ws_url = to_ws_url(relay_url)
     backoff = 0.25
+    reclaim_token = ""
 
     while True:
         try:
@@ -274,7 +275,7 @@ async def _relay_loop(
                 ping_interval=20,
                 ping_timeout=30,
                 compression=None,
-                max_size=None,
+                max_size=16 * 1024 * 1024,
                 max_queue=256,
             ) as ws:
                 try:
@@ -285,17 +286,16 @@ async def _relay_loop(
                     pass
 
                 backoff = 0.25
-                await ws.send(
-                    json.dumps(
-                        {
-                            "type": "register",
-                            "code": get_pin(),
-                            "hostname": socket.gethostname(),
-                            "os": platform.system(),
-                            "version": version,
-                        }
-                    )
-                )
+                reg_payload: dict[str, Any] = {
+                    "type": "register",
+                    "code": get_pin(),
+                    "hostname": socket.gethostname(),
+                    "os": platform.system(),
+                    "version": version,
+                }
+                if reclaim_token:
+                    reg_payload["reclaimToken"] = reclaim_token
+                await ws.send(json.dumps(reg_payload))
 
                 e2ee_sessions: dict[str, E2EESession] = {}
 
@@ -436,6 +436,9 @@ async def _relay_loop(
                         mtype = msg.get("type")
                         if mtype == "registered":
                             code = str(msg.get("code", ""))
+                            tok = str(msg.get("reclaimToken", "") or "").strip()
+                            if tok:
+                                reclaim_token = tok
                             if len(code) == 6:
                                 set_pin(code)
                             formatted = msg.get("formatted") or f"{code[:3]} {code[3:]}"
