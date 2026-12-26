@@ -172,12 +172,13 @@
     const kp = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
     const pubRaw = new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey));
     const sid = crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    const res = await rawSendWan('POST', '/api/e2ee/hello', { sid, public_key: b64FromBytes(pubRaw), v: 2 }, 4000);
+    const cleanPin = String(st.pin || '').replace(/\D/g, '').slice(0, 6);
+    const reqV = cleanPin.length === 6 ? 2 : 1;
+    const res = await rawSendWan('POST', '/api/e2ee/hello', { sid, public_key: b64FromBytes(pubRaw), v: reqV }, 4000);
     if (res.status >= 400 || !res.data?.ok || !res.data?.public_key) return false;
     const peerRaw = bytesFromB64(res.data.public_key);
     const peerKey = await crypto.subtle.importKey('raw', peerRaw, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
     const shared = new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: peerKey }, kp.privateKey, 256));
-    const cleanPin = String(st.code || '').replace(/\D/g, '').slice(0, 6);
     let keyMaterial = shared;
     if (res.data.v === 2 && cleanPin.length === 6) {
       const suffix = new TextEncoder().encode(`|remoteit|${cleanPin}`);
