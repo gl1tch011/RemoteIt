@@ -10,7 +10,7 @@
   inset: 14%;
   border-radius: 50%;
   background: radial-gradient(circle at 38% 34%, rgba(255, 255, 255, 0.7), var(--cb-color, #F25BD0) 42%, rgba(12, 16, 28, 0.25) 72%, transparent 100%);
-  box-shadow: 0 0 42px var(--cb-color, #F25BD0), inset 0 0 26px rgba(255, 255, 255, 0.45);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55), inset 0 0 26px rgba(255, 255, 255, 0.45);
   animation: cb-breathe 2.4s ease-in-out infinite;
 }
 

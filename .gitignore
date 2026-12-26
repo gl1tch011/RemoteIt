@@ -18,6 +18,8 @@ yarn-debug.log*
 # Local config & secrets
 .env*
 .firebaserc
+.gemini/
+.impeccable/
 
 # OS / IDE
 .DS_Store
