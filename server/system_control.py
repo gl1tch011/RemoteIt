@@ -1173,18 +1173,36 @@ class SystemController:
                     self._run_quiet(["systemctl", "reboot"])
             elif action == "sleep":
                 if SYSTEM == "Windows":
-                    self._run_quiet(["rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0"])
+                    try:
+                        import ctypes
+                        from ctypes import wintypes
+
+                        powr = ctypes.windll.powrprof
+                        powr.SetSuspendState.argtypes = [wintypes.BOOLEAN, wintypes.BOOLEAN, wintypes.BOOLEAN]
+                        powr.SetSuspendState.restype = wintypes.BOOLEAN
+                        powr.SetSuspendState(False, False, False)
+                    except Exception:
+                        self._run_quiet(["rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0"])
                 elif SYSTEM == "Darwin":
                     self._run_quiet(["pmset", "sleepnow"])
                 else:
                     self._run_quiet(["systemctl", "suspend"])
             elif action == "lock":
                 if SYSTEM == "Windows":
-                    self._run_quiet(["rundll32.exe", "user32.dll,LockWorkStation"])
+                    try:
+                        import ctypes
+
+                        ctypes.windll.user32.LockWorkStation()
+                    except Exception:
+                        self._run_quiet(["rundll32.exe", "user32.dll,LockWorkStation"])
                 elif SYSTEM == "Darwin":
                     self._run_quiet(["pmset", "displaysleepnow"])
                 else:
-                    self._run_quiet(["loginctl", "lock-session"])
+                    if not self._run_quiet(["loginctl", "lock-session"]):
+                        if shutil.which("xdg-screensaver"):
+                            self._run_quiet(["xdg-screensaver", "lock"])
+                        elif shutil.which("gnome-screensaver-command"):
+                            self._run_quiet(["gnome-screensaver-command", "-l"])
         return {"action": action, "executed": True, "dry_run": self.dry_run}
 
     def schedule_power_timer(self, action: str, seconds: int) -> dict[str, Any]:
@@ -1624,24 +1642,113 @@ class SystemController:
                 elif action == "scroll":
                     # MOUSEEVENTF_WHEEL = 0x0800; +120 = up, -120 = down
                     u32.mouse_event(0x0800, 0, 0, int(delta) * 120, 0)
-            elif SYSTEM == "Linux" and shutil.which("xdotool"):
-                if action == "move":
-                    self._run_quiet(["xdotool", "mousemove_relative", "--", str(int(dx)), str(int(dy))])
-                elif action == "click_abs" and x is not None and y is not None:
-                    left, top, sw, sh = self._get_monitor_rect(self._monitor_index)
-                    if sw > 0 and sh > 0:
-                        px = left + max(0, min(sw - 1, int(float(x) * sw)))
-                        py = top + max(0, min(sh - 1, int(float(y) * sh)))
-                        self._run_quiet(["xdotool", "mousemove", str(px), str(py), "click", "1"])
-                elif action == "click":
-                    btn = {"left": "1", "middle": "2", "right": "3"}[button]
-                    self._run_quiet(["xdotool", "click", btn])
-                elif action == "double_click":
-                    self._run_quiet(["xdotool", "click", "--repeat", "2", "1"])
-                elif action == "scroll":
-                    btn = "4" if int(delta) > 0 else "5"
-                    self._run_quiet(["xdotool", "click", "--repeat", str(max(1, abs(int(delta)))), btn])
+            elif SYSTEM == "Linux":
+                if shutil.which("xdotool") and os.environ.get("DISPLAY"):
+                    if action == "move":
+                        self._run_quiet(["xdotool", "mousemove_relative", "--", str(int(dx)), str(int(dy))])
+                    elif action == "click_abs" and x is not None and y is not None:
+                        left, top, sw, sh = self._get_monitor_rect(self._monitor_index)
+                        if sw > 0 and sh > 0:
+                            px = left + max(0, min(sw - 1, int(float(x) * sw)))
+                            py = top + max(0, min(sh - 1, int(float(y) * sh)))
+                            self._run_quiet(["xdotool", "mousemove", str(px), str(py), "click", "1"])
+                    elif action == "click":
+                        btn = {"left": "1", "middle": "2", "right": "3"}[button]
+                        self._run_quiet(["xdotool", "click", btn])
+                    elif action == "double_click":
+                        self._run_quiet(["xdotool", "click", "--repeat", "2", "1"])
+                    elif action == "scroll":
+                        btn = "4" if int(delta) > 0 else "5"
+                        self._run_quiet(["xdotool", "click", "--repeat", str(max(1, abs(int(delta)))), btn])
+                elif shutil.which("ydotool"):
+                    if action == "move":
+                        self._run_quiet(["ydotool", "mousemove", "--", str(int(dx)), str(int(dy))])
+                    elif action == "click_abs" and x is not None and y is not None:
+                        left, top, sw, sh = self._get_monitor_rect(self._monitor_index)
+                        if sw > 0 and sh > 0:
+                            px = left + max(0, min(sw - 1, int(float(x) * sw)))
+                            py = top + max(0, min(sh - 1, int(float(y) * sh)))
+                            self._run_quiet(["ydotool", "mousemove", "-a", "-x", str(px), "-y", str(py)])
+                            self._run_quiet(["ydotool", "click", "0xC0"])
+                    elif action == "click":
+                        btn = {"left": "0xC0", "right": "0xC1", "middle": "0xC2"}[button]
+                        self._run_quiet(["ydotool", "click", btn])
+                    elif action == "double_click":
+                        self._run_quiet(["ydotool", "click", "--repeat", "2", "0xC0"])
+                    elif action == "scroll":
+                        self._run_quiet(["ydotool", "mousemove", "-w", "--", "0", str(int(delta))])
+            elif SYSTEM == "Darwin":
+                self._mac_mouse_control(action, dx=dx, dy=dy, x=x, y=y, button=button, delta=delta)
         return {"action": action, "executed": True}
+
+    def _mac_mouse_control(
+        self,
+        action: str,
+        dx: int = 0,
+        dy: int = 0,
+        x: float | None = None,
+        y: float | None = None,
+        button: str = "left",
+        delta: int = 0,
+    ) -> None:
+        """Native macOS mouse control via CoreGraphics ctypes (requires Accessibility permission)."""
+        try:
+            import ctypes
+
+            cg = ctypes.cdll.LoadLibrary("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+
+            class CGPoint(ctypes.Structure):
+                _fields_ = [("x", ctypes.c_double), ("y", ctypes.c_double)]
+
+            cg.CGEventCreate.argtypes = [ctypes.c_void_p]
+            cg.CGEventCreate.restype = ctypes.c_void_p
+            cg.CGEventGetLocation.argtypes = [ctypes.c_void_p]
+            cg.CGEventGetLocation.restype = CGPoint
+            cg.CGEventCreateMouseEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint32, CGPoint, ctypes.c_uint32]
+            cg.CGEventCreateMouseEvent.restype = ctypes.c_void_p
+            cg.CGEventCreateScrollWheelEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_int32]
+            cg.CGEventCreateScrollWheelEvent.restype = ctypes.c_void_p
+            cg.CGEventPost.argtypes = [ctypes.c_uint32, ctypes.c_void_p]
+            cg.CFRelease.argtypes = [ctypes.c_void_p]
+
+            def _cur_pos() -> CGPoint:
+                ev = cg.CGEventCreate(None)
+                if not ev:
+                    return CGPoint(0.0, 0.0)
+                try:
+                    return cg.CGEventGetLocation(ev)
+                finally:
+                    cg.CFRelease(ev)
+
+            def _post(ev: int | None) -> None:
+                if ev:
+                    cg.CGEventPost(0, ev)  # kCGHIDEventTap = 0
+                    cg.CFRelease(ev)
+
+            if action == "move":
+                pos = _cur_pos()
+                nx = max(0.0, pos.x + float(dx))
+                ny = max(0.0, pos.y + float(dy))
+                _post(cg.CGEventCreateMouseEvent(None, 5, CGPoint(nx, ny), 0))  # kCGEventMouseMoved = 5
+            elif action == "click_abs" and x is not None and y is not None:
+                left, top, sw, sh = self._get_monitor_rect(self._monitor_index)
+                if sw > 0 and sh > 0:
+                    pt = CGPoint(left + max(0.0, min(sw - 1.0, float(x) * sw)), top + max(0.0, min(sh - 1.0, float(y) * sh)))
+                    _post(cg.CGEventCreateMouseEvent(None, 5, pt, 0))
+                    _post(cg.CGEventCreateMouseEvent(None, 1, pt, 0))  # kCGEventLeftMouseDown = 1
+                    _post(cg.CGEventCreateMouseEvent(None, 2, pt, 0))  # kCGEventLeftMouseUp = 2
+            elif action in {"click", "double_click"}:
+                pos = _cur_pos()
+                # (downType, upType, buttonNumber)
+                bmap = {"left": (1, 2, 0), "right": (3, 4, 1), "middle": (25, 26, 2)}[button]
+                count = 2 if action == "double_click" else 1
+                for _ in range(count):
+                    _post(cg.CGEventCreateMouseEvent(None, bmap[0], pos, bmap[2]))
+                    _post(cg.CGEventCreateMouseEvent(None, bmap[1], pos, bmap[2]))
+            elif action == "scroll":
+                _post(cg.CGEventCreateScrollWheelEvent(None, 1, 1, int(delta) * 3))  # kCGScrollEventUnitLine = 1
+        except Exception:
+            pass
 
     # --- Keyboard (Unicode text & shortcuts) ---
 
@@ -1721,22 +1828,29 @@ class SystemController:
                         u32.keybd_event(vk, 0, 0, 0)
                     for vk in reversed(vks):
                         u32.keybd_event(vk, 0, 0x0002, 0)
-            elif SYSTEM == "Linux" and shutil.which("xdotool"):
-                if text:
-                    self._run_quiet(["xdotool", "type", "--clearmodifiers", "--", text])
-                    if press_enter:
-                        self._run_quiet(["xdotool", "key", "Return"])
-                if key:
-                    xmap = {
-                        "enter": "Return", "esc": "Escape", "backspace": "BackSpace",
-                        "tab": "Tab", "space": "space", "delete": "Delete",
-                        "up": "Up", "down": "Down", "left": "Left", "right": "Right",
-                        "home": "Home", "end": "End", "pageup": "Prior", "pagedown": "Next",
-                        "win": "Super_L", "f5": "F5", "f11": "F11", "f12": "F12",
-                    }
-                    mapped = "+".join(xmap.get(p.strip().lower(), p.strip()) for p in key.split("+") if p.strip())
-                    if mapped:
-                        self._run_quiet(["xdotool", "key", mapped])
+            elif SYSTEM == "Linux":
+                if shutil.which("xdotool") and os.environ.get("DISPLAY"):
+                    if text:
+                        self._run_quiet(["xdotool", "type", "--clearmodifiers", "--", text])
+                        if press_enter:
+                            self._run_quiet(["xdotool", "key", "Return"])
+                    if key:
+                        xmap = {
+                            "enter": "Return", "esc": "Escape", "backspace": "BackSpace",
+                            "tab": "Tab", "space": "space", "delete": "Delete",
+                            "up": "Up", "down": "Down", "left": "Left", "right": "Right",
+                            "home": "Home", "end": "End", "pageup": "Prior", "pagedown": "Next",
+                            "win": "Super_L", "f1": "F1", "f2": "F2", "f3": "F3", "f4": "F4",
+                            "f5": "F5", "f11": "F11", "f12": "F12",
+                        }
+                        mapped = "+".join(xmap.get(p.strip().lower(), p.strip()) for p in key.split("+") if p.strip())
+                        if mapped:
+                            self._run_quiet(["xdotool", "key", mapped])
+                elif shutil.which("wtype"):
+                    if text:
+                        self._run_quiet(["wtype", "--", text])
+                        if press_enter:
+                            self._run_quiet(["wtype", "-k", "Return"])
             elif SYSTEM == "Darwin":
                 if text:
                     script = 'on run argv\ntell application "System Events" to keystroke (item 1 of argv)\nend run'
@@ -1747,10 +1861,31 @@ class SystemController:
                     mac_codes = {
                         "enter": 36, "esc": 53, "backspace": 51, "tab": 48, "space": 49,
                         "delete": 117, "left": 123, "right": 124, "down": 125, "up": 126,
+                        "home": 115, "end": 119, "pageup": 116, "pagedown": 121,
+                        "f1": 122, "f2": 120, "f3": 99, "f4": 118, "f5": 96,
+                        "f11": 103, "f12": 111,
                     }
-                    low = key.strip().lower()
-                    if low in mac_codes:
-                        self._run_quiet(["osascript", "-e", f'tell application "System Events" to key code {mac_codes[low]}'])
+                    mod_map = {
+                        "ctrl": "command down",
+                        "cmd": "command down",
+                        "win": "command down",
+                        "shift": "shift down",
+                        "alt": "option down",
+                    }
+                    parts = [p.strip().lower() for p in key.split("+") if p.strip()][:4]
+                    mods = [mod_map[p] for p in parts[:-1] if p in mod_map]
+                    main_key = parts[-1] if parts else ""
+                    using_clause = f" using {{{', '.join(mods)}}}" if mods else ""
+                    if main_key in mac_codes:
+                        self._run_quiet([
+                            "osascript", "-e",
+                            f'tell application "System Events" to key code {mac_codes[main_key]}{using_clause}',
+                        ])
+                    elif len(main_key) == 1 and main_key.isalnum():
+                        self._run_quiet([
+                            "osascript", "-e",
+                            f'tell application "System Events" to keystroke "{main_key}"{using_clause}',
+                        ])
         return {"text_len": len(text or ""), "key": key, "executed": True}
 
     # --- Clipboard Sync ---
@@ -1760,15 +1895,26 @@ class SystemController:
             return {"text": getattr(self, "_dry_clipboard", "")}
         if SYSTEM == "Windows":
             import ctypes
+            from ctypes import wintypes
 
             u32 = ctypes.windll.user32
             k32 = ctypes.windll.kernel32
+            u32.OpenClipboard.argtypes = [wintypes.HWND]
+            u32.OpenClipboard.restype = wintypes.BOOL
+            u32.GetClipboardData.argtypes = [wintypes.UINT]
+            u32.GetClipboardData.restype = ctypes.c_void_p
+            u32.CloseClipboard.restype = wintypes.BOOL
             k32.GlobalLock.restype = ctypes.c_void_p
             k32.GlobalLock.argtypes = [ctypes.c_void_p]
             k32.GlobalUnlock.argtypes = [ctypes.c_void_p]
-            u32.GetClipboardData.restype = ctypes.c_void_p
             text = ""
-            if u32.OpenClipboard(0):
+            opened = False
+            for _ in range(5):
+                if u32.OpenClipboard(None):
+                    opened = True
+                    break
+                time.sleep(0.02)
+            if opened:
                 try:
                     handle = u32.GetClipboardData(13)  # CF_UNICODETEXT
                     if handle:
@@ -1785,11 +1931,14 @@ class SystemController:
             if SYSTEM == "Darwin":
                 res = subprocess.run(["pbpaste"], capture_output=True, text=True, timeout=3)
                 return {"text": res.stdout if res.returncode == 0 else ""}
-            if shutil.which("wl-paste"):
+            if shutil.which("wl-paste") and os.environ.get("WAYLAND_DISPLAY"):
                 res = subprocess.run(["wl-paste", "-n"], capture_output=True, text=True, timeout=3)
                 return {"text": res.stdout if res.returncode == 0 else ""}
             if shutil.which("xclip"):
                 res = subprocess.run(["xclip", "-o", "-selection", "clipboard"], capture_output=True, text=True, timeout=3)
+                return {"text": res.stdout if res.returncode == 0 else ""}
+            if shutil.which("xsel"):
+                res = subprocess.run(["xsel", "--clipboard", "--output"], capture_output=True, text=True, timeout=3)
                 return {"text": res.stdout if res.returncode == 0 else ""}
         except (OSError, subprocess.SubprocessError):
             return {"text": ""}
@@ -1802,33 +1951,54 @@ class SystemController:
             return {"ok": True, "length": len(text)}
         if SYSTEM == "Windows":
             import ctypes
+            from ctypes import wintypes
 
             u32 = ctypes.windll.user32
             k32 = ctypes.windll.kernel32
+            u32.OpenClipboard.argtypes = [wintypes.HWND]
+            u32.OpenClipboard.restype = wintypes.BOOL
+            u32.EmptyClipboard.restype = wintypes.BOOL
+            u32.SetClipboardData.argtypes = [wintypes.UINT, ctypes.c_void_p]
+            u32.SetClipboardData.restype = ctypes.c_void_p
+            u32.CloseClipboard.restype = wintypes.BOOL
             k32.GlobalAlloc.restype = ctypes.c_void_p
             k32.GlobalAlloc.argtypes = [ctypes.c_uint, ctypes.c_size_t]
             k32.GlobalLock.restype = ctypes.c_void_p
             k32.GlobalLock.argtypes = [ctypes.c_void_p]
             k32.GlobalUnlock.argtypes = [ctypes.c_void_p]
-            u32.SetClipboardData.argtypes = [ctypes.c_uint, ctypes.c_void_p]
+            k32.GlobalFree.argtypes = [ctypes.c_void_p]
             data = (text + "\0").encode("utf-16-le")
-            if u32.OpenClipboard(0):
-                try:
-                    u32.EmptyClipboard()
-                    hmem = k32.GlobalAlloc(0x0002, len(data))  # GMEM_MOVEABLE
-                    ptr = k32.GlobalLock(hmem)
-                    ctypes.memmove(ptr, data, len(data))
-                    k32.GlobalUnlock(hmem)
-                    u32.SetClipboardData(13, hmem)  # CF_UNICODETEXT
-                finally:
-                    u32.CloseClipboard()
+            opened = False
+            for _ in range(5):
+                if u32.OpenClipboard(None):
+                    opened = True
+                    break
+                time.sleep(0.02)
+            if not opened:
+                return {"ok": False, "length": len(text), "detail": "Clipboard is busy"}
+            try:
+                u32.EmptyClipboard()
+                hmem = k32.GlobalAlloc(0x0002, len(data))  # GMEM_MOVEABLE
+                if not hmem:
+                    return {"ok": False, "length": len(text), "detail": "Clipboard memory allocation failed"}
+                ptr = k32.GlobalLock(hmem)
+                if not ptr:
+                    k32.GlobalFree(hmem)
+                    return {"ok": False, "length": len(text), "detail": "Clipboard memory lock failed"}
+                ctypes.memmove(ptr, data, len(data))
+                k32.GlobalUnlock(hmem)
+                if not u32.SetClipboardData(13, hmem):  # CF_UNICODETEXT
+                    k32.GlobalFree(hmem)
+                    return {"ok": False, "length": len(text), "detail": "SetClipboardData failed"}
+            finally:
+                u32.CloseClipboard()
         else:
             try:
                 if SYSTEM == "Darwin":
                     res = subprocess.run(["pbcopy"], input=text, text=True, timeout=3)
                     if res.returncode != 0:
                         return {"ok": False, "length": len(text), "detail": "Clipboard command failed"}
-                elif shutil.which("wl-copy"):
+                elif shutil.which("wl-copy") and os.environ.get("WAYLAND_DISPLAY"):
                     res = subprocess.run(["wl-copy"], input=text, text=True, timeout=3)
                     if res.returncode != 0:
                         return {"ok": False, "length": len(text), "detail": "Clipboard command failed"}
@@ -1836,6 +2006,12 @@ class SystemController:
                     res = subprocess.run(["xclip", "-i", "-selection", "clipboard"], input=text, text=True, timeout=3)
                     if res.returncode != 0:
                         return {"ok": False, "length": len(text), "detail": "Clipboard command failed"}
+                elif shutil.which("xsel"):
+                    res = subprocess.run(["xsel", "--clipboard", "--input"], input=text, text=True, timeout=3)
+                    if res.returncode != 0:
+                        return {"ok": False, "length": len(text), "detail": "Clipboard command failed"}
+                else:
+                    return {"ok": False, "length": len(text), "detail": "No clipboard tool found (install xclip, xsel, or wl-clipboard)"}
             except (OSError, subprocess.SubprocessError) as exc:
                 return {"ok": False, "length": len(text), "detail": str(exc)}
         return {"ok": True, "length": len(text)}
@@ -2277,8 +2453,36 @@ class SystemController:
                     supported = self._set_brightness_gamma(lvl)
                     if supported:
                         self._brightness_mode = "gamma"
-            elif SYSTEM == "Linux" and shutil.which("brightnessctl"):
-                supported = self._run_quiet(["brightnessctl", "set", f"{lvl}%"])
+            elif SYSTEM == "Linux":
+                if shutil.which("brightnessctl"):
+                    supported = self._run_quiet(["brightnessctl", "set", f"{lvl}%"])
+                elif shutil.which("light"):
+                    supported = self._run_quiet(["light", "-S", str(lvl)])
+                elif shutil.which("xrandr") and os.environ.get("DISPLAY"):
+                    try:
+                        out = subprocess.check_output(["xrandr", "--current"], text=True, stderr=subprocess.DEVNULL, timeout=3)
+                        for line in out.splitlines():
+                            if " connected" in line:
+                                output_name = line.split()[0]
+                                if self._run_quiet(["xrandr", "--output", output_name, "--brightness", f"{lvl / 100.0:.2f}"]):
+                                    supported = True
+                    except Exception:
+                        pass
+            elif SYSTEM == "Darwin":
+                if shutil.which("brightness"):
+                    supported = self._run_quiet(["brightness", f"{lvl / 100.0:.2f}"])
+                else:
+                    try:
+                        import ctypes
+
+                        ds = ctypes.cdll.LoadLibrary("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices")
+                        cg = ctypes.cdll.LoadLibrary("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+                        cg.CGMainDisplayID.restype = ctypes.c_uint32
+                        ds.DisplayServicesSetBrightness.argtypes = [ctypes.c_uint32, ctypes.c_float]
+                        ds.DisplayServicesSetBrightness.restype = ctypes.c_int
+                        supported = ds.DisplayServicesSetBrightness(cg.CGMainDisplayID(), ctypes.c_float(lvl / 100.0)) == 0
+                    except Exception:
+                        supported = False
             self._brightness_cache_val = lvl
             self._brightness_cache_at = time.monotonic()
         return {"brightness": lvl, "supported": supported}
@@ -2292,12 +2496,41 @@ class SystemController:
                 {"hwnd": 1002, "title": "Visual Studio Code"},
                 {"hwnd": 1003, "title": "Spotify"},
             ]
+        if SYSTEM == "Linux":
+            if shutil.which("wmctrl") and os.environ.get("DISPLAY"):
+                try:
+                    raw = subprocess.check_output(["wmctrl", "-l"], text=True, stderr=subprocess.DEVNULL, timeout=3)
+                    out: list[dict[str, Any]] = []
+                    for line in raw.splitlines():
+                        parts = line.split(None, 3)
+                        if len(parts) < 4:
+                            continue
+                        try:
+                            wid = int(parts[0], 16)
+                        except ValueError:
+                            continue
+                        title = parts[3].strip()
+                        if title and title != "RemoteIt":
+                            out.append({"hwnd": wid, "title": title})
+                        if len(out) >= 20:
+                            break
+                    return out
+                except Exception:
+                    return []
+            return []
         if SYSTEM != "Windows":
             return []
         import ctypes
         from ctypes import wintypes
 
         u32 = ctypes.windll.user32
+        u32.IsWindowVisible.argtypes = [wintypes.HWND]
+        u32.IsWindowVisible.restype = wintypes.BOOL
+        u32.GetWindowTextLengthW.argtypes = [wintypes.HWND]
+        u32.GetWindowTextLengthW.restype = ctypes.c_int
+        u32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+        u32.GetWindowTextW.restype = ctypes.c_int
+
         results: list[dict[str, Any]] = []
         skip = {"", "Program Manager", "Settings", "Windows Input Experience", "RemoteIt"}
 
@@ -2323,15 +2556,54 @@ class SystemController:
             raise ValueError(f"Unsupported window action: {action}")
         if int(hwnd) <= 0:
             raise ValueError("Invalid window handle")
-        if not self.dry_run and SYSTEM == "Windows":
-            import ctypes
+        if not self.dry_run:
+            if SYSTEM == "Windows":
+                import ctypes
+                from ctypes import wintypes
 
-            u32 = ctypes.windll.user32
-            if action == "focus":
-                u32.ShowWindow(int(hwnd), 9)  # SW_RESTORE
-                u32.SetForegroundWindow(int(hwnd))
-            elif action == "close":
-                u32.PostMessageW(int(hwnd), 0x0010, 0, 0)  # WM_CLOSE
+                u32 = ctypes.windll.user32
+                k32 = ctypes.windll.kernel32
+                u32.IsIconic.argtypes = [wintypes.HWND]
+                u32.IsIconic.restype = wintypes.BOOL
+                u32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+                u32.ShowWindow.restype = wintypes.BOOL
+                u32.SetForegroundWindow.argtypes = [wintypes.HWND]
+                u32.SetForegroundWindow.restype = wintypes.BOOL
+                u32.BringWindowToTop.argtypes = [wintypes.HWND]
+                u32.BringWindowToTop.restype = wintypes.BOOL
+                u32.GetForegroundWindow.restype = wintypes.HWND
+                u32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+                u32.GetWindowThreadProcessId.restype = wintypes.DWORD
+                u32.AttachThreadInput.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.BOOL]
+                u32.AttachThreadInput.restype = wintypes.BOOL
+                u32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+                u32.PostMessageW.restype = wintypes.BOOL
+                k32.GetCurrentThreadId.restype = wintypes.DWORD
+
+                target = wintypes.HWND(int(hwnd))
+                if action == "focus":
+                    if u32.IsIconic(target):
+                        u32.ShowWindow(target, 9)  # SW_RESTORE only if minimized
+                    fg = u32.GetForegroundWindow()
+                    cur_tid = k32.GetCurrentThreadId()
+                    fg_tid = u32.GetWindowThreadProcessId(fg, None) if fg else 0
+                    attached = False
+                    if fg_tid and fg_tid != cur_tid:
+                        attached = bool(u32.AttachThreadInput(cur_tid, fg_tid, True))
+                    try:
+                        u32.BringWindowToTop(target)
+                        u32.SetForegroundWindow(target)
+                    finally:
+                        if attached:
+                            u32.AttachThreadInput(cur_tid, fg_tid, False)
+                elif action == "close":
+                    u32.PostMessageW(target, 0x0010, 0, 0)  # WM_CLOSE
+            elif SYSTEM == "Linux" and shutil.which("wmctrl") and os.environ.get("DISPLAY"):
+                wid = hex(int(hwnd))
+                if action == "focus":
+                    self._run_quiet(["wmctrl", "-i", "-a", wid])
+                elif action == "close":
+                    self._run_quiet(["wmctrl", "-i", "-c", wid])
         return {"hwnd": hwnd, "action": action, "executed": True}
 
     # --- 1-Click Scenes ---
@@ -2949,7 +3221,7 @@ class SystemController:
             return {"ok": True, "action": act}
 
         if SYSTEM != "Windows":
-            return {"ok": False, "action": act, "detail": f"{act} is currently optimized for Windows"}
+            return self._system_action_unix(act, st)
 
         # --- Windows-native implementations ---
         if act in {"battery_saver", "power_saver"}:
@@ -3012,7 +3284,21 @@ class SystemController:
         if act == "wifi":
             if st in {"on", "off"}:
                 arg = "enabled" if st == "on" else "disabled"
-                self._run_sync(["netsh", "interface", "set", "interface", "Wi-Fi", arg])
+                iface = "Wi-Fi"
+                try:
+                    kw: dict[str, Any] = {"capture_output": True, "text": True, "timeout": 3}
+                    if hasattr(subprocess, "CREATE_NO_WINDOW"):
+                        kw["creationflags"] = subprocess.CREATE_NO_WINDOW
+                    out = subprocess.run(["netsh", "wlan", "show", "interfaces"], **kw)
+                    for line in (out.stdout or "").splitlines():
+                        m = re.match(r"^\s*Name\s*:\s*(.+)$", line, re.IGNORECASE)
+                        if m:
+                            iface = m.group(1).strip()
+                            break
+                except Exception:
+                    pass
+                if not self._run_sync(["netsh", "interface", "set", "interface", iface, arg]):
+                    self._open_uri("ms-settings:network-wifi")
             else:
                 self._open_uri("ms-settings:network-wifi")
             return {"ok": True, "action": act, "state": st}
@@ -3067,4 +3353,96 @@ class SystemController:
             return {"ok": True, "action": act}
 
         return {"ok": False, "action": act}
+
+    def _system_action_unix(self, act: str, st: str) -> dict[str, Any]:
+        """Linux & macOS implementations for system_action commands."""
+        opener = "open" if SYSTEM == "Darwin" else "xdg-open"
+        folder_map = {
+            "open_downloads": Path.home() / "Downloads",
+            "open_documents": Path.home() / "Documents",
+            "open_desktop": Path.home() / "Desktop",
+        }
+        if act in folder_map:
+            target = folder_map[act]
+            target.mkdir(parents=True, exist_ok=True)
+            self._run_quiet([opener, str(target)])
+            return {"ok": True, "action": act}
+
+        if act == "dark_mode":
+            if SYSTEM == "Darwin":
+                if st == "toggle":
+                    script = 'tell app "System Events" to tell appearance preferences to set dark mode to not dark mode'
+                else:
+                    val = "true" if st == "on" else "false"
+                    script = f'tell app "System Events" to tell appearance preferences to set dark mode to {val}'
+                ok = self._run_sync(["osascript", "-e", script])
+                return {"ok": ok, "action": act, "state": st}
+            if shutil.which("gsettings"):
+                if st == "toggle":
+                    try:
+                        cur = subprocess.check_output(
+                            ["gsettings", "get", "org.gnome.desktop.interface", "color-scheme"],
+                            text=True, stderr=subprocess.DEVNULL, timeout=3,
+                        ).strip()
+                        scheme = "default" if "dark" in cur else "prefer-dark"
+                    except Exception:
+                        scheme = "prefer-dark"
+                else:
+                    scheme = "prefer-dark" if st == "on" else "default"
+                ok = self._run_sync(["gsettings", "set", "org.gnome.desktop.interface", "color-scheme", scheme])
+                return {"ok": ok, "action": act, "state": "on" if scheme == "prefer-dark" else "off"}
+            return {"ok": False, "action": act, "detail": "gsettings not available on this Linux desktop"}
+
+        if act == "wifi":
+            if SYSTEM == "Linux" and shutil.which("nmcli"):
+                if st in {"on", "off"}:
+                    ok = self._run_sync(["nmcli", "radio", "wifi", st])
+                    return {"ok": ok, "action": act, "state": st}
+            elif SYSTEM == "Darwin" and shutil.which("networksetup"):
+                if st in {"on", "off"}:
+                    ok = self._run_sync(["networksetup", "-setairportpower", "Wi-Fi", st])
+                    return {"ok": ok, "action": act, "state": st}
+            return {"ok": False, "action": act, "detail": f"Wi-Fi toggle not available on {SYSTEM}"}
+
+        if act == "bluetooth":
+            if SYSTEM == "Linux" and shutil.which("bluetoothctl"):
+                if st in {"on", "off"}:
+                    ok = self._run_sync(["bluetoothctl", "power", st])
+                    return {"ok": ok, "action": act, "state": st}
+            elif SYSTEM == "Darwin" and shutil.which("blueutil"):
+                if st in {"on", "off"}:
+                    ok = self._run_sync(["blueutil", "--power", "1" if st == "on" else "0"])
+                    return {"ok": ok, "action": act, "state": st}
+            return {"ok": False, "action": act, "detail": f"Bluetooth toggle not available on {SYSTEM}"}
+
+        if act == "empty_recycle_bin":
+            if SYSTEM == "Darwin":
+                ok = self._run_sync(["osascript", "-e", 'tell application "Finder" to empty trash'])
+                return {"ok": ok, "action": act}
+            if shutil.which("gio"):
+                ok = self._run_sync(["gio", "trash", "--empty"])
+                return {"ok": ok, "action": act}
+            return {"ok": False, "action": act, "detail": "Trash utility not available"}
+
+        if act.startswith("settings") or act == "open_control_panel":
+            if SYSTEM == "Darwin":
+                self._run_quiet(["open", "x-apple.systempreferences:"])
+                return {"ok": True, "action": act}
+            if shutil.which("gnome-control-center"):
+                self._run_quiet(["gnome-control-center"])
+                return {"ok": True, "action": act}
+            return {"ok": False, "action": act, "detail": "Settings app not found"}
+
+        if act == "open_task_manager":
+            if SYSTEM == "Darwin":
+                self._run_quiet(["open", "-a", "Activity Monitor"])
+                return {"ok": True, "action": act}
+            for mon in ("gnome-system-monitor", "plasma-systemmonitor", "xfce4-taskmanager"):
+                if shutil.which(mon):
+                    self._run_quiet([mon])
+                    return {"ok": True, "action": act}
+            return {"ok": False, "action": act, "detail": "System monitor not found"}
+
+        return {"ok": False, "action": act, "detail": f"{act} is not supported on {SYSTEM}"}
+
 
