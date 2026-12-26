@@ -101,6 +101,8 @@ jobs:
         shell: pwsh
         run: |
           $tag = "latest"
+          $ver = (Select-String -Path server/main.py -Pattern 'APP_VERSION\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          if (-not $ver) { $ver = "1.3.1" }
           $hash = (Get-FileHash dist/RemoteIt.exe -Algorithm SHA256).Hash.ToLower()
           $sigNote = if ($env:IS_SIGNED -eq "true") {
             "Authenticode-signed Windows executable."
@@ -108,15 +110,14 @@ jobs:
             "Unsigned open-source build (no commercial code-signing certificate configured yet). If Windows SmartScreen warns, click More info → Run anyway, or verify the SHA-256 below / run server/desktop_app.py directly from source."
           }
           $notes = @(
-            "Standalone Windows executable (v1.3.1) — no Python or installation required."
+            "Standalone Windows executable (v$ver) — no Python or installation required."
             "Double-click **RemoteIt.exe** and enter the 6-digit pairing code on https://remoteit.app"
             ""
-            "### What's new in v1.3.1"
-            "- **Unlimited File Transfers (Both Ways):** Removed 50 MB cap on Send to PC (Quick Drop) and PC → Phone (Reverse Drop) with 4 MB chunked streaming and live progress %"
-            "- **4× Faster Input & Streaming:** Boosted packet throughput, touchpad/Air Laser flush rates, live volume/brightness sliders, and faster auto-screen/webcam refresh"
-            "- **Live Screen Quality Modes:** 1-tap `Fast / Bal / HD` quality switcher for slow cellular or crisp Wi-Fi viewing"
-            "- **Security Hardening:** Removed Trusted Device auto-reconnect; all sessions require the active 6-digit pairing code"
-            "- **Community Reviews & Moderation:** Public reviews on remoteit.app with profanity auto-ban, 1-star email alerts, and hidden Admin Panel"
+            "### What's new in v$ver"
+            "- **Unlimited File Transfers (Both Ways):** Chunked streaming with live progress % and automatic stale `.part` cleanup"
+            "- **PIN-Bound E2EE & Security Hardening:** Ephemeral ECDH P-256 + AES-256-GCM bound to the active 6-digit pairing code with downgrade protection"
+            "- **Windows, Linux & macOS Fixes:** Native Win32 LCD brightness + typed WMI, reliable Sleep & Window Focus, macOS CoreGraphics mouse & shortcuts, and Linux Wayland screen capture + per-app mixer"
+            "- **Zero-Git Linux/macOS Installer:** 1-line setup via `https://remoteit.app/install.sh`"
             ""
             "- **Status:** $sigNote"
             "- **SHA-256:** ``$hash``"
@@ -130,6 +131,6 @@ jobs:
           git tag -f $tag
           git push -f origin $tag
           gh release create $tag dist/RemoteIt.exe dist/RemoteIt.exe.sha256 `
-            --title "RemoteIt Desktop v1.3.1" `
+            --title "RemoteIt Desktop v$ver" `
             --notes $notes `
             --latest

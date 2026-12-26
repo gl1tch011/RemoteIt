@@ -33,7 +33,7 @@ class E2EESession:
     def active(self) -> bool:
         return self._key is not None
 
-    def handshake(self, client_pub_b64: str) -> dict[str, Any]:
+    def handshake(self, client_pub_b64: str, pin: str = "", version: int = 1) -> dict[str, Any]:
         """Receive client's uncompressed P-256 public key (65 bytes, base64) and return ours."""
         if not self._available:
             return {"ok": False, "supported": False}
@@ -44,8 +44,15 @@ class E2EESession:
         client_pub = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), client_raw)
         priv = ec.generate_private_key(ec.SECP256R1())
         shared = priv.exchange(ec.ECDH(), client_pub)
-        # Derive 256-bit AES key via SHA-256 of raw ECDH shared secret
-        self._key = hashlib.sha256(shared).digest()
+        clean_pin = "".join(ch for ch in str(pin or "") if ch.isdigit())[:6]
+        if int(version) >= 2 and len(clean_pin) == 6:
+            # Bind derived AES-256 key to the active pairing code to defend against relay MITM
+            key_material = shared + f"|remoteit|{clean_pin}".encode("utf-8")
+            self._key = hashlib.sha256(key_material).digest()
+            negotiated_v = 2
+        else:
+            self._key = hashlib.sha256(shared).digest()
+            negotiated_v = 1
         pub_raw = priv.public_key().public_bytes(
             encoding=serialization.Encoding.X962,
             format=serialization.PublicFormat.UncompressedPoint,
@@ -53,6 +60,7 @@ class E2EESession:
         return {
             "ok": True,
             "supported": True,
+            "v": negotiated_v,
             "public_key": base64.b64encode(pub_raw).decode("ascii"),
         }
 

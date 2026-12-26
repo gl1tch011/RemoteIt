@@ -348,6 +348,10 @@ async def _relay_loop(
                             if method.upper() == "POST" and path == "/api/e2ee/hello" and isinstance(body, dict):
                                 sid = str(body.get("sid", ""))[:64]
                                 pub = str(body.get("public_key", ""))
+                                try:
+                                    req_v = int(body.get("v", 1))
+                                except Exception:
+                                    req_v = 1
                                 if not sid or not pub or len(pub) > 256:
                                     await _ws_send_json({"type": "res", "reqId": req_id, "status": 400, "data": {"detail": "Invalid sid or public_key"}})
                                     return
@@ -355,7 +359,7 @@ async def _relay_loop(
                                     e2ee_sessions.pop(next(iter(e2ee_sessions)))
                                 sess = E2EESession()
                                 try:
-                                    reply = await asyncio.to_thread(sess.handshake, pub)
+                                    reply = await asyncio.to_thread(sess.handshake, pub, get_pin(), req_v)
                                 except Exception:
                                     reply = {"ok": False, "supported": False}
                                 if reply.get("ok"):
@@ -379,6 +383,10 @@ async def _relay_loop(
                                 except Exception:
                                     await _ws_send_json({"type": "res", "reqId": req_id, "status": 400, "data": {"detail": "E2EE decryption failed"}})
                                     return
+                            elif e2ee_sessions:
+                                # Prevent downgrade to plaintext once an E2EE session is active
+                                await _ws_send_json({"type": "res", "reqId": req_id, "status": 426, "data": {"detail": "E2EE required for this session"}})
+                                return
 
                             if method.upper() == "POST" and path == "/api/pair/regenerate":
                                 e2ee_sessions.clear()

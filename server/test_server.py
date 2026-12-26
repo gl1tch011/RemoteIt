@@ -233,6 +233,100 @@ class RemoteItServerTests(unittest.TestCase):
             ctrl._brightness_cache_at = 0.0  # expire cache to simulate 4s later status poll
             self.assertEqual(ctrl._read_win_brightness(), 100)
 
+    def test_e2ee_v2_pin_binding_and_roundtrip(self) -> None:
+        import base64
+        import hashlib
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import ec
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        from e2ee import E2EESession
+
+        client_priv = ec.generate_private_key(ec.SECP256R1())
+        client_pub_b64 = base64.b64encode(
+            client_priv.public_key().public_bytes(
+                serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint
+            )
+        ).decode("ascii")
+
+        sess = E2EESession()
+        reply = sess.handshake(client_pub_b64, pin="482910", version=2)
+        self.assertTrue(reply["ok"])
+        self.assertEqual(reply["v"], 2)
+
+        peer_pub = ec.EllipticCurvePublicKey.from_encoded_point(
+            ec.SECP256R1(), base64.b64decode(reply["public_key"])
+        )
+        shared = client_priv.exchange(ec.ECDH(), peer_pub)
+        good_key = hashlib.sha256(shared + b"|remoteit|482910").digest()
+        wrong_key = hashlib.sha256(shared + b"|remoteit|000000").digest()
+
+        env = sess.encrypt_json({"status": 200, "data": {"ok": True}})
+        iv = base64.b64decode(env["iv"])
+        ct = base64.b64decode(env["ct"])
+        self.assertIn(b'"ok":true', AESGCM(good_key).decrypt(iv, ct, None))
+        with self.assertRaises(Exception):
+            AESGCM(wrong_key).decrypt(iv, ct, None)
+
+    def test_chunked_upload_ordering_and_stale_part_cleanup(self) -> None:
+        import base64
+        import tempfile
+        from pathlib import Path
+
+        b1 = base64.b64encode(b"hello ").decode("ascii")
+        b2 = base64.b64encode(b"world").decode("ascii")
+        r0 = self.client.post(
+            "/api/upload/chunk",
+            json={"upload_id": "up1", "filename": "note.txt", "chunk_index": 0, "total_chunks": 2, "data_base64": b1},
+            headers=HEADERS,
+        )
+        self.assertEqual(r0.status_code, 200)
+        # Duplicate chunk 0 must be rejected instead of corrupting file
+        dup = self.client.post(
+            "/api/upload/chunk",
+            json={"upload_id": "up1", "filename": "note.txt", "chunk_index": 0, "total_chunks": 2, "data_base64": b1},
+            headers=HEADERS,
+        )
+        self.assertEqual(dup.status_code, 400)
+        # Next sequential chunk succeeds
+        r1 = self.client.post(
+            "/api/upload/chunk",
+            json={"upload_id": "up1", "filename": "note.txt", "chunk_index": 1, "total_chunks": 2, "data_base64": b2},
+            headers=HEADERS,
+        )
+        self.assertEqual(r1.status_code, 200)
+        self.assertTrue(r1.json()["done"])
+
+        # Stale .part cleanup removes abandoned files older than threshold
+        with tempfile.TemporaryDirectory() as td:
+            stale = Path(td) / ".remoteit_upload_old123.part"
+            stale.write_bytes(b"partial")
+            os.utime(stale, (0, 0))
+            removed = SystemController._cleanup_stale_upload_parts(Path(td), max_age_sec=60.0)
+            self.assertEqual(removed, 1)
+            self.assertFalse(stale.exists())
+
+    def test_linux_pactl_mixer_parser(self) -> None:
+        sample = (
+            'Sink Input #42\n'
+            '\tMute: no\n'
+            '\tVolume: front-left: 52428 /  80% / -5.81 dB\n'
+            '\tProperties:\n'
+            '\t\tapplication.name = "Firefox"\n'
+            'Sink Input #99\n'
+            '\tMute: yes\n'
+            '\tVolume: front-left: 32768 /  50% / -18.06 dB\n'
+            '\tProperties:\n'
+            '\t\tapplication.name = "Spotify"\n'
+        )
+        parsed = SystemController._parse_pactl_mixer(sample)
+        self.assertEqual(
+            parsed,
+            [
+                {"pid": 42, "name": "Firefox", "volume": 80, "muted": False},
+                {"pid": 99, "name": "Spotify", "volume": 50, "muted": True},
+            ],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

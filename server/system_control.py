@@ -1459,20 +1459,51 @@ class SystemController:
 
             with mss.mss() as sct:
                 mons = sct.monitors[1:]
-                if not mons:
-                    return None
-                idx = max(1, min(self._monitor_index, len(mons)))
-                monitor = mons[idx - 1]
-                shot = sct.grab(monitor)
-                img = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
-                if img.width > max_width:
-                    ratio = max_width / img.width
-                    img = img.resize((max_width, int(img.height * ratio)))
-                buf = io.BytesIO()
-                img.save(buf, format="JPEG", quality=quality, optimize=True)
-                return buf.getvalue()
+                if mons:
+                    idx = max(1, min(self._monitor_index, len(mons)))
+                    monitor = mons[idx - 1]
+                    shot = sct.grab(monitor)
+                    img = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
+                    if img.width > max_width:
+                        ratio = max_width / img.width
+                        img = img.resize((max_width, int(img.height * ratio)))
+                    buf = io.BytesIO()
+                    img.save(buf, format="JPEG", quality=quality, optimize=True)
+                    return buf.getvalue()
         except Exception:
-            return None
+            pass
+
+        # Linux Wayland fallback (grim or gnome-screenshot)
+        if SYSTEM == "Linux":
+            try:
+                import tempfile
+                from PIL import Image  # type: ignore
+
+                with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tf:
+                    tmp_path = tf.name
+                try:
+                    captured = False
+                    if shutil.which("grim"):
+                        captured = self._run_sync(["grim", tmp_path], timeout=3.5)
+                    elif shutil.which("gnome-screenshot"):
+                        captured = self._run_sync(["gnome-screenshot", "-f", tmp_path], timeout=4.0)
+                    if captured and os.path.exists(tmp_path) and os.path.getsize(tmp_path) > 0:
+                        with Image.open(tmp_path) as img:
+                            rgb = img.convert("RGB")
+                            if rgb.width > max_width:
+                                ratio = max_width / rgb.width
+                                rgb = rgb.resize((max_width, int(rgb.height * ratio)))
+                            buf = io.BytesIO()
+                            rgb.save(buf, format="JPEG", quality=quality, optimize=True)
+                            return buf.getvalue()
+                finally:
+                    try:
+                        os.unlink(tmp_path)
+                    except OSError:
+                        pass
+            except Exception:
+                pass
+        return None
 
     def capture_webcam_jpeg(self, camera_index: int = 0, max_width: int = 960, quality: int = 65) -> bytes | None:
         """Capture a single frame from the PC webcam as JPEG bytes, or None if unavailable."""
@@ -2055,6 +2086,23 @@ class SystemController:
                 pass
         return {"ok": True, "filename": dest.name, "size": len(raw), "path": str(dest), "opened": opened}
 
+    @staticmethod
+    def _cleanup_stale_upload_parts(downloads: Path, max_age_sec: float = 1800.0) -> int:
+        """Remove abandoned .remoteit_upload_*.part files older than max_age_sec."""
+        removed = 0
+        now = time.time()
+        try:
+            for p in downloads.glob(".remoteit_upload_*.part"):
+                try:
+                    if now - p.stat().st_mtime > max_age_sec:
+                        p.unlink(missing_ok=True)
+                        removed += 1
+                except OSError:
+                    pass
+        except OSError:
+            pass
+        return removed
+
     def save_upload_chunk(
         self,
         upload_id: str,
@@ -2069,11 +2117,31 @@ class SystemController:
             raise ValueError("Invalid upload_id")
         if total_chunks < 1 or chunk_index < 0 or chunk_index >= total_chunks:
             raise ValueError("Invalid chunk index")
+        max_bytes = max(10, int(os.getenv("REMOTEIT_MAX_UPLOAD_MB", "2048"))) * 1024 * 1024
         raw = base64.b64decode(data_base64 or "", validate=False)
         base = Path(filename or "file.bin").name
         safe = re.sub(r"[^A-Za-z0-9._ -]", "_", base).strip(" .") or "remoteit_file.bin"
         is_last = chunk_index == total_chunks - 1
         can_open = bool(open_after) and Path(safe).suffix.lower() in self._SAFE_OPEN_EXTS
+
+        with self._lock:
+            tracker = getattr(self, "_upload_chunks", None)
+            if tracker is None:
+                tracker = {}
+                self._upload_chunks = tracker
+            if chunk_index == 0 and safe_id not in tracker:
+                tracker[safe_id] = {"next": 0, "bytes": 0, "total": total_chunks}
+            state = tracker.get(safe_id)
+            if state is None or state["next"] != chunk_index or state["total"] != total_chunks:
+                raise ValueError(f"Out-of-order or duplicate chunk {chunk_index}")
+            if state["bytes"] + len(raw) > max_bytes:
+                tracker.pop(safe_id, None)
+                raise ValueError("Upload exceeds maximum allowed size")
+            state["next"] = chunk_index + 1
+            state["bytes"] += len(raw)
+            if is_last:
+                tracker.pop(safe_id, None)
+
         if self.dry_run:
             return {
                 "ok": True,
@@ -2086,10 +2154,16 @@ class SystemController:
             }
         downloads = Path.home() / "Downloads"
         downloads.mkdir(parents=True, exist_ok=True)
+        if chunk_index == 0:
+            self._cleanup_stale_upload_parts(downloads)
         part = downloads / f".remoteit_upload_{safe_id}.part"
         mode = "wb" if chunk_index == 0 else "ab"
-        with part.open(mode) as fh:
-            fh.write(raw)
+        try:
+            with part.open(mode) as fh:
+                fh.write(raw)
+        except Exception:
+            part.unlink(missing_ok=True)
+            raise
         if not is_last:
             return {"ok": True, "done": False, "chunk_index": chunk_index}
         dest = downloads / safe
@@ -2836,7 +2910,26 @@ class SystemController:
         self._monitor_index = idx
         return {"ok": True, "index": idx, "count": count}
 
-    # --- Per-App Volume Mixer (Windows pycaw) ---
+    # --- Per-App Volume Mixer (Windows pycaw & Linux PulseAudio/PipeWire) ---
+
+    @staticmethod
+    def _parse_pactl_mixer(raw: str) -> list[dict[str, Any]]:
+        """Parse `pactl list sink-inputs` output into mixer entries."""
+        items: list[dict[str, Any]] = []
+        blocks = re.split(r"(?=Sink Input #\d+)", raw or "")
+        for blk in blocks:
+            m_id = re.search(r"Sink Input #(\d+)", blk)
+            if not m_id:
+                continue
+            sid = int(m_id.group(1))
+            m_name = re.search(r'application\.name\s*=\s*"([^"]+)"', blk)
+            name = (m_name.group(1).strip() if m_name else f"App #{sid}")[:36]
+            m_vol = re.search(r"Volume:.*?(\d+)%", blk)
+            vol = max(0, min(100, int(m_vol.group(1)))) if m_vol else 100
+            m_mute = re.search(r"Mute:\s*(yes|no)", blk, re.IGNORECASE)
+            muted = bool(m_mute and m_mute.group(1).lower() == "yes")
+            items.append({"pid": sid, "name": name, "volume": vol, "muted": muted})
+        return sorted(items, key=lambda x: x["name"].lower())[:16]
 
     def get_mixer(self) -> list[dict[str, Any]]:
         if self.dry_run:
@@ -2851,6 +2944,12 @@ class SystemController:
                     ],
                 )
             )
+        if SYSTEM == "Linux" and shutil.which("pactl"):
+            try:
+                raw = subprocess.check_output(["pactl", "list", "sink-inputs"], text=True, stderr=subprocess.DEVNULL, timeout=3)
+                return self._parse_pactl_mixer(raw)
+            except Exception:
+                return []
         if SYSTEM != "Windows":
             return []
         try:
@@ -2892,8 +2991,17 @@ class SystemController:
                     self._dry_mixer = items
                     return {"ok": True, **item}
             return {"ok": False, "detail": "App session not found"}
+        if SYSTEM == "Linux" and shutil.which("pactl"):
+            ok = True
+            out_vol = max(0, min(100, int(volume))) if volume is not None else 100
+            out_muted = bool(muted) if muted is not None else False
+            if volume is not None:
+                ok = self._run_sync(["pactl", "set-sink-input-volume", str(target_pid), f"{out_vol}%"]) and ok
+            if muted is not None:
+                ok = self._run_sync(["pactl", "set-sink-input-mute", str(target_pid), "1" if out_muted else "0"]) and ok
+            return {"ok": ok, "pid": target_pid, "volume": out_vol, "muted": out_muted}
         if SYSTEM != "Windows":
-            return {"ok": False, "detail": "Per-app mixer is supported on Windows"}
+            return {"ok": False, "detail": "Per-app mixer is supported on Windows and Linux (PulseAudio/PipeWire)"}
         try:
             from pycaw.pycaw import AudioUtilities  # type: ignore
 
