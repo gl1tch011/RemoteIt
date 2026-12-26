@@ -154,8 +154,11 @@ code {
   border-radius: 10px;
   border: 1px solid transparent;
   cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.08s ease;
+  transition: background 150ms ease, border-color 150ms ease, color 150ms ease, transform 140ms cubic-bezier(0.23, 1, 0.32, 1);
   white-space: nowrap;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
 }
 .btn:active { transform: scale(0.97); }
 .btn-lg { padding: 13px 20px; font-size: 14px; border-radius: 11px; }
@@ -166,37 +169,40 @@ code {
   color: var(--primary-ink);
   box-shadow: 0 1px 0 rgba(255,255,255,0.25) inset, 0 4px 14px rgba(0,0,0,0.35);
 }
-.btn-primary:hover { background: var(--primary-hover); }
 
 .btn-accent {
   background: var(--accent);
   color: var(--accent-ink);
 }
-.btn-accent:hover { filter: brightness(1.06); }
 
 .btn-outline {
   background: rgba(255,255,255,0.02);
   color: var(--ink);
   border-color: var(--border-strong);
 }
-.btn-outline:hover { background: var(--surface-hover); }
 
 .btn-soft {
   background: var(--surface-soft);
   color: var(--ink);
   border-color: var(--border);
 }
-.btn-soft:hover { background: var(--surface-hover); border-color: var(--border-strong); }
 
 .btn-ghost { background: transparent; color: var(--muted); }
-.btn-ghost:hover { color: var(--ink); background: var(--surface-soft); }
 
 .btn-danger {
   background: var(--danger-soft);
   color: var(--danger);
   border-color: rgba(255, 133, 133, 0.28);
 }
-.btn-danger:hover { background: rgba(255, 133, 133, 0.22); }
+
+@media (hover: hover) and (pointer: fine) {
+  .btn-primary:hover { background: var(--primary-hover); }
+  .btn-accent:hover { filter: brightness(1.06); }
+  .btn-outline:hover { background: var(--surface-hover); }
+  .btn-soft:hover { background: var(--surface-hover); border-color: var(--border-strong); }
+  .btn-ghost:hover { color: var(--ink); background: var(--surface-soft); }
+  .btn-danger:hover { background: rgba(255, 133, 133, 0.22); }
+}
 
 .link-btn {
   background: none;
@@ -412,7 +418,7 @@ input[type="range"]::-moz-range-thumb {
 }
 .phone-frame.is-ios { border-radius: 44px; }
 .phone-status { display: flex; align-items: center; justify-content: space-between; padding: 10px 20px 6px; font-size: 12px; font-weight: 600; }
-.phone-cutout { width: 11px; height: 11px; border-radius: 999px; background: var(--bg); border: 1px solid var(--border); transition: all 0.2s ease; }
+.phone-cutout { width: 11px; height: 11px; border-radius: 999px; background: var(--bg); border: 1px solid var(--border); transition: width 200ms cubic-bezier(0.23, 1, 0.32, 1), height 200ms cubic-bezier(0.23, 1, 0.32, 1), background-color 200ms ease, border-color 200ms ease; }
 .phone-frame.is-ios .phone-cutout { width: 76px; height: 17px; }
 .phone-signals { color: var(--muted); }
 .phone-appbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--border); }

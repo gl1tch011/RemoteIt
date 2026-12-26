@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
   <script>
     (function () {
       var isMob = /Android|iPhone|iPad|iPod|Mobile|Opera Mini|IEMobile/i.test(navigator.userAgent) ||
@@ -15,6 +15,7 @@
   <meta name="apple-mobile-web-app-title" content="RemoteIt" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="theme-color" content="#090b10" />
+  <meta name="color-scheme" content="dark" />
   <title>RemoteIt</title>
   <meta name="description" content="Control your computer from anywhere with a 6-digit pairing code." />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230d1017'/%3E%3Crect x='6' y='8' width='20' height='13' rx='2.5' fill='none' stroke='%2376dcb4' stroke-width='2.2'/%3E%3Cpath d='M12 24h8M16 21v3' stroke='%2376dcb4' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E" />
@@ -42,18 +43,36 @@
       --danger-soft: rgba(255, 133, 133, 0.14);
       --font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
       --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+      --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
     }
 
     *, *::before, *::after { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     [hidden] { display: none !important; }
-    html, body { margin: 0; padding: 0; height: 100%; background: var(--bg); color: var(--ink); font-family: var(--font); -webkit-font-smoothing: antialiased; }
+    html, body {
+      margin: 0; padding: 0; height: 100%;
+      background: var(--bg); color: var(--ink); font-family: var(--font);
+      -webkit-font-smoothing: antialiased;
+      -webkit-text-size-adjust: 100%;
+      overscroll-behavior: none;
+    }
     a { color: inherit; text-decoration: none; }
-    button, input { font-family: inherit; }
+    button, input, textarea, select { font-family: inherit; }
+    button, a, [role="button"] { touch-action: manipulation; }
+    button, [role="button"], .dock-btn, .tbtn, .icon-pill, .seg button, .kbtn, .deck-tile, .install-sheet-handle {
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+    @media (pointer: coarse) {
+      input, textarea, select { font-size: 16px; }
+    }
     svg { display: block; flex-shrink: 0; }
     .tabular { font-variant-numeric: tabular-nums; }
     .mono { font-family: var(--mono); }
     .muted { color: var(--muted); }
     .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .row > :first-child { min-width: 0; }
     .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
     /* Subtle atmospheric ambient background */
@@ -96,6 +115,7 @@
       border-bottom: 1px solid var(--line);
     }
     .brand-row { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 auto; }
+    .brand-row > div { min-width: 0; }
     .brand-badge {
       width: 34px; height: 34px; border-radius: 10px;
       background: linear-gradient(145deg, #1e2433, #111520);
@@ -103,7 +123,8 @@
       display: grid; place-items: center; color: var(--mint); flex-shrink: 0;
     }
     .brand-title { font-size: 16px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; }
-    .brand-sub { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .brand-sub { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); margin-top: 2px; min-width: 0; }
+    .brand-sub > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
     .live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--warn); flex-shrink: 0; }
     .live-dot.is-on { background: var(--mint); }
 
@@ -114,10 +135,12 @@
       background: var(--tile); border: 1px solid var(--line);
       color: var(--muted); font-size: 12px; font-weight: 600; cursor: pointer;
       white-space: nowrap; flex-shrink: 0;
-      transition: background 0.15s, color 0.15s, transform 0.1s;
+      transition: background 150ms ease, color 150ms ease, transform 140ms var(--ease-out);
     }
-    .icon-pill:active { transform: scale(0.95); }
-    .icon-pill:hover { background: var(--tile-hover); color: var(--ink); }
+    .icon-pill:active { transform: scale(0.96); }
+    @media (hover: hover) and (pointer: fine) {
+      .icon-pill:hover { background: var(--tile-hover); color: var(--ink); }
+    }
     .icon-pill[hidden] { display: none; }
     .icon-pill.is-danger { color: var(--danger); border-color: rgba(255, 133, 133, 0.25); background: var(--danger-soft); }
 
@@ -432,10 +455,10 @@
     }
     .np-bar[hidden] { display: none; }
     .np-eq { display: flex; align-items: flex-end; gap: 2px; height: 16px; width: 14px; flex-shrink: 0; }
-    .np-eq span { flex: 1; border-radius: 2px; background: var(--np-color, var(--mint)); animation: np-bounce 0.9s ease-in-out infinite; }
+    .np-eq span { flex: 1; height: 100%; border-radius: 2px; background: var(--np-color, var(--mint)); transform-origin: bottom; animation: np-bounce 0.9s ease-in-out infinite; }
     .np-eq span:nth-child(2) { animation-delay: 0.2s; }
     .np-eq span:nth-child(3) { animation-delay: 0.4s; }
-    @keyframes np-bounce { 0%, 100% { height: 28%; } 50% { height: 100%; } }
+    @keyframes np-bounce { 0%, 100% { transform: scaleY(0.28); } 50% { transform: scaleY(1); } }
     .np-info { flex: 1; min-width: 0; }
     .np-title { font-size: 13.5px; font-weight: 700; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .np-meta { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 1px; }
@@ -982,7 +1005,9 @@
       border-color: rgba(118, 220, 180, 0.32);
       background: var(--mint-soft);
     }
-    .icon-pill.is-install:hover { background: rgba(118, 220, 180, 0.22); color: var(--mint); }
+    @media (hover: hover) and (pointer: fine) {
+      .icon-pill.is-install:hover { background: rgba(118, 220, 180, 0.22); color: var(--mint); }
+    }
     @media (max-width: 430px) {
       #mInstallTopBtn { width: 32px; height: 32px; padding: 0; border-radius: 50%; }
     }
@@ -1013,22 +1038,27 @@
       flex-shrink: 0; height: 32px; padding: 0 12px; border-radius: 999px; border: 0;
       background: var(--mint); color: var(--mint-ink);
       font-size: 12px; font-weight: 700; cursor: pointer;
-      transition: transform 0.1s, opacity 0.15s;
+      transition: transform 140ms var(--ease-out), opacity 150ms ease;
     }
-    .install-banner-go:active { transform: scale(0.94); }
+    .install-banner-go:active { transform: scale(0.95); }
     .install-banner-x {
       flex-shrink: 0; width: 26px; height: 26px; border-radius: 999px; border: 0;
       background: transparent; color: var(--muted);
       display: grid; place-items: center; cursor: pointer;
     }
-    .install-banner-x:hover { color: var(--ink); background: var(--tile); }
+    @media (hover: hover) and (pointer: fine) {
+      .install-banner-x:hover { color: var(--ink); background: var(--tile); }
+    }
 
     .install-sheet {
       position: fixed; inset: 0; z-index: 90;
       display: flex; align-items: flex-end; justify-content: center;
-      animation: voice-fade 0.18s ease;
+      opacity: 1;
+      transition: opacity 200ms var(--ease-out);
+      @starting-style { opacity: 0; }
     }
     .install-sheet[hidden] { display: none; }
+    .install-sheet.is-closing { opacity: 0; pointer-events: none; }
     .install-sheet-backdrop {
       position: absolute; inset: 0;
       background: rgba(4, 6, 11, 0.76);
@@ -1038,23 +1068,47 @@
     .install-sheet-card {
       position: relative; z-index: 1;
       width: 100%; max-width: 480px;
-      padding: 12px 20px calc(22px + env(safe-area-inset-bottom));
+      max-height: 88dvh;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      padding: 12px 20px calc(22px + env(safe-area-inset-bottom, 0px));
       border-radius: 26px 26px 0 0;
       background: rgba(18, 22, 32, 0.97);
       border: 1px solid var(--line-strong);
       border-bottom: 0;
       box-shadow: 0 -16px 48px rgba(0, 0, 0, 0.6);
       display: flex; flex-direction: column; gap: 16px;
-      animation: sheet-up 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+      transform: translateY(0);
+      transition: transform 280ms var(--ease-drawer), opacity 200ms var(--ease-out);
+      @starting-style { transform: translateY(100%); opacity: 0.7; }
     }
-    @keyframes sheet-up {
-      from { transform: translateY(36px); opacity: 0.4; }
-      to { transform: translateY(0); opacity: 1; }
+    .install-sheet.is-closing .install-sheet-card {
+      transform: translateY(100%);
+      transition-duration: 200ms;
+    }
+    .install-sheet-card.is-dragging {
+      transition: none;
     }
     .install-sheet-handle {
-      width: 38px; height: 4px; border-radius: 999px;
-      background: rgba(255, 255, 255, 0.18);
+      width: 42px; height: 5px; border-radius: 999px;
+      background: rgba(255, 255, 255, 0.22);
       margin: 0 auto 2px;
+      touch-action: pan-x;
+      cursor: grab;
+    }
+    #mDeckGrid { overscroll-behavior: contain; }
+    #mDeckMute, #mVolVal, #mBrightVal { font-variant-numeric: tabular-nums; }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        scroll-behavior: auto !important;
+      }
+      .pulse-ring::before, .pulse-ring::after, .np-eq span, .mic-btn.is-listening {
+        animation: none !important;
+      }
+      .install-sheet-card {
+        transition: opacity 180ms ease !important;
+        transform: none !important;
+      }
     }
     .install-sheet-head {
       display: flex; align-items: center; gap: 12px;

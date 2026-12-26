@@ -2439,16 +2439,82 @@
       if (banner) banner.hidden = !show || isBannerDismissed();
     }
 
+    const sheetCard = sheet ? sheet.querySelector('.install-sheet-card') : null;
+    let closeSheetTimer = null;
+
     function openInstallSheet() {
       if (!sheet) return;
+      if (closeSheetTimer) { clearTimeout(closeSheetTimer); closeSheetTimer = null; }
       if (stepsIos) stepsIos.hidden = !isIos;
       if (stepsOther) stepsOther.hidden = isIos;
       if (iosNote) iosNote.hidden = !isIosNonSafari;
+      sheet.classList.remove('is-closing');
+      if (sheetCard) {
+        sheetCard.classList.remove('is-dragging');
+        sheetCard.style.transform = '';
+      }
       sheet.hidden = false;
     }
 
     function closeInstallSheet() {
-      if (sheet) sheet.hidden = true;
+      if (!sheet || sheet.hidden) return;
+      if (closeSheetTimer) clearTimeout(closeSheetTimer);
+      sheet.classList.add('is-closing');
+      if (sheetCard) {
+        sheetCard.classList.remove('is-dragging');
+        sheetCard.style.transform = '';
+      }
+      closeSheetTimer = setTimeout(() => {
+        closeSheetTimer = null;
+        if (sheet && sheet.classList.contains('is-closing')) {
+          sheet.hidden = true;
+          sheet.classList.remove('is-closing');
+        }
+      }, 210);
+    }
+
+    // 1:1 finger-tracking swipe-to-dismiss on Install Sheet
+    if (sheetCard) {
+      let dragPointerId = null;
+      let startY = 0;
+      let lastDy = 0;
+      let startTime = 0;
+
+      sheetCard.addEventListener('pointerdown', (e) => {
+        if (dragPointerId !== null || e.button > 0) return;
+        if (sheetCard.scrollTop > 0 && !e.target.closest('.install-sheet-handle')) return;
+        dragPointerId = e.pointerId;
+        startY = e.clientY;
+        lastDy = 0;
+        startTime = performance.now();
+        sheetCard.classList.add('is-dragging');
+        try { sheetCard.setPointerCapture(e.pointerId); } catch {}
+      });
+
+      sheetCard.addEventListener('pointermove', (e) => {
+        if (e.pointerId !== dragPointerId) return;
+        const rawDy = e.clientY - startY;
+        // Rubber-band damping when pulling upward past top boundary
+        const dy = rawDy < 0 ? rawDy * 0.2 : rawDy;
+        lastDy = rawDy;
+        sheetCard.style.transform = `translateY(${dy.toFixed(1)}px)`;
+      });
+
+      function endDrag(e) {
+        if (e.pointerId !== dragPointerId) return;
+        dragPointerId = null;
+        sheetCard.classList.remove('is-dragging');
+        const elapsed = Math.max(1, performance.now() - startTime);
+        const velocity = lastDy / elapsed;
+        if (lastDy > 90 || (lastDy > 18 && velocity > 0.11)) {
+          closeInstallSheet();
+        } else {
+          sheetCard.style.transform = '';
+        }
+      }
+
+      sheetCard.addEventListener('pointerup', endDrag);
+      sheetCard.addEventListener('pointercancel', endDrag);
     }
 
     async function triggerInstall() {
