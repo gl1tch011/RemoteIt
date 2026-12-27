@@ -1,10 +1,10 @@
-name: Build RemoteIt.exe
+name: Build RemoteIt.exe (Rust)
 
 on:
   push:
     branches: [main]
     paths:
-      - 'server/**'
+      - 'agent-rs/**'
       - 'web/**'
       - '.github/workflows/build-exe.yml'
   workflow_dispatch:
@@ -19,49 +19,30 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Python 3.12
-        uses: actions/setup-python@v5
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry & build artifacts
+        uses: Swatinem/rust-cache@v2
         with:
-          python-version: '3.12'
+          workspaces: agent-rs
 
-      - name: Install dependencies and PyInstaller
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r server/requirements.txt pyinstaller
-
-      - name: Run compile, API unit tests, and JS syntax checks
+      - name: Run Rust tests and JS syntax checks
         shell: pwsh
         run: |
-          python -m py_compile server/desktop_app.py server/main.py server/relay_client.py server/system_control.py server/e2ee.py
-          $env:PYTHONPATH = "server"
-          python -m unittest discover -s server -p "test_*.py" -v
+          cargo test --manifest-path agent-rs/Cargo.toml --verbose
           node --check web/mobile.js
           node --check web/voice-assistant.js
           node --check web/crystalized-ball.js
 
-      - name: Build standalone RemoteIt.exe
+      - name: Build standalone Rust RemoteIt.exe
+        shell: pwsh
         run: |
-          pyinstaller --noconfirm --onefile --windowed --noupx --name RemoteIt `
-            --icon server/assets/remoteit.ico `
-            --version-file server/version_info.txt `
-            --paths server `
-            --add-data "web;web" `
-            --add-data "server/assets;assets" `
-            --collect-all customtkinter `
-            --hidden-import uvicorn.logging `
-            --hidden-import uvicorn.loops.auto `
-            --hidden-import uvicorn.protocols.http.auto `
-            --hidden-import uvicorn.protocols.websockets.auto `
-            --hidden-import uvicorn.lifespan.on `
-            --hidden-import websockets `
-            --hidden-import mss.windows `
-            --hidden-import qrcode `
-            --hidden-import qrcode.image.pil `
-            --hidden-import pystray._win32 `
-            --hidden-import cryptography `
-            --hidden-import pycaw `
-            --hidden-import comtypes `
-            server/desktop_app.py
+          cargo build --manifest-path agent-rs/Cargo.toml --release
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item agent-rs/target/release/RemoteIt.exe dist/RemoteIt.exe -Force
+          $sizeMB = [math]::Round((Get-Item dist/RemoteIt.exe).Length / 1MB, 2)
+          Write-Host "Built native Rust RemoteIt.exe ($sizeMB MB)"
 
       - name: Sign RemoteIt.exe (when code-signing certificate secrets are configured)
         id: sign
@@ -101,23 +82,22 @@ jobs:
         shell: pwsh
         run: |
           $tag = "latest"
-          $ver = (Select-String -Path server/main.py -Pattern 'APP_VERSION\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
-          if (-not $ver) { $ver = "1.3.1" }
+          $ver = (Select-String -Path agent-rs/Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          if (-not $ver) { $ver = "2.0.0-beta.1" }
           $hash = (Get-FileHash dist/RemoteIt.exe -Algorithm SHA256).Hash.ToLower()
           $sigNote = if ($env:IS_SIGNED -eq "true") {
             "Authenticode-signed Windows executable."
           } else {
-            "Unsigned open-source build (no commercial code-signing certificate configured yet). If Windows SmartScreen warns, click More info → Run anyway, or verify the SHA-256 below / run server/desktop_app.py directly from source."
+            "Unsigned open-source native Rust beta build. If Windows SmartScreen warns, click More info → Run anyway, or verify the SHA-256 below."
           }
           $notes = @(
-            "Standalone Windows executable (v$ver) — no Python or installation required."
+            "Standalone native Rust Windows executable (v$ver — **Beta**) — instant startup, tiny memory footprint, no Python required."
             "Double-click **RemoteIt.exe** and enter the 6-digit pairing code on https://remoteit.app"
             ""
-            "### What's new in v$ver"
-            '- **Unlimited File Transfers (Both Ways):** Chunked streaming with live progress % and automatic stale `.part` cleanup'
-            '- **PIN-Bound E2EE & Security Hardening:** Ephemeral ECDH P-256 + AES-256-GCM bound to the active 6-digit pairing code with downgrade protection'
-            '- **Windows, Linux & macOS Fixes:** Native Win32 LCD brightness + typed WMI, reliable Sleep & Window Focus, macOS CoreGraphics mouse & shortcuts, and Linux Wayland screen capture + per-app mixer'
-            '- **Zero-Git Linux/macOS Installer:** 1-line setup via `https://remoteit.app/install.sh`'
+            "### What's new in v$ver (Beta)"
+            '- **Native Rust Rewrite (Beta):** Replaced Python/PyInstaller with a compiled Rust binary (Axum HTTP server, Tokio-Tungstenite WAN relay, egui Obsidian GUI)'
+            '- **PIN-Bound E2EE:** Native P-256 ECDH + AES-256-GCM with downgrade protection'
+            '- **Python Backup Preserved:** Original Python agent kept in `backup/python-server/` and branch `backup/python-agent`'
             ""
             "- **Status:** $sigNote"
             "- **SHA-256:** ``$hash``"
@@ -131,6 +111,6 @@ jobs:
           git tag -f $tag
           git push -f origin $tag
           gh release create $tag dist/RemoteIt.exe dist/RemoteIt.exe.sha256 `
-            --title "RemoteIt Desktop v$ver" `
+            --title "RemoteIt Desktop v$ver (Rust Beta)" `
             --notes $notes `
             --latest

@@ -1,0 +1,465 @@
+// Copyright (c) 2026 gl1tch011 — RemoteIt (MIT License)
+//! Native Obsidian + Mint Desktop GUI built with egui/eframe.
+
+#![cfg(feature = "gui")]
+
+use crate::network::{build_qr_target, check_internet, get_lan_ip, has_lan_network, resolve_connection_mode};
+use crate::state::{AppState, APP_VERSION};
+use crate::system_control::os_name;
+use eframe::egui::{
+    self, Color32, CornerRadius, FontId, Frame, Margin, RichText, Stroke, Vec2,
+};
+use qrcode::QrCode;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+// Exact RemoteIt obsidian hardware-utility palette
+const BG: Color32 = Color32::from_rgb(0x08, 0x09, 0x0D);
+const CARD: Color32 = Color32::from_rgb(0x11, 0x14, 0x1C);
+const CARD_ALT: Color32 = Color32::from_rgb(0x17, 0x1B, 0x26);
+const TILE: Color32 = Color32::from_rgb(0x0A, 0x0C, 0x12);
+const BORDER: Color32 = Color32::from_rgb(0x22, 0x27, 0x36);
+const BORDER_STRONG: Color32 = Color32::from_rgb(0x2F, 0x36, 0x4A);
+const TEXT: Color32 = Color32::from_rgb(0xF4, 0xF6, 0xF9);
+const MUTED: Color32 = Color32::from_rgb(0x9A, 0xA3, 0xB5);
+const PRIMARY: Color32 = Color32::from_rgb(0xF4, 0xF6, 0xF9);
+const PRIMARY_INK: Color32 = Color32::from_rgb(0x09, 0x0B, 0x10);
+const MINT: Color32 = Color32::from_rgb(0x76, 0xDC, 0xB4);
+const MINT_BG: Color32 = Color32::from_rgb(0x10, 0x23, 0x1D);
+const MINT_BORDER: Color32 = Color32::from_rgb(0x21, 0x4A, 0x3D);
+const WARN: Color32 = Color32::from_rgb(0xFB, 0xBF, 0x24);
+const WARN_BG: Color32 = Color32::from_rgb(0x26, 0x1E, 0x0D);
+const WARN_BORDER: Color32 = Color32::from_rgb(0x4D, 0x3B, 0x17);
+const ERR: Color32 = Color32::from_rgb(0xFF, 0x85, 0x85);
+const ERR_BG: Color32 = Color32::from_rgb(0x26, 0x14, 0x17);
+const ERR_BORDER: Color32 = Color32::from_rgb(0x4D, 0x26, 0x2B);
+
+pub fn run_gui(state: Arc<AppState>) -> eframe::Result<()> {
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title("RemoteIt")
+            .with_inner_size([440.0, 688.0])
+            .with_min_inner_size([420.0, 620.0])
+            .with_resizable(false),
+        ..Default::default()
+    };
+
+    eframe::run_native(
+        "RemoteIt",
+        options,
+        Box::new(move |cc| {
+            let mut visuals = egui::Visuals::dark();
+            visuals.panel_fill = BG;
+            visuals.window_fill = CARD;
+            visuals.extreme_bg_color = TILE;
+            cc.egui_ctx.set_visuals(visuals);
+            Ok(Box::new(RemoteItGui::new(state)))
+        }),
+    )
+}
+
+struct RemoteItGui {
+    state: Arc<AppState>,
+    hostname: String,
+    lan_ip: String,
+    has_lan: bool,
+    has_internet: bool,
+    last_net_check: Instant,
+    copied_until: Option<Instant>,
+    show_qr_modal: bool,
+    show_deck_modal: bool,
+}
+
+impl RemoteItGui {
+    fn new(state: Arc<AppState>) -> Self {
+        let lan_ip = get_lan_ip();
+        let has_lan = has_lan_network(Some(&lan_ip));
+        let host = hostname::get()
+            .ok()
+            .and_then(|h| h.into_string().ok())
+            .unwrap_or_else(|| "PC".into());
+        Self {
+            state,
+            hostname: host,
+            lan_ip,
+            has_lan,
+            has_internet: false,
+            last_net_check: Instant::now() - Duration::from_secs(60),
+            copied_until: None,
+            show_qr_modal: false,
+            show_deck_modal: false,
+        }
+    }
+
+    fn maybe_refresh_network(&mut self) {
+        if self.last_net_check.elapsed() >= Duration::from_secs(8) {
+            self.last_net_check = Instant::now();
+            self.lan_ip = get_lan_ip();
+            self.has_lan = has_lan_network(Some(&self.lan_ip));
+            self.has_internet = check_internet(800);
+        }
+    }
+}
+
+impl eframe::App for RemoteItGui {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.maybe_refresh_network();
+        ctx.request_repaint_after(Duration::from_millis(250));
+
+        let pin = self.state.get_pin();
+        let relay_st = self.state.relay_state.read().unwrap().clone();
+        let mode = resolve_connection_mode(self.has_lan, self.has_internet, self.state.relay_enabled, &relay_st);
+        let lan_url = format!("http://{}:{}", self.lan_ip, self.state.port);
+        let devices = self.state.all_connected_devices();
+
+        egui::CentralPanel::default()
+            .frame(Frame::new().fill(BG).inner_margin(Margin::symmetric(20, 16)))
+            .show(ctx, |ui| {
+                // Header
+                ui.horizontal(|ui| {
+                    Frame::new()
+                        .fill(CARD_ALT)
+                        .stroke(Stroke::new(1.0_f32, BORDER_STRONG))
+                        .corner_radius(CornerRadius::same(9))
+                        .inner_margin(Margin::symmetric(10, 6))
+                        .show(ui, |ui| {
+                            ui.label(RichText::new("R").color(MINT).size(16.0).strong());
+                        });
+                    ui.add_space(6.0);
+                    ui.vertical(|ui| {
+                        ui.label(RichText::new("RemoteIt").color(TEXT).size(17.0).strong());
+                        ui.label(RichText::new(format!("Desktop · Rust v{}", APP_VERSION)).color(MUTED).size(11.0));
+                    });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let (pill_txt, pill_fg, pill_bg, pill_bd) = match mode {
+                            "wan" => ("● WAN ONLINE", MINT, MINT_BG, MINT_BORDER),
+                            "lan" => ("● LAN ONLY", MINT, MINT_BG, MINT_BORDER),
+                            "connecting" => ("● CONNECTING", WARN, WARN_BG, WARN_BORDER),
+                            _ => ("● OFFLINE", ERR, ERR_BG, ERR_BORDER),
+                        };
+                        Frame::new()
+                            .fill(pill_bg)
+                            .stroke(Stroke::new(1.0_f32, pill_bd))
+                            .corner_radius(CornerRadius::same(99))
+                            .inner_margin(Margin::symmetric(10, 4))
+                            .show(ui, |ui| {
+                                ui.label(RichText::new(pill_txt).color(pill_fg).size(11.0).strong());
+                            });
+                    });
+                });
+
+                ui.add_space(12.0);
+
+                // Hero Pairing Code Card
+                Frame::new()
+                    .fill(CARD)
+                    .stroke(Stroke::new(1.0_f32, BORDER_STRONG))
+                    .corner_radius(CornerRadius::same(16))
+                    .inner_margin(Margin::same(16))
+                    .show(ui, |ui| {
+                        ui.vertical_centered(|ui| {
+                            ui.label(RichText::new("PAIRING CODE").color(MUTED).size(11.0).strong());
+                            ui.add_space(10.0);
+
+                            // 6 inset digit tiles
+                            let digits: Vec<char> = pin.chars().filter(|c| c.is_ascii_digit()).take(6).collect();
+                            ui.horizontal(|ui| {
+                                ui.add_space(18.0);
+                                for i in 0..6 {
+                                    if i == 3 {
+                                        ui.add_space(10.0);
+                                    }
+                                    let ch = digits.get(i).copied().unwrap_or('•');
+                                    Frame::new()
+                                        .fill(TILE)
+                                        .stroke(Stroke::new(1.0_f32, BORDER_STRONG))
+                                        .corner_radius(CornerRadius::same(10))
+                                        .inner_margin(Margin::symmetric(14, 10))
+                                        .show(ui, |ui| {
+                                            ui.label(
+                                                RichText::new(ch.to_string())
+                                                    .color(Color32::WHITE)
+                                                    .font(FontId::monospace(24.0))
+                                                    .strong(),
+                                            );
+                                        });
+                                    ui.add_space(4.0);
+                                }
+                            });
+
+                            ui.add_space(10.0);
+                            ui.label(RichText::new("Enter this code on your phone to connect").color(MUTED).size(12.0));
+                            ui.add_space(8.0);
+
+                            // Connected device pill
+                            let (dev_txt, dev_color) = if devices.is_empty() {
+                                ("○ Waiting for phone…".to_string(), MUTED)
+                            } else if devices.len() == 1 {
+                                (format!("● Connected: {}", devices[0]), MINT)
+                            } else {
+                                (format!("● Connected ({}): {}", devices.len(), devices.join(", ")), MINT)
+                            };
+                            Frame::new()
+                                .fill(TILE)
+                                .stroke(Stroke::new(1.0_f32, BORDER))
+                                .corner_radius(CornerRadius::same(99))
+                                .inner_margin(Margin::symmetric(12, 4))
+                                .show(ui, |ui| {
+                                    ui.label(RichText::new(dev_txt).color(dev_color).size(11.0).strong());
+                                });
+
+                            ui.add_space(12.0);
+                            ui.columns(2, |cols| {
+                                let copy_lbl = if self.copied_until.map(|t| Instant::now() < t).unwrap_or(false) {
+                                    "✓ Copied"
+                                } else {
+                                    "Copy Code"
+                                };
+                                let copy_btn = egui::Button::new(RichText::new(copy_lbl).color(PRIMARY_INK).strong())
+                                    .fill(PRIMARY)
+                                    .corner_radius(CornerRadius::same(10))
+                                    .min_size(Vec2::new(cols[0].available_width(), 38.0));
+                                if cols[0].add(copy_btn).clicked() {
+                                    ctx.copy_text(pin.clone());
+                                    self.copied_until = Some(Instant::now() + Duration::from_secs(2));
+                                }
+
+                                let regen_btn = egui::Button::new(RichText::new("New Code").color(TEXT).strong())
+                                    .fill(CARD_ALT)
+                                    .stroke(Stroke::new(1.0_f32, BORDER_STRONG))
+                                    .corner_radius(CornerRadius::same(10))
+                                    .min_size(Vec2::new(cols[1].available_width(), 38.0));
+                                if cols[1].add(regen_btn).clicked() {
+                                    self.state.trigger_regenerate();
+                                }
+                            });
+                        });
+                    });
+
+                ui.add_space(10.0);
+
+                // Connection Info Card
+                Frame::new()
+                    .fill(CARD)
+                    .stroke(Stroke::new(1.0_f32, BORDER))
+                    .corner_radius(CornerRadius::same(14))
+                    .inner_margin(Margin::same(14))
+                    .show(ui, |ui| {
+                        info_row(ui, "Device", &format!("{} · {}", self.hostname, os_name()));
+                        let site_disp = if self.state.relay_enabled {
+                            self.state.site_url.trim_start_matches("https://").to_string()
+                        } else {
+                            "LAN mode".to_string()
+                        };
+                        info_row(ui, "Site", &site_disp);
+                        let lan_disp = if self.has_lan {
+                            lan_url.trim_start_matches("http://").to_string()
+                        } else {
+                            "Not connected".to_string()
+                        };
+                        info_row(ui, "LAN", &lan_disp);
+
+                        ui.add_space(8.0);
+                        ui.columns(2, |cols| {
+                            let site_btn = egui::Button::new(RichText::new("Open Website").color(TEXT).size(12.0).strong())
+                                .fill(CARD_ALT)
+                                .stroke(Stroke::new(1.0_f32, BORDER))
+                                .corner_radius(CornerRadius::same(9))
+                                .min_size(Vec2::new(cols[0].available_width(), 32.0));
+                            if cols[0].add(site_btn).clicked() {
+                                let target = if mode == "wan" {
+                                    format!("{}/?code={}", self.state.site_url, pin)
+                                } else {
+                                    format!("{}/?code={}", lan_url, pin)
+                                };
+                                let _ = open::that(target);
+                            }
+
+                            let qr_btn = egui::Button::new(RichText::new("Show QR Code").color(MINT).size(12.0).strong())
+                                .fill(MINT_BG)
+                                .stroke(Stroke::new(1.0_f32, MINT_BORDER))
+                                .corner_radius(CornerRadius::same(9))
+                                .min_size(Vec2::new(cols[1].available_width(), 32.0));
+                            if cols[1].add(qr_btn).clicked() {
+                                self.show_qr_modal = !self.show_qr_modal;
+                            }
+                        });
+
+                        ui.add_space(6.0);
+                        ui.horizontal(|ui| {
+                            let sf = self.state.controller.get_shared_file_meta();
+                            let share_lbl = if sf.get("available").and_then(|v| v.as_bool()) == Some(true) {
+                                format!("Shared: {}", sf.get("filename").and_then(|v| v.as_str()).unwrap_or("file"))
+                            } else {
+                                "Share File → Phone".to_string()
+                            };
+                            let share_btn = egui::Button::new(RichText::new(share_lbl).color(TEXT).size(11.0).strong())
+                                .fill(CARD_ALT)
+                                .stroke(Stroke::new(1.0_f32, BORDER))
+                                .corner_radius(CornerRadius::same(9))
+                                .min_size(Vec2::new(250.0, 30.0));
+                            if ui.add(share_btn).clicked() {
+                                if let Some(path) = rfd::FileDialog::new().pick_file() {
+                                    let fname = path.file_name().and_then(|s| s.to_str()).unwrap_or("file.bin").to_string();
+                                    self.state.controller.set_shared_file(&fname, None, Some(path));
+                                }
+                            }
+                            let deck_btn = egui::Button::new(RichText::new("+ Deck Apps").color(MINT).size(11.0).strong())
+                                .fill(MINT_BG)
+                                .stroke(Stroke::new(1.0_f32, MINT_BORDER))
+                                .corner_radius(CornerRadius::same(9))
+                                .min_size(Vec2::new(ui.available_width(), 30.0));
+                            if ui.add(deck_btn).clicked() {
+                                self.show_deck_modal = !self.show_deck_modal;
+                            }
+                        });
+                    });
+
+                ui.add_space(10.0);
+
+                // Live Activity Card
+                Frame::new()
+                    .fill(CARD)
+                    .stroke(Stroke::new(1.0_f32, BORDER))
+                    .corner_radius(CornerRadius::same(14))
+                    .inner_margin(Margin::same(12))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("LIVE ACTIVITY").color(MUTED).size(11.0).strong());
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                ui.label(RichText::new("● Visible log").color(MINT).size(11.0).strong());
+                            });
+                        });
+                        ui.add_space(6.0);
+                        Frame::new()
+                            .fill(TILE)
+                            .stroke(Stroke::new(1.0_f32, BORDER))
+                            .corner_radius(CornerRadius::same(9))
+                            .inner_margin(Margin::same(8))
+                            .show(ui, |ui| {
+                                egui::ScrollArea::vertical().max_height(130.0).show(ui, |ui| {
+                                    let logs = self.state.get_logs(25);
+                                    if logs.is_empty() {
+                                        ui.label(RichText::new("Waiting for remote connection...").color(MUTED).font(FontId::monospace(11.0)));
+                                    } else {
+                                        for entry in logs {
+                                            ui.label(
+                                                RichText::new(format!(
+                                                    "[{}] {} {} -> {} ({:.1}ms)",
+                                                    entry.timestamp, entry.method, entry.path, entry.status, entry.duration_ms
+                                                ))
+                                                .color(MUTED)
+                                                .font(FontId::monospace(10.5)),
+                                            );
+                                        }
+                                    }
+                                });
+                            });
+                    });
+
+                ui.add_space(10.0);
+
+                // Footer
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Native Rust Engine · Low RAM & CPU").color(MUTED).size(11.0));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let quit_btn = egui::Button::new(RichText::new("Quit").color(ERR).size(12.0).strong())
+                            .fill(ERR_BG)
+                            .stroke(Stroke::new(1.0_f32, ERR_BORDER))
+                            .corner_radius(CornerRadius::same(8))
+                            .min_size(Vec2::new(66.0, 28.0));
+                        if ui.add(quit_btn).clicked() {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        }
+                    });
+                });
+            });
+
+        // QR Code Modal
+        if self.show_qr_modal {
+            egui::Window::new("Scan QR Code")
+                .collapsible(false)
+                .resizable(false)
+                .open(&mut self.show_qr_modal)
+                .show(ctx, |ui| {
+                    ui.vertical_centered(|ui| {
+                        if let Some((url, tag, host)) = build_qr_target(
+                            mode,
+                            &self.state.site_url,
+                            &lan_url,
+                            &pin,
+                            self.has_lan,
+                            self.has_internet,
+                        ) {
+                            ui.label(RichText::new(format!("{} · {}", tag, host)).color(MINT).strong());
+                            ui.add_space(8.0);
+                            if let Ok(code) = QrCode::new(url.as_bytes()) {
+                                let w = code.width();
+                                let module_px = 5.0;
+                                let pad = 12.0;
+                                let total = (w as f32) * module_px + pad * 2.0;
+                                let (rect, _) = ui.allocate_exact_size(Vec2::splat(total), egui::Sense::hover());
+                                let painter = ui.painter();
+                                painter.rect_filled(rect, CornerRadius::same(8), Color32::WHITE);
+                                for y in 0..w {
+                                    for x in 0..w {
+                                        if code[(x, y)] == qrcode::Color::Dark {
+                                            let r = egui::Rect::from_min_size(
+                                                rect.min + Vec2::new(pad + (x as f32) * module_px, pad + (y as f32) * module_px),
+                                                Vec2::splat(module_px),
+                                            );
+                                            painter.rect_filled(r, CornerRadius::ZERO, Color32::BLACK);
+                                        }
+                                    }
+                                }
+                            }
+                            ui.add_space(6.0);
+                            ui.label(RichText::new(AppState::format_code(&pin)).color(TEXT).font(FontId::monospace(18.0)).strong());
+                        } else {
+                            ui.label(RichText::new("Connect to Wi-Fi or Hotspot first").color(ERR));
+                        }
+                    });
+                });
+        }
+
+        // Deck Apps Modal
+        if self.show_deck_modal {
+            egui::Window::new("Custom Stream Deck Apps")
+                .collapsible(false)
+                .resizable(false)
+                .open(&mut self.show_deck_modal)
+                .show(ctx, |ui| {
+                    if ui.button("+ Add Application / File").clicked() {
+                        if let Some(path) = rfd::FileDialog::new().pick_file() {
+                            let _ = self.state.controller.add_custom_app(&path.to_string_lossy(), None);
+                        }
+                    }
+                    ui.separator();
+                    let apps = self.state.controller.list_custom_apps();
+                    if apps.is_empty() {
+                        ui.label(RichText::new("No custom apps added yet.").color(MUTED));
+                    } else {
+                        for app in apps {
+                            ui.horizontal(|ui| {
+                                ui.label(RichText::new(&app.name).color(TEXT));
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    if ui.button("Remove").clicked() {
+                                        self.state.controller.remove_custom_app(&app.id);
+                                    }
+                                });
+                            });
+                        }
+                    }
+                });
+        }
+    }
+}
+
+fn info_row(ui: &mut egui::Ui, label: &str, value: &str) {
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(label).color(MUTED).size(12.0));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.label(RichText::new(value).color(TEXT).font(FontId::monospace(11.0)));
+        });
+    });
+}

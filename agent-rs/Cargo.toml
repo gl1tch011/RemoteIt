@@ -1,0 +1,89 @@
+[package]
+name = "remoteit-agent"
+version = "2.0.0-beta.1"
+edition = "2021"
+description = "RemoteIt Desktop Agent — Native Rust server, WAN relay client, and obsidian GUI"
+license = "MIT"
+
+[[bin]]
+name = "RemoteIt"
+path = "src/main.rs"
+
+[features]
+default = ["gui"]
+gui = ["dep:eframe", "dep:egui", "dep:rfd"]
+
+[dependencies]
+# Async runtime & HTTP server
+tokio = { version = "1", features = ["full"] }
+axum = { version = "0.8", features = ["json", "query"] }
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.6", features = ["fs", "cors"] }
+http = "1"
+
+# Outbound WAN WebSocket relay (pure Rust TLS — zero OpenSSL dependency)
+tokio-tungstenite = { version = "0.26", features = ["rustls-tls-webpki-roots"] }
+futures-util = "0.3"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+
+# Serialization & utilities
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+regex = "1"
+chrono = "0.4"
+urlencoding = "2"
+url = "2"
+dirs = "6"
+
+# Cryptography (ECDH P-256 + SHA-256 + AES-256-GCM + CSPRNG + constant-time eq)
+p256 = { version = "0.13", features = ["ecdh", "arithmetic"] }
+aes-gcm = "0.10"
+sha2 = "0.10"
+rand = "0.8"
+subtle = "2"
+
+# System telemetry & networking
+sysinfo = "0.33"
+local-ip-address = "0.6"
+hostname = "0.4"
+open = "5"
+arboard = { version = "3", default-features = false }
+
+# QR code & image encoding
+qrcode = { version = "0.14", default-features = false }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+
+# Native Desktop GUI (optional via `gui` feature, enabled by default)
+eframe = { version = "0.31", optional = true, default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
+egui = { version = "0.31", optional = true }
+rfd = { version = "0.15", optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.58", features = [
+    "Win32_Foundation",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_System_Power",
+    "Win32_System_Threading",
+    "Win32_System_Com",
+    "Win32_Media_Audio",
+    "Win32_Media_Audio_Endpoints",
+    "Win32_Graphics_Gdi",
+    "Win32_Devices_Display",
+    "Win32_System_Registry",
+] }
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+
+[dev-dependencies]
+http-body-util = "0.1"
+tempfile = "3"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
