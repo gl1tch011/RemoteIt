@@ -75,15 +75,15 @@ jobs:
           "$hash  RemoteIt.exe" | Out-File -Encoding ascii -NoNewline dist/RemoteIt.exe.sha256
           Write-Host "SHA256: $hash"
 
-      - name: Publish latest GitHub Release with RemoteIt.exe
+      - name: Publish Rust Beta GitHub Pre-release with RemoteIt.exe
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           IS_SIGNED: ${{ steps.sign.outputs.signed }}
         shell: pwsh
         run: |
-          $tag = "latest"
           $ver = (Select-String -Path agent-rs/Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
           if (-not $ver) { $ver = "2.0.0-beta.1" }
+          $tag = "v$ver"
           $hash = (Get-FileHash dist/RemoteIt.exe -Algorithm SHA256).Hash.ToLower()
           $sigNote = if ($env:IS_SIGNED -eq "true") {
             "Authenticode-signed Windows executable."
@@ -94,23 +94,33 @@ jobs:
             "Standalone native Rust Windows executable (v$ver — **Beta**) — instant startup, tiny memory footprint, no Python required."
             "Double-click **RemoteIt.exe** and enter the 6-digit pairing code on https://remoteit.app"
             ""
+            "> **Note:** This is a **Beta pre-release**. For the stable Python build, download the **Latest** release."
+            ""
             "### What's new in v$ver (Beta)"
             '- **Native Rust Rewrite (Beta):** Replaced Python/PyInstaller with a compiled Rust binary (Axum HTTP server, Tokio-Tungstenite WAN relay, egui Obsidian GUI)'
             '- **PIN-Bound E2EE:** Native P-256 ECDH + AES-256-GCM with downgrade protection'
-            '- **Python Backup Preserved:** Original Python agent kept in `backup/python-server/` and branch `backup/python-agent`'
+            '- **Python Stable Preserved:** Original Python agent remains on the `latest` release and in `server/` / `backup/python-server/`'
             ""
             "- **Status:** $sigNote"
             "- **SHA-256:** ``$hash``"
           ) -join "`n"
-          $ErrorActionPreference = "Continue"
-          gh release view $tag 2>&1 | Out-Null
-          if ($LASTEXITCODE -eq 0) {
-            gh release delete $tag --yes
-          }
-          $ErrorActionPreference = "Stop"
           git tag -f $tag
           git push -f origin $tag
-          gh release create $tag dist/RemoteIt.exe dist/RemoteIt.exe.sha256 `
-            --title "RemoteIt Desktop v$ver (Rust Beta)" `
-            --notes $notes `
-            --latest
+          $ErrorActionPreference = "Continue"
+          gh release view $tag 2>&1 | Out-Null
+          $exists = ($LASTEXITCODE -eq 0)
+          $ErrorActionPreference = "Stop"
+          if ($exists) {
+            gh release upload $tag dist/RemoteIt.exe dist/RemoteIt.exe.sha256 --clobber
+            gh release edit $tag `
+              --title "RemoteIt Desktop v$ver (Rust Beta)" `
+              --notes $notes `
+              --prerelease `
+              --latest=false
+          } else {
+            gh release create $tag dist/RemoteIt.exe dist/RemoteIt.exe.sha256 `
+              --title "RemoteIt Desktop v$ver (Rust Beta)" `
+              --notes $notes `
+              --prerelease `
+              --latest=false
+          }
