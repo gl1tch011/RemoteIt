@@ -38,8 +38,8 @@ pub fn run_gui(state: Arc<AppState>) -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("RemoteIt")
-            .with_inner_size([440.0, 688.0])
-            .with_min_inner_size([420.0, 620.0])
+            .with_inner_size([460.0, 724.0])
+            .with_min_inner_size([440.0, 660.0])
             .with_resizable(false),
         ..Default::default()
     };
@@ -124,21 +124,21 @@ impl eframe::App for RemoteItGui {
         let devices = self.state.all_connected_devices();
 
         egui::CentralPanel::default()
-            .frame(Frame::new().fill(BG).inner_margin(Margin::symmetric(20, 16)))
+            .frame(Frame::new().fill(BG).inner_margin(Margin::symmetric(24, 20)))
             .show(ctx, |ui| {
-                // Header
+                // Minimalist Header
                 ui.horizontal(|ui| {
                     Frame::new()
                         .fill(CARD_ALT)
                         .stroke(Stroke::new(1.0_f32, BORDER_STRONG))
-                        .corner_radius(CornerRadius::same(9))
-                        .inner_margin(Margin::symmetric(10, 6))
+                        .corner_radius(CornerRadius::same(11))
+                        .inner_margin(Margin::symmetric(11, 7))
                         .show(ui, |ui| {
                             ui.label(RichText::new("R").color(MINT).size(16.0).strong());
                         });
-                    ui.add_space(6.0);
+                    ui.add_space(8.0);
                     ui.vertical(|ui| {
-                        ui.label(RichText::new("RemoteIt").color(TEXT).size(17.0).strong());
+                        ui.label(RichText::new("RemoteIt").color(TEXT).size(18.0).strong());
                         ui.label(RichText::new(format!("Desktop · Rust v{}", APP_VERSION)).color(MUTED).size(11.0));
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -152,30 +152,30 @@ impl eframe::App for RemoteItGui {
                             .fill(pill_bg)
                             .stroke(Stroke::new(1.0_f32, pill_bd))
                             .corner_radius(CornerRadius::same(99))
-                            .inner_margin(Margin::symmetric(10, 4))
+                            .inner_margin(Margin::symmetric(12, 5))
                             .show(ui, |ui| {
                                 ui.label(RichText::new(pill_txt).color(pill_fg).size(11.0).strong());
                             });
                     });
                 });
 
-                ui.add_space(12.0);
+                ui.add_space(16.0);
 
-                // Hero Pairing Code Card
+                // Hero Pairing Code Card (22px radius, hairline border, pill CTAs)
                 Frame::new()
                     .fill(CARD)
                     .stroke(Stroke::new(1.0_f32, BORDER_STRONG))
-                    .corner_radius(CornerRadius::same(16))
-                    .inner_margin(Margin::same(16))
+                    .corner_radius(CornerRadius::same(22))
+                    .inner_margin(Margin::same(20))
                     .show(ui, |ui| {
                         ui.vertical_centered(|ui| {
                             ui.label(RichText::new("PAIRING CODE").color(MUTED).size(11.0).strong());
-                            ui.add_space(10.0);
+                            ui.add_space(12.0);
 
                             // 6 inset digit tiles
                             let digits: Vec<char> = pin.chars().filter(|c| c.is_ascii_digit()).take(6).collect();
                             ui.horizontal(|ui| {
-                                ui.add_space(18.0);
+                                ui.add_space(16.0);
                                 for i in 0..6 {
                                     if i == 3 {
                                         ui.add_space(10.0);
@@ -184,13 +184,13 @@ impl eframe::App for RemoteItGui {
                                     Frame::new()
                                         .fill(TILE)
                                         .stroke(Stroke::new(1.0_f32, BORDER_STRONG))
-                                        .corner_radius(CornerRadius::same(10))
-                                        .inner_margin(Margin::symmetric(14, 10))
+                                        .corner_radius(CornerRadius::same(14))
+                                        .inner_margin(Margin::symmetric(14, 11))
                                         .show(ui, |ui| {
                                             ui.label(
                                                 RichText::new(ch.to_string())
                                                     .color(Color32::WHITE)
-                                                    .font(FontId::monospace(24.0))
+                                                    .font(FontId::monospace(26.0))
                                                     .strong(),
                                             );
                                         });
@@ -198,9 +198,9 @@ impl eframe::App for RemoteItGui {
                                 }
                             });
 
-                            ui.add_space(10.0);
+                            ui.add_space(12.0);
                             ui.label(RichText::new("Enter this code on your phone to connect").color(MUTED).size(12.0));
-                            ui.add_space(8.0);
+                            ui.add_space(10.0);
 
                             // Connected device pill
                             let (dev_txt, dev_color) = if devices.is_empty() {
@@ -214,12 +214,12 @@ impl eframe::App for RemoteItGui {
                                 .fill(TILE)
                                 .stroke(Stroke::new(1.0_f32, BORDER))
                                 .corner_radius(CornerRadius::same(99))
-                                .inner_margin(Margin::symmetric(12, 4))
+                                .inner_margin(Margin::symmetric(14, 5))
                                 .show(ui, |ui| {
                                     ui.label(RichText::new(dev_txt).color(dev_color).size(11.0).strong());
                                 });
 
-                            ui.add_space(12.0);
+                            ui.add_space(14.0);
                             ui.columns(2, |cols| {
                                 let copy_lbl = if self.copied_until.map(|t| Instant::now() < t).unwrap_or(false) {
                                     "✓ Copied"
@@ -228,8 +228,8 @@ impl eframe::App for RemoteItGui {
                                 };
                                 let copy_btn = egui::Button::new(RichText::new(copy_lbl).color(PRIMARY_INK).strong())
                                     .fill(PRIMARY)
-                                    .corner_radius(CornerRadius::same(10))
-                                    .min_size(Vec2::new(cols[0].available_width(), 38.0));
+                                    .corner_radius(CornerRadius::same(99))
+                                    .min_size(Vec2::new(cols[0].available_width(), 42.0));
                                 if cols[0].add(copy_btn).clicked() {
                                     ctx.copy_text(pin.clone());
                                     self.copied_until = Some(Instant::now() + Duration::from_secs(2));
@@ -238,8 +238,8 @@ impl eframe::App for RemoteItGui {
                                 let regen_btn = egui::Button::new(RichText::new("New Code").color(TEXT).strong())
                                     .fill(CARD_ALT)
                                     .stroke(Stroke::new(1.0_f32, BORDER_STRONG))
-                                    .corner_radius(CornerRadius::same(10))
-                                    .min_size(Vec2::new(cols[1].available_width(), 38.0));
+                                    .corner_radius(CornerRadius::same(99))
+                                    .min_size(Vec2::new(cols[1].available_width(), 42.0));
                                 if cols[1].add(regen_btn).clicked() {
                                     self.state.trigger_regenerate();
                                 }
@@ -247,22 +247,24 @@ impl eframe::App for RemoteItGui {
                         });
                     });
 
-                ui.add_space(10.0);
+                ui.add_space(14.0);
 
                 // Connection Info Card
                 Frame::new()
                     .fill(CARD)
                     .stroke(Stroke::new(1.0_f32, BORDER))
-                    .corner_radius(CornerRadius::same(14))
-                    .inner_margin(Margin::same(14))
+                    .corner_radius(CornerRadius::same(20))
+                    .inner_margin(Margin::same(18))
                     .show(ui, |ui| {
                         info_row(ui, "Device", &format!("{} · {}", self.hostname, os_name()));
+                        ui.add_space(3.0);
                         let site_disp = if self.state.relay_enabled {
                             self.state.site_url.trim_start_matches("https://").to_string()
                         } else {
                             "LAN mode".to_string()
                         };
                         info_row(ui, "Site", &site_disp);
+                        ui.add_space(3.0);
                         let lan_disp = if has_lan {
                             lan_url.trim_start_matches("http://").to_string()
                         } else {
@@ -270,13 +272,13 @@ impl eframe::App for RemoteItGui {
                         };
                         info_row(ui, "LAN", &lan_disp);
 
-                        ui.add_space(8.0);
+                        ui.add_space(12.0);
                         ui.columns(2, |cols| {
                             let site_btn = egui::Button::new(RichText::new("Open Website").color(TEXT).size(12.0).strong())
                                 .fill(CARD_ALT)
                                 .stroke(Stroke::new(1.0_f32, BORDER))
-                                .corner_radius(CornerRadius::same(9))
-                                .min_size(Vec2::new(cols[0].available_width(), 32.0));
+                                .corner_radius(CornerRadius::same(99))
+                                .min_size(Vec2::new(cols[0].available_width(), 36.0));
                             if cols[0].add(site_btn).clicked() {
                                 let target = if mode == "wan" {
                                     format!("{}/?code={}", self.state.site_url, pin)
@@ -289,14 +291,14 @@ impl eframe::App for RemoteItGui {
                             let qr_btn = egui::Button::new(RichText::new("Show QR Code").color(MINT).size(12.0).strong())
                                 .fill(MINT_BG)
                                 .stroke(Stroke::new(1.0_f32, MINT_BORDER))
-                                .corner_radius(CornerRadius::same(9))
-                                .min_size(Vec2::new(cols[1].available_width(), 32.0));
+                                .corner_radius(CornerRadius::same(99))
+                                .min_size(Vec2::new(cols[1].available_width(), 36.0));
                             if cols[1].add(qr_btn).clicked() {
                                 self.show_qr_modal = !self.show_qr_modal;
                             }
                         });
 
-                        ui.add_space(6.0);
+                        ui.add_space(8.0);
                         ui.horizontal(|ui| {
                             let sf = self.state.controller.get_shared_file_meta();
                             let share_lbl = if sf.get("available").and_then(|v| v.as_bool()) == Some(true) {
@@ -307,8 +309,8 @@ impl eframe::App for RemoteItGui {
                             let share_btn = egui::Button::new(RichText::new(share_lbl).color(TEXT).size(11.0).strong())
                                 .fill(CARD_ALT)
                                 .stroke(Stroke::new(1.0_f32, BORDER))
-                                .corner_radius(CornerRadius::same(9))
-                                .min_size(Vec2::new(250.0, 30.0));
+                                .corner_radius(CornerRadius::same(99))
+                                .min_size(Vec2::new(248.0, 34.0));
                             if ui.add(share_btn).clicked() {
                                 if let Some(path) = rfd::FileDialog::new().pick_file() {
                                     let fname = path.file_name().and_then(|s| s.to_str()).unwrap_or("file.bin").to_string();
@@ -318,22 +320,22 @@ impl eframe::App for RemoteItGui {
                             let deck_btn = egui::Button::new(RichText::new("+ Deck Apps").color(MINT).size(11.0).strong())
                                 .fill(MINT_BG)
                                 .stroke(Stroke::new(1.0_f32, MINT_BORDER))
-                                .corner_radius(CornerRadius::same(9))
-                                .min_size(Vec2::new(ui.available_width(), 30.0));
+                                .corner_radius(CornerRadius::same(99))
+                                .min_size(Vec2::new(ui.available_width(), 34.0));
                             if ui.add(deck_btn).clicked() {
                                 self.show_deck_modal = !self.show_deck_modal;
                             }
                         });
                     });
 
-                ui.add_space(10.0);
+                ui.add_space(14.0);
 
                 // Live Activity Card
                 Frame::new()
                     .fill(CARD)
                     .stroke(Stroke::new(1.0_f32, BORDER))
-                    .corner_radius(CornerRadius::same(14))
-                    .inner_margin(Margin::same(12))
+                    .corner_radius(CornerRadius::same(20))
+                    .inner_margin(Margin::same(16))
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
                             ui.label(RichText::new("LIVE ACTIVITY").color(MUTED).size(11.0).strong());
@@ -341,14 +343,14 @@ impl eframe::App for RemoteItGui {
                                 ui.label(RichText::new("● Visible log").color(MINT).size(11.0).strong());
                             });
                         });
-                        ui.add_space(6.0);
+                        ui.add_space(8.0);
                         Frame::new()
                             .fill(TILE)
                             .stroke(Stroke::new(1.0_f32, BORDER))
-                            .corner_radius(CornerRadius::same(9))
-                            .inner_margin(Margin::same(8))
+                            .corner_radius(CornerRadius::same(14))
+                            .inner_margin(Margin::same(10))
                             .show(ui, |ui| {
-                                egui::ScrollArea::vertical().max_height(130.0).show(ui, |ui| {
+                                egui::ScrollArea::vertical().max_height(126.0).show(ui, |ui| {
                                     let logs = self.state.get_logs(25);
                                     if logs.is_empty() {
                                         ui.label(RichText::new("Waiting for remote connection...").color(MUTED).font(FontId::monospace(11.0)));
@@ -368,7 +370,7 @@ impl eframe::App for RemoteItGui {
                             });
                     });
 
-                ui.add_space(10.0);
+                ui.add_space(12.0);
 
                 // Footer
                 ui.horizontal(|ui| {
@@ -377,8 +379,8 @@ impl eframe::App for RemoteItGui {
                         let quit_btn = egui::Button::new(RichText::new("Quit").color(ERR).size(12.0).strong())
                             .fill(ERR_BG)
                             .stroke(Stroke::new(1.0_f32, ERR_BORDER))
-                            .corner_radius(CornerRadius::same(8))
-                            .min_size(Vec2::new(66.0, 28.0));
+                            .corner_radius(CornerRadius::same(99))
+                            .min_size(Vec2::new(72.0, 30.0));
                         if ui.add(quit_btn).clicked() {
                             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                         }

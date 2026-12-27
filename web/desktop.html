@@ -22,16 +22,15 @@
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230d1017'/%3E%3Crect x='6' y='8' width='20' height='13' rx='2.5' fill='none' stroke='%2376dcb4' stroke-width='2.2'/%3E%3Cpath d='M12 24h8M16 21v3' stroke='%2376dcb4' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="pill-nav.css" />
   <link rel="stylesheet" href="peek-rating.css" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <div id="bgDotField" class="bg-layer" aria-hidden="true"></div>
   <div class="hero-ambient" aria-hidden="true"></div>
 
-  <!-- Sticky Navigation -->
+  <!-- Minimalist Sticky Top Navigation -->
   <header class="site-header">
     <div class="container header-inner">
       <a href="#" class="brand" aria-label="RemoteIt home">
@@ -43,11 +42,17 @@
         <span class="brand-name">RemoteIt</span>
       </a>
 
-      <div id="pillNavMount" class="site-nav"></div>
+      <nav class="site-nav clean-nav" aria-label="Primary navigation">
+        <a href="#tutorial">How It Works</a>
+        <a href="#platforms">Platforms</a>
+        <a href="#about">Security</a>
+        <a href="#faq">FAQ</a>
+        <a href="#reviews">Reviews</a>
+        <a href="https://github.com/gl1tch011/RemoteIt" target="_blank" rel="noreferrer">GitHub</a>
+      </nav>
 
-      <div class="header-actions" style="display:flex;align-items:center;gap:14px;">
-        <a href="https://github.com/gl1tch011/RemoteIt/releases/latest/download/RemoteIt.exe" class="btn btn-primary" data-magnet data-magnet-padding="28" data-magnet-strength="3.5" data-magnet-max="5">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+      <div class="header-actions">
+        <a href="https://github.com/gl1tch011/RemoteIt/releases/latest/download/RemoteIt.exe" class="btn btn-primary btn-nav">
           Download .exe
         </a>
       </div>
@@ -55,135 +60,239 @@
   </header>
 
   <main>
-    <!-- Hero -->
+    <!-- Centered Hero Stack + Framed 3-Device Showcase -->
     <section class="hero">
-      <div class="container hero-grid">
+      <div class="container hero-stack">
         <div class="hero-copy">
-          <div class="eyebrow-pill">
-            <span class="status-dot"></span>
-            <span>v1.3 · Open source · Windows, macOS &amp; Linux</span>
+          <div class="hero-brand-kicker">
+            <span class="hero-icon-box" aria-hidden="true">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/>
+              </svg>
+            </span>
+            <span>RemoteIt v1.3.1</span>
           </div>
-          <h1>Remote control for your own computer.</h1>
+
+          <h1>Control your PC from anywhere.</h1>
+
           <p class="hero-lead">
-            Volume, touchpad, keyboard, PowerPoint presenter, Air Laser, live screen, and shutdown timer from
-            your phone—no accounts, no router setup, just a 6-digit pairing code.
+            Instant 6-digit pairing for volume, touchpad, Stream Deck, and voice control — zero accounts.
           </p>
+
           <div class="hero-cta">
-            <a href="https://github.com/gl1tch011/RemoteIt/releases/latest/download/RemoteIt.exe" class="btn btn-primary btn-lg btn-download-hero" data-magnet data-magnet-padding="80" data-magnet-strength="3.2" data-magnet-max="14" data-magnet-tilt="4">
+            <a href="https://github.com/gl1tch011/RemoteIt/releases/latest/download/RemoteIt.exe" class="btn btn-primary btn-lg">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-              Download RemoteIt.exe
+              Download Now
             </a>
-            <a href="#tutorial" class="btn btn-outline btn-lg" data-magnet data-magnet-padding="70" data-magnet-strength="3.8" data-magnet-max="10">How it works</a>
+            <a href="#tutorial" class="btn btn-outline btn-lg">Learn More</a>
           </div>
-          <div class="hero-sublinks">
-            <span class="meta-chip">Windows 10 / 11 · <a href="#faq">SmartScreen? Click More info → Run anyway</a></span>
-            <a href="https://github.com/gl1tch011/RemoteIt/releases/latest" target="_blank" rel="noreferrer">SHA-256 →</a>
-            <a href="https://github.com/gl1tch011/RemoteIt" target="_blank" rel="noreferrer">GitHub →</a>
-          </div>
+
+          <p class="hero-avail">
+            Available on Windows, macOS &amp; Linux · <a href="#faq">SmartScreen info</a> · <a href="https://github.com/gl1tch011/RemoteIt/releases/latest" target="_blank" rel="noreferrer">SHA-256</a>
+          </p>
         </div>
 
-        <!-- Read-only dual-device visual preview -->
-        <aside class="hero-stage" aria-label="Preview of RemoteIt pairing between PC and phone">
-          <div class="stage-glow" aria-hidden="true"></div>
-
-          <div class="app-preview">
-            <div class="app-preview__bar">
-              <div class="win-dots" aria-hidden="true"><span></span><span></span><span></span></div>
-              <span class="app-preview__title">RemoteIt.exe</span>
-              <span class="status-inline"><span class="status-dot is-pulse"></span>ONLINE · WAN</span>
-            </div>
-
-            <div class="app-preview__body">
-              <div class="app-preview__code-wrap">
-                <span class="app-preview__kicker">PAIRING CODE</span>
-                <div class="digit-row mono tabular" aria-hidden="true">
-                  <span>4</span><span>8</span><span>2</span>
-                  <i class="digit-gap"></i>
-                  <span>9</span><span>1</span><span>0</span>
-                </div>
-                <div class="app-preview__actions" aria-hidden="true">
-                  <span class="preview-pill">Copy Code</span>
-                  <span class="preview-pill">New Code</span>
-                </div>
+        <!-- Framed Showcase Stage with 3 Anchored Devices -->
+        <aside class="hero-showcase" aria-label="Preview of RemoteIt on PC and mobile">
+          <div class="hero-showcase__glow" aria-hidden="true"></div>
+          <div class="device-trio">
+            <!-- Left Device: Mobile Volume & Media -->
+            <div class="trio-phone trio-left" aria-hidden="true">
+              <div class="trio-notch"></div>
+              <div class="trio-phone__top">
+                <span>RemoteIt</span>
+                <span class="trio-tag">E2EE</span>
               </div>
-
-              <div class="preview-feed" aria-hidden="true">
-                <div class="preview-feed__head">
-                  <span>LIVE ACTIVITY</span>
-                  <span class="mono">us-east1 · 18ms</span>
-                </div>
-                <div class="preview-feed__row">
-                  <span class="feed-dot"></span>
-                  <span class="feed-text">Volume set to <strong>65%</strong></span>
-                  <span class="feed-time mono">just now</span>
-                </div>
-                <div class="preview-feed__row">
-                  <span class="feed-dot is-dim"></span>
-                  <span class="feed-text">Opened <strong>google.com</strong></span>
-                  <span class="feed-time mono">1m ago</span>
+              <div class="trio-phone__kicker">MASTER VOLUME</div>
+              <div class="trio-phone__big tabular">68%</div>
+              <div class="trio-eq">
+                <i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i><i></i>
+              </div>
+              <div class="trio-slider"><span></span></div>
+              <div class="trio-mini-card">
+                <span class="trio-mini-dot"></span>
+                <div>
+                  <strong>Midnight City</strong>
+                  <small>M83 · Spotify</small>
                 </div>
               </div>
             </div>
-          </div>
 
-          <!-- Overlapping mini phone pill -->
-          <div class="phone-chip" aria-hidden="true">
-            <div class="phone-chip__icon">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M12 18h.01"/>
-              </svg>
+            <!-- Center Elevated Hero Device: PC Pairing Window -->
+            <div class="trio-center">
+              <div class="app-preview">
+                <div class="app-preview__bar">
+                  <div class="win-dots" aria-hidden="true"><span></span><span></span><span></span></div>
+                  <span class="app-preview__title">RemoteIt.exe</span>
+                  <span class="status-inline"><span class="status-dot is-pulse"></span>ONLINE</span>
+                </div>
+
+                <div class="app-preview__body">
+                  <div class="app-preview__code-wrap">
+                    <span class="app-preview__kicker">PAIRING CODE</span>
+                    <div class="digit-row mono tabular" aria-hidden="true">
+                      <span>4</span><span>8</span><span>2</span>
+                      <i class="digit-gap"></i>
+                      <span>9</span><span>1</span><span>0</span>
+                    </div>
+                    <div class="app-preview__actions" aria-hidden="true">
+                      <span class="preview-pill is-primary">Copy Code</span>
+                      <span class="preview-pill">New Code</span>
+                    </div>
+                  </div>
+
+                  <div class="preview-feed" aria-hidden="true">
+                    <div class="preview-feed__head">
+                      <span>LIVE ACTIVITY</span>
+                      <span class="mono">us-east1 · 18ms</span>
+                    </div>
+                    <div class="preview-feed__row">
+                      <span class="feed-dot"></span>
+                      <span class="feed-text">Volume set to <strong>68%</strong></span>
+                      <span class="feed-time mono">now</span>
+                    </div>
+                    <div class="preview-feed__row">
+                      <span class="feed-dot is-dim"></span>
+                      <span class="feed-text">Focused <strong>Spotify</strong></span>
+                      <span class="feed-time mono">12s</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
             </div>
-            <div class="phone-chip__meta">
-              <strong>Phone paired</strong>
-              <div class="phone-chip__bar"><span></span></div>
+
+            <!-- Right Device: Stream Deck & Voice -->
+            <div class="trio-phone trio-right" aria-hidden="true">
+              <div class="trio-notch"></div>
+              <div class="trio-phone__top">
+                <span>Stream Deck</span>
+                <span class="trio-tag">5 LIVE</span>
+              </div>
+              <div class="trio-deck-grid">
+                <div class="trio-key is-lit"><b>SP</b><small>Spotify</small></div>
+                <div class="trio-key is-lit"><b>VS</b><small>VS Code</small></div>
+                <div class="trio-key"><b>CH</b><small>Chrome</small></div>
+                <div class="trio-key is-lit"><b>DC</b><small>Discord</small></div>
+                <div class="trio-key"><b>YT</b><small>YouTube</small></div>
+                <div class="trio-key"><b>&gt;_</b><small>Term</small></div>
+              </div>
+              <div class="trio-voice-bar">
+                <span class="trio-orb-dot"></span>
+                <span>“Set volume to 50%”</span>
+              </div>
             </div>
-            <span class="phone-chip__vol mono tabular">65%</span>
           </div>
         </aside>
       </div>
     </section>
 
-    <!-- Tutorial -->
-    <section id="tutorial" class="section section-alt">
+    <!-- Editorial 3-Column Metrics Strip -->
+    <section class="metrics-bar" aria-label="Key RemoteIt metrics">
       <div class="container">
-        <div class="section-head">
-          <div>
-            <p class="eyebrow">Tutorial</p>
-            <h2>Connect your phone in three steps.</h2>
+        <p class="metrics-caption">Fast, private remote control built without accounts or bloat</p>
+        <div class="metrics-grid">
+          <div class="metric-item">
+            <div class="metric-val tabular">0</div>
+            <div class="metric-label">Accounts required</div>
           </div>
-          <p class="section-sub">Takes under a minute. No account or browser extension needed.</p>
+          <div class="metric-item">
+            <div class="metric-val tabular">&lt; 20ms</div>
+            <div class="metric-label">WAN &amp; LAN latency</div>
+          </div>
+          <div class="metric-item">
+            <div class="metric-val tabular">256-bit</div>
+            <div class="metric-label">ECDH + AES-GCM E2EE</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Full-Width Recessed Spotlight Showcase -->
+    <section class="spotlight-wrap" aria-label="Command Center overview">
+      <div class="container">
+        <div class="spotlight-card">
+          <div class="spotlight-head">
+            <h2>The full power of RemoteIt.</h2>
+            <p>Control audio, displays, live screen, macros, and files from one encrypted session.</p>
+            <div class="hero-cta">
+              <a href="https://github.com/gl1tch011/RemoteIt/releases/latest/download/RemoteIt.exe" class="btn btn-primary">Download .exe</a>
+              <a href="https://github.com/gl1tch011/RemoteIt" target="_blank" rel="noreferrer" class="btn btn-outline">View Source</a>
+            </div>
+          </div>
+
+          <div class="spotlight-window" aria-hidden="true">
+            <div class="spotlight-bar">
+              <div class="win-dots"><span></span><span></span><span></span></div>
+              <span class="mono">remoteit.app · E2EE v2 Session</span>
+              <span class="status-inline"><span class="status-dot is-pulse"></span>CONNECTED</span>
+            </div>
+            <div class="spotlight-grid">
+              <div class="spotlight-metric">
+                <span>MASTER VOLUME</span>
+                <strong class="tabular">68%</strong>
+                <small class="accent">Active · Speakers</small>
+              </div>
+              <div class="spotlight-metric">
+                <span>DISPLAY BRIGHTNESS</span>
+                <strong class="tabular">75%</strong>
+                <small>DDC/CI + WMI Sync</small>
+              </div>
+              <div class="spotlight-metric">
+                <span>ACTIVE STREAM DECK</span>
+                <strong class="tabular">12 Keys</strong>
+                <small class="accent">5 apps running</small>
+              </div>
+              <div class="spotlight-metric">
+                <span>TRANSPORT</span>
+                <strong class="tabular">18 ms</strong>
+                <small>PIN-bound P-256</small>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tutorial / Left-Aligned Header + 3-Column Card Grid -->
+    <section id="tutorial" class="section">
+      <div class="container">
+        <div class="section-head is-split">
+          <div>
+            <h2>Connect in three steps.</h2>
+            <p class="section-sub">Under a minute from download to full control — no account or extension needed.</p>
+          </div>
+          <a href="https://github.com/gl1tch011/RemoteIt/releases/latest" target="_blank" rel="noreferrer" class="btn btn-soft btn-sm-pill">Latest Release →</a>
         </div>
 
         <ol class="tutorial-grid">
           <li class="tutorial-card">
             <div class="tutorial-top">
+              <span class="card-tag">STEP 01</span>
               <span class="step-icon" aria-hidden="true">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
                 </svg>
               </span>
-              <span class="tutorial-num">01</span>
             </div>
             <h3>Download &amp; open RemoteIt.exe</h3>
             <p>
-              Run the single Windows file on your PC—no installer, no Python, and no setup wizard.
-              A small dark window opens and shows your 6-digit pairing code automatically.
+              Run the single Windows binary on your PC — no installer, no Python, and no setup wizard.
+              Your 6-digit pairing code appears immediately.
             </p>
           </li>
 
           <li class="tutorial-card">
             <div class="tutorial-top">
+              <span class="card-tag">STEP 02</span>
               <span class="step-icon" aria-hidden="true">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M12 18h.01"/>
                 </svg>
               </span>
-              <span class="tutorial-num">02</span>
             </div>
             <h3>Open this site on your phone</h3>
             <p>
-              Visit the link below in Chrome (Android) or Safari (iOS). The touch-friendly mobile
-              remote opens automatically—no app store download required.
+              Visit the link below in Chrome or Safari. The mobile PWA loads automatically — no app store install required.
             </p>
             <div class="copy-url-row">
               <code class="truncate" id="siteUrlText">https://remoteit.app</code>
@@ -193,37 +302,70 @@
 
           <li class="tutorial-card">
             <div class="tutorial-top">
+              <span class="card-tag">STEP 03</span>
               <span class="step-icon" aria-hidden="true">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>
                 </svg>
               </span>
-              <span class="tutorial-num">03</span>
             </div>
             <h3>Enter the 6-digit code</h3>
             <p>
-              Type the code displayed on your PC screen. Control volume, media, Google, apps, live
-              screen snapshots, and shutdown timers from anywhere over Wi-Fi or mobile data.
+              Type the pairing code or scan the QR modal. Control volume, media, touchpad, live screen, and power timers over Wi-Fi or mobile data.
             </p>
           </li>
         </ol>
-
       </div>
     </section>
 
-    <!-- macOS & Linux (Source / Experimental) -->
+    <!-- Ecosystem & Platforms Bento Grid -->
     <section id="platforms" class="section">
       <div class="container">
-        <div class="section-head">
-          <div>
-            <p class="eyebrow">Other Platforms</p>
-            <h2>macOS &amp; Linux</h2>
-          </div>
-          <p class="section-lead">
-            No <code>.exe</code> needed — run the cross-platform Python agent directly from source with one script.
+        <div class="section-head is-centered">
+          <p class="eyebrow">Ecosystem &amp; Platforms</p>
+          <h2>Built for every workflow and OS.</h2>
+          <p class="section-sub">
+            Native-feel mobile controls paired with a lightweight Windows, macOS, and Linux desktop agent.
           </p>
         </div>
 
+        <!-- Feature Highlight Bento Row -->
+        <div class="bento-grid">
+          <div class="bento-card">
+            <div class="bento-head">
+              <span class="card-tag">VOICE AI</span>
+              <span class="bento-icon" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+              </span>
+            </div>
+            <div class="bento-stat tabular">WebGL2</div>
+            <p class="bento-caption">Siri-style multilingual voice orb with live transcript &amp; spoken replies.</p>
+          </div>
+
+          <div class="bento-card">
+            <div class="bento-head">
+              <span class="card-tag">STREAM DECK</span>
+              <span class="bento-icon" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+              </span>
+            </div>
+            <div class="bento-stat tabular">Landscape</div>
+            <p class="bento-caption">Real Windows app icons, running indicators, custom macros &amp; favorites.</p>
+          </div>
+
+          <div class="bento-card">
+            <div class="bento-head">
+              <span class="card-tag">QUICK DROP</span>
+              <span class="bento-icon" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              </span>
+            </div>
+            <div class="bento-stat tabular">Unlimited</div>
+            <p class="bento-caption">2-way chunked file transfers, clipboard sync, live screen &amp; Air Laser.</p>
+          </div>
+        </div>
+
+        <!-- macOS & Linux 1-Line Install Cards -->
         <div class="os-grid">
           <div class="os-card">
             <div class="os-card-head">
@@ -236,17 +378,15 @@
               <span class="os-badge">Python 3.10+</span>
             </div>
             <p>
-              Open <strong>Terminal</strong> and run the single command below — no <code>git</code> needed.
-              It downloads RemoteIt, creates an isolated <code>.venv</code>, and launches automatically.
+              Open <strong>Terminal</strong> and run one command — no <code>git</code> needed. Creates an isolated <code>.venv</code> and launches automatically.
             </p>
             <div class="cmd-box">
               <pre id="cmdMac">curl -fsSL https://remoteit.app/install.sh | bash</pre>
               <button type="button" class="btn btn-soft btn-xs cmd-copy" data-copy-target="cmdMac">Copy</button>
             </div>
             <p class="os-tip">
-              Grant <strong>Accessibility</strong> and <strong>Screen Recording</strong> to Terminal in
-              System Settings → Privacy &amp; Security for keyboard and live screen. If the GUI doesn't open,
-              run <code>brew install python-tk</code> (otherwise terminal mode starts automatically).
+              Grant <strong>Accessibility</strong> and <strong>Screen Recording</strong> to Terminal in System Settings → Privacy &amp; Security.
+              For GUI mode, run <code>brew install python-tk</code> (or use automatic terminal mode).
             </p>
           </div>
 
@@ -261,15 +401,14 @@
               <span class="os-badge">Python 3.10+</span>
             </div>
             <p>
-              Run the single command below — works on fresh Ubuntu/Debian without <code>git</code>.
-              Launches the desktop GUI (if Tk is installed) or falls back cleanly to terminal mode.
+              Works on fresh Ubuntu/Debian without <code>git</code>. Launches the desktop GUI (if Tk is installed) or falls back cleanly to terminal mode.
             </p>
             <div class="cmd-box">
               <pre id="cmdLinux">wget -qO- https://remoteit.app/install.sh | bash</pre>
               <button type="button" class="btn btn-soft btn-xs cmd-copy" data-copy-target="cmdLinux">Copy</button>
             </div>
             <p class="os-tip">
-              Or with curl: <code>curl -fsSL https://remoteit.app/install.sh | bash</code>. Optional packages (Ubuntu/Debian):
+              Optional packages (Ubuntu/Debian):
               <code>sudo apt install python3-venv python3-tk xdotool xclip playerctl</code> for GUI, touchpad/keyboard (X11), clipboard, and media keys.
             </p>
           </div>
@@ -278,97 +417,69 @@
         <div class="os-disclaimer" role="note">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
           <div>
-            <strong>Untested on real hardware</strong> — The developer doesn’t own a macOS or Linux machine yet,
-            so these builds have not been tested directly. Core controls (volume, media, apps, clipboard, power,
-            screen capture, and keyboard) are written with cross-platform commands, while Windows-only features
-            (per-app audio mixer, output switcher, auto-start) are skipped automatically. If you run into a bug,
-            please <a href="https://github.com/gl1tch011/RemoteIt/issues" target="_blank" rel="noreferrer">report it on GitHub</a>.
+            <strong>Experimental on macOS &amp; Linux</strong> — Core controls (volume, media, apps, clipboard, power,
+            screen capture, and keyboard) use cross-platform commands while Windows-only features are skipped automatically.
+            Found a bug? <a href="https://github.com/gl1tch011/RemoteIt/issues" target="_blank" rel="noreferrer">Report it on GitHub</a>.
           </div>
         </div>
       </div>
     </section>
 
-    <!-- About & Security -->
-    <section id="about" class="section">
+    <!-- Trust & Security (3x2 Minimalist Stat Grid) -->
+    <section id="about" class="section section-alt">
       <div class="container">
-        <div class="section-head">
-          <div>
-            <p class="eyebrow">About RemoteIt</p>
-            <h2>Built to be small, honest, and stay out of your way.</h2>
-          </div>
+        <div class="section-head is-centered">
+          <p class="eyebrow">Trust &amp; Security</p>
+          <h2>Small, honest, and zero-knowledge by design.</h2>
+          <p class="section-sub">
+            Compiled directly from public GitHub source with a live visible activity log — nothing runs hidden in the background.
+          </p>
         </div>
 
-        <div class="about-grid">
-          <div class="about-copy">
-            <p>
-              RemoteIt started with a simple annoyance: lowering your PC's volume from bed, opening a
-              link, or setting a shutdown timer after a download shouldn't require creating an account,
-              paying for a bloated remote-desktop suite, or configuring port forwarding on your router.
-            </p>
-            <p>
-              <strong>RemoteIt is an independent open-source project.</strong> The Windows desktop app
-              is compiled directly from the public GitHub repository using GitHub Actions, and shows a
-              live activity log of every command your computer receives—nothing runs hidden in the
-              background.
-            </p>
-            <p>
-              Need total privacy on your own network? Switch to <strong>LAN mode</strong> on your phone
-              or run the desktop app with <code>REMOTEIT_RELAY_URL=off</code> so not a single packet
-              ever leaves your home Wi-Fi.
-            </p>
+        <div class="trust-grid">
+          <div class="trust-card">
+            <div class="trust-num tabular">0</div>
+            <h3>Accounts or emails</h3>
+            <p>Pair exclusively with a temporary 6-digit code. Close the desktop app to revoke access immediately.</p>
           </div>
-
-          <div class="principles">
-            <div class="principle">
-              <div class="principle-head">
-                <span class="principle-icon" aria-hidden="true">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="17" y1="8" x2="22" y2="13"/><line x1="22" y1="8" x2="17" y2="13"/></svg>
-                </span>
-                <h3>No accounts or emails</h3>
-              </div>
-              <p>Connect exclusively with a temporary 6-digit pairing code. Close the desktop app to invalidate it immediately.</p>
-            </div>
-            <div class="principle">
-              <div class="principle-head">
-                <span class="principle-icon" aria-hidden="true">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/><line x1="3" y1="3" x2="21" y2="21"/></svg>
-                </span>
-                <h3>Zero tracking or storage</h3>
-              </div>
-              <p>Commands and on-demand screenshots are relayed in memory only. Nothing is saved to a database or disk.</p>
-            </div>
-            <div class="principle">
-              <div class="principle-head">
-                <span class="principle-icon" aria-hidden="true">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-                </span>
-                <h3>Encrypted transport</h3>
-              </div>
-              <p>Both your PC and phone connect outbound over HTTPS/WSS with per-IP brute-force rate limiting on the relay.</p>
-            </div>
-            <div class="principle">
-              <div class="principle-head">
-                <span class="principle-icon" aria-hidden="true">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
-                </span>
-                <h3>Fully open source</h3>
-              </div>
-              <p>Inspect every line of the desktop GUI, Python agent, web UI, and Node.js relay directly on GitHub.</p>
-            </div>
+          <div class="trust-card">
+            <div class="trust-num tabular">P-256</div>
+            <h3>End-to-end encrypted</h3>
+            <p>Ephemeral PIN-bound ECDH P-256 + AES-256-GCM encryption so the WAN relay only sees ciphertext.</p>
+          </div>
+          <div class="trust-card">
+            <div class="trust-num tabular">8/min</div>
+            <h3>Brute-force protection</h3>
+            <p>Outbound HTTPS/WSS transport with strict per-IP pairing rate limiting and instant code rotation.</p>
+          </div>
+          <div class="trust-card">
+            <div class="trust-num tabular">0 KB</div>
+            <h3>Zero stored user data</h3>
+            <p>Commands and on-demand screenshots are relayed in memory only. Nothing is saved to disk or a database.</p>
+          </div>
+          <div class="trust-card">
+            <div class="trust-num tabular">LAN</div>
+            <h3>100% offline mode</h3>
+            <p>Run with <code>REMOTEIT_RELAY_URL=off</code> so not a single packet ever leaves your home Wi-Fi.</p>
+          </div>
+          <div class="trust-card">
+            <div class="trust-num tabular">MIT</div>
+            <h3>Fully open source</h3>
+            <p>Inspect every line of the desktop GUI, agent, web UI, and self-hostable Node.js relay on GitHub.</p>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- FAQ -->
-    <section id="faq" class="section section-alt">
-      <div class="container faq-grid">
-        <div class="faq-intro">
+    <!-- Centered FAQ Accordion -->
+    <section id="faq" class="section">
+      <div class="container">
+        <div class="section-head is-centered">
           <p class="eyebrow">Questions</p>
           <h2>Frequently asked.</h2>
-          <p class="muted">
+          <p class="section-sub">
             Still stuck or found a bug? Open an issue on
-            <a href="https://github.com/gl1tch011/RemoteIt/issues" target="_blank" rel="noreferrer">GitHub →</a>
+            <a href="https://github.com/gl1tch011/RemoteIt/issues" target="_blank" rel="noreferrer" class="accent">GitHub →</a>
           </p>
         </div>
 
@@ -414,16 +525,17 @@
       </div>
     </section>
 
-    <section class="rating-strip" aria-label="Overall rating">
-      <div class="container">
+    <!-- Ratings & Community Reviews -->
+    <section class="section section-alt community-band" aria-label="Ratings and reviews">
+      <div class="container community-stack">
         <div class="rating-strip-inner">
           <div class="rating-summary">
             <span class="rating-kicker">Overall Rating</span>
             <div class="rating-score-row">
-              <span class="rating-avg" id="overallAvg">—</span>
+              <span class="rating-avg tabular" id="overallAvg">—</span>
               <span class="rating-of">/ 5</span>
             </div>
-            <span class="rating-count" id="overallCount">Be the first to rate</span>
+            <span class="rating-count tabular" id="overallCount">Be the first to rate</span>
           </div>
           <div class="rating-breakdown" id="overallBreakdown" aria-label="Rating breakdown"></div>
           <div class="rating-control">
@@ -431,12 +543,8 @@
             <span class="rating-hint" id="overallHint">Click a star to rate RemoteIt</span>
           </div>
         </div>
-      </div>
-    </section>
 
-    <section id="reviews" class="comments-section" aria-label="Community reviews">
-      <div class="container">
-        <div class="comments-shell">
+        <div id="reviews" class="comments-shell">
           <div class="comments-header">
             <div>
               <h2 class="comments-title">What people say</h2>
@@ -501,6 +609,10 @@
           <p class="footer-tagline">
             Minimal open-source remote control for your own computer. WAN &amp; LAN, zero accounts.
           </p>
+          <div class="footer-lang-pill" aria-label="Language and region">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+            <span>English · Global</span>
+          </div>
         </div>
 
         <div class="footer-col">
@@ -508,7 +620,7 @@
           <ul>
             <li><a href="https://github.com/gl1tch011/RemoteIt/releases/latest/download/RemoteIt.exe">Download .exe</a></li>
             <li><a href="#platforms">macOS &amp; Linux</a></li>
-            <li><a href="#tutorial">Tutorial</a></li>
+            <li><a href="#tutorial">How It Works</a></li>
           </ul>
         </div>
 
@@ -524,7 +636,7 @@
         <div class="footer-col">
           <h4>Legal &amp; Info</h4>
           <ul>
-            <li><a href="#about">About</a></li>
+            <li><a href="#about">Security</a></li>
             <li><a href="#faq">FAQ</a></li>
             <li><a href="/privacy">Privacy Policy</a></li>
             <li><a href="/terms">Terms of Use</a></li>
@@ -536,6 +648,9 @@
         <span>© 2026 gl1tch011 · RemoteIt v1.3.1</span>
         <a href="https://github.com/gl1tch011/RemoteIt" target="_blank" rel="noreferrer">github.com/gl1tch011/RemoteIt</a>
       </div>
+      <p class="footer-disclaimer">
+        RemoteIt is free, open-source software licensed under the MIT License and provided "as is" without warranty. Use only on computers you own or are authorized to control.
+      </p>
     </div>
   </footer>
 
@@ -648,22 +763,8 @@
     </div>
   </div>
 
-  <script src="pill-nav.js"></script>
-  <script src="magnet.js"></script>
-  <script src="dot-field.js"></script>
   <script src="peek-rating.js"></script>
   <script>
-    window.initDesktopDotField('bgDotField');
-    window.mountPillNav(document.getElementById('pillNavMount'), {
-      scrollSpy: true,
-      items: [
-        { label: 'Tutorial', href: '#tutorial' },
-        { label: 'About', href: '#about' },
-        { label: 'FAQ', href: '#faq' },
-        { label: 'Reviews', href: '#reviews' },
-        { label: 'GitHub', href: 'https://github.com/gl1tch011/RemoteIt', external: true },
-      ],
-    });
     const copyBtn = document.getElementById('copySiteUrlBtn');
     const urlText = document.getElementById('siteUrlText');
     if (copyBtn && urlText) {
@@ -1205,7 +1306,6 @@
       });
     })();
   </script>
-  <script src="newyear.js" defer></script>
   <script>try{if(location.protocol!=='file:'&&/^\/(web\/)?desktop(\.html)?$/i.test(location.pathname))history.replaceState(null,'','/'+location.search+location.hash);}catch(e){}</script>
 </body>
 </html>

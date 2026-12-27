@@ -21,6 +21,9 @@
   <link rel="apple-touch-icon" href="icon-192.png" />
   <link rel="manifest" href="manifest.json" />
   <script>if ('serviceWorker' in navigator) { window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => navigator.serviceWorker.register('/web/sw.js').catch(() => {}))); }</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="code-slots.css" />
   <link rel="stylesheet" href="crystalized-ball.css" />
   <style>
@@ -40,8 +43,8 @@
       --warn: #fbbf24;
       --danger: #ff8585;
       --danger-soft: rgba(255, 133, 133, 0.14);
-      --font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --font: "Plus Jakarta Sans", "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     }
 
     *, *::before, *::after { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -1093,6 +1096,157 @@
       background: rgba(251, 191, 36, 0.1); border: 1px solid rgba(251, 191, 36, 0.25);
     }
     .install-note[hidden] { display: none; }
+
+    /* ========================================================================
+       Aave-Inspired Minimalist Fintech/DeFi Mobile Polish
+       (All original brand colors, backgrounds, accents, and gradients kept)
+       ======================================================================== */
+    .topbar {
+      padding: calc(14px + env(safe-area-inset-top)) 18px 14px;
+    }
+    .brand-title {
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+    }
+    .icon-pill, .top-deck-btn {
+      border-radius: 9999px;
+      padding: 0 13px;
+      transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
+    }
+    .gate {
+      padding: 40px 24px 56px;
+      gap: 22px;
+    }
+    .gate h1 {
+      font-size: 32px;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      line-height: 1.1;
+    }
+    .gate .lead {
+      font-size: 15.5px;
+      line-height: 1.5;
+      max-width: 32ch;
+    }
+    .pulse-core {
+      border-radius: 22px;
+      box-shadow: 0 16px 36px rgba(0, 0, 0, 0.35);
+    }
+    .main {
+      padding: 18px 16px calc(116px + env(safe-area-inset-bottom));
+      gap: 16px;
+    }
+    .panel {
+      gap: 16px;
+    }
+    .card {
+      border-radius: 24px;
+      padding: 22px 20px;
+      gap: 16px;
+      border: 1px solid var(--line);
+      box-shadow: none;
+      transition: border-color 0.2s ease;
+    }
+    .card-kicker {
+      font-size: 11.5px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+    .vol-num, .ring-time {
+      font-size: 44px;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      font-variant-numeric: tabular-nums;
+    }
+    .pres-clock {
+      font-size: 40px;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      font-variant-numeric: tabular-nums;
+    }
+    .tbtn {
+      border-radius: 18px;
+      transition: transform 0.2s ease, background 0.2s ease, border-color 0.2s ease;
+    }
+    .tbtn.is-row {
+      border-radius: 9999px;
+      padding: 12px 20px;
+      min-height: 48px;
+    }
+    .search-bar {
+      border-radius: 9999px;
+      height: 50px;
+      padding: 0 6px 0 18px;
+    }
+    .search-go {
+      width: 38px;
+      height: 38px;
+      border-radius: 9999px;
+    }
+    .media-btn {
+      border-radius: 9999px;
+      transition: transform 0.2s ease, background 0.2s ease, border-color 0.2s ease;
+    }
+    .media-play {
+      border-radius: 9999px;
+      box-shadow: none;
+    }
+    .app-tile {
+      border-radius: 20px;
+      padding: 15px 16px;
+      box-shadow: none;
+      transition: transform 0.2s ease, border-color 0.2s ease;
+    }
+    .app-tile:hover {
+      transform: translateY(-2px);
+      border-color: var(--line-strong);
+    }
+    .kbtn, .win-btn {
+      border-radius: 9999px;
+      padding: 0 14px;
+    }
+    .win-btn {
+      padding: 6px 12px;
+    }
+    .deck-launch-btn {
+      border-radius: 20px;
+      padding: 16px 18px;
+    }
+    .deck-exit, .deck-ibtn, .deck-search, .deck-filters, .deck-fbtn {
+      border-radius: 9999px;
+    }
+    .deck-search {
+      padding: 0 14px;
+    }
+    .deck-key {
+      border-radius: 20px;
+      box-shadow: none;
+      border: 1px solid var(--line);
+      transition: transform 0.2s ease, border-color 0.2s ease, background 0.2s ease;
+    }
+    .deck-key:hover {
+      transform: translateY(-2px);
+      border-color: var(--line-strong);
+    }
+    .dock {
+      border-radius: 9999px;
+      padding: 6px 6px;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+    }
+    .dock-btn {
+      border-radius: 9999px;
+    }
+    .voice-transcript {
+      font-size: 24px;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+    }
+    .voice-reply {
+      border-radius: 9999px;
+      padding: 10px 18px;
+    }
   </style>
 </head>
 <body>
@@ -1872,7 +2026,6 @@
   <script src="crystalized-ball.js"></script>
   <script src="voice-assistant.js"></script>
   <script src="mobile.js?v=12"></script>
-  <script src="newyear.js" defer></script>
   <script>try{if(location.protocol!=='file:'&&/^\/(web\/)?mobile(\.html)?$/i.test(location.pathname))history.replaceState(null,'','/remote'+location.search+location.hash);}catch(e){}</script>
 </body>
 </html>

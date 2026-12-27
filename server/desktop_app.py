@@ -304,8 +304,8 @@ class RemoteItApp(ctk.CTk):
         ctk.set_appearance_mode("dark")
 
         self.title("RemoteIt")
-        self.geometry("440x688")
-        self.minsize(420, 620)
+        self.geometry("460x724")
+        self.minsize(440, 660)
         self.configure(fg_color=BG)
         self.resizable(False, False)
 
@@ -420,26 +420,26 @@ class RemoteItApp(ctk.CTk):
 
     def _build_ui(self) -> None:
         wrap = ctk.CTkFrame(self, fg_color="transparent")
-        wrap.pack(fill="both", expand=True, padx=22, pady=18)
+        wrap.pack(fill="both", expand=True, padx=24, pady=20)
         self._wrap = wrap
 
         self.update_banner = ctk.CTkButton(
             wrap,
             text="Update available → Download",
-            height=30,
-            corner_radius=9,
+            height=34,
+            corner_radius=999,
             fg_color=MINT_BG,
             hover_color=MINT_BORDER,
             border_width=1,
             border_color=MINT_BORDER,
             text_color=MINT,
-            font=ctk.CTkFont(size=11, weight="bold"),
+            font=ctk.CTkFont(size=12, weight="bold"),
             command=self._trigger_update,
         )
 
         # Header
         header = ctk.CTkFrame(wrap, fg_color="transparent")
-        header.pack(fill="x", pady=(0, 14))
+        header.pack(fill="x", pady=(0, 18))
         self._header = header
 
         left = ctk.CTkFrame(header, fg_color="transparent")
@@ -452,7 +452,7 @@ class RemoteItApp(ctk.CTk):
             title_col,
             text="RemoteIt",
             text_color=TEXT,
-            font=ctk.CTkFont(size=17, weight="bold"),
+            font=ctk.CTkFont(size=18, weight="bold"),
         ).pack(anchor="w")
         ctk.CTkLabel(
             title_col,
@@ -473,15 +473,15 @@ class RemoteItApp(ctk.CTk):
             self.status_wrap,
             text="● CONNECTING" if self.relay_url else "● LAN ONLY",
             text_color=WARN if self.relay_url else MINT,
-            padx=11,
-            pady=4,
+            padx=13,
+            pady=5,
             font=ctk.CTkFont(size=11, weight="bold"),
         )
         self.status_pill.pack()
 
-        # Hero Pairing Code Card (6 inset digit tiles matching web/desktop.html)
-        code_card = ctk.CTkFrame(wrap, fg_color=CARD, corner_radius=18, border_width=1, border_color=BORDER_STRONG)
-        code_card.pack(fill="x", pady=(0, 12))
+        # Hero Pairing Code Card (Aave-inspired 22px radius, hairline border, pill CTAs)
+        code_card = ctk.CTkFrame(wrap, fg_color=CARD, corner_radius=22, border_width=1, border_color=BORDER_STRONG)
+        code_card.pack(fill="x", pady=(0, 14))
 
         self.pairing_kicker_lbl = ctk.CTkLabel(
             code_card,
@@ -489,18 +489,18 @@ class RemoteItApp(ctk.CTk):
             text_color=MUTED,
             font=ctk.CTkFont(size=11, weight="bold"),
         )
-        self.pairing_kicker_lbl.pack(pady=(20, 12))
+        self.pairing_kicker_lbl.pack(pady=(22, 14))
 
         digits_row = ctk.CTkFrame(code_card, fg_color="transparent")
-        digits_row.pack(padx=18, pady=(0, 14))
+        digits_row.pack(padx=20, pady=(0, 16))
         for i, ch in enumerate(_digits(agent_main.active_pin)):
             if i == 3:
                 ctk.CTkFrame(digits_row, width=10, height=1, fg_color="transparent").pack(side="left")
             box = ctk.CTkFrame(
                 digits_row,
-                width=48,
-                height=58,
-                corner_radius=12,
+                width=50,
+                height=60,
+                corner_radius=14,
                 fg_color=TILE,
                 border_width=1,
                 border_color=BORDER_STRONG,
@@ -511,7 +511,7 @@ class RemoteItApp(ctk.CTk):
                 box,
                 text=ch,
                 text_color="#FFFFFF",
-                font=ctk.CTkFont(family="Consolas", size=26, weight="bold"),
+                font=ctk.CTkFont(family="Consolas", size=28, weight="bold"),
             )
             lbl.pack(expand=True)
             self.digit_frames.append(box)
@@ -533,21 +533,21 @@ class RemoteItApp(ctk.CTk):
             border_color=BORDER,
             corner_radius=999,
         )
-        self.device_bar.pack(pady=(0, 14))
+        self.device_bar.pack(pady=(0, 16))
         self.device_lbl = ctk.CTkLabel(
             self.device_bar,
             text=self._tr("waiting_phone"),
             text_color=MUTED,
-            padx=12,
-            pady=4,
+            padx=14,
+            pady=5,
             font=ctk.CTkFont(size=11, weight="bold"),
         )
         self.device_lbl.pack(side="left")
         self.device_disc_btn = ctk.CTkButton(
             self.device_bar,
             text="×",
-            width=22,
-            height=22,
+            width=24,
+            height=24,
             corner_radius=999,
             fg_color="transparent",
             hover_color=ERR_BG,
@@ -557,14 +557,14 @@ class RemoteItApp(ctk.CTk):
         )
 
         btn_row = ctk.CTkFrame(code_card, fg_color="transparent")
-        btn_row.pack(fill="x", padx=18, pady=(0, 18))
+        btn_row.pack(fill="x", padx=20, pady=(0, 20))
         btn_row.grid_columnconfigure((0, 1), weight=1)
 
         self.copy_btn = ctk.CTkButton(
             btn_row,
             text=self._tr("copy_code"),
-            height=40,
-            corner_radius=10,
+            height=42,
+            corner_radius=999,
             fg_color=PRIMARY,
             hover_color=PRIMARY_HOVER,
             text_color=PRIMARY_INK,
@@ -576,8 +576,8 @@ class RemoteItApp(ctk.CTk):
         self.regen_btn = ctk.CTkButton(
             btn_row,
             text=self._tr("new_code"),
-            height=40,
-            corner_radius=10,
+            height=42,
+            corner_radius=999,
             fg_color=CARD_ALT,
             hover_color=BORDER,
             border_width=1,
@@ -589,8 +589,8 @@ class RemoteItApp(ctk.CTk):
         self.regen_btn.grid(row=0, column=1, sticky="ew", padx=(6, 0))
 
         # Connection Info Card
-        info_card = ctk.CTkFrame(wrap, fg_color=CARD, corner_radius=16, border_width=1, border_color=BORDER)
-        info_card.pack(fill="x", pady=(0, 12))
+        info_card = ctk.CTkFrame(wrap, fg_color=CARD, corner_radius=20, border_width=1, border_color=BORDER)
+        info_card.pack(fill="x", pady=(0, 14))
 
         self._info_row(info_card, "Device", f"{socket.gethostname()} · {platform.system()}", top=True)
         self.site_val_lbl = self._info_row(
@@ -601,14 +601,14 @@ class RemoteItApp(ctk.CTk):
         )
 
         link_row = ctk.CTkFrame(info_card, fg_color="transparent")
-        link_row.pack(fill="x", padx=14, pady=(0, 14))
+        link_row.pack(fill="x", padx=18, pady=(0, 10))
         link_row.grid_columnconfigure((0, 1), weight=1)
 
         self.open_site_btn = ctk.CTkButton(
             link_row,
             text=self._tr("open_site"),
-            height=34,
-            corner_radius=9,
+            height=36,
+            corner_radius=999,
             fg_color=CARD_ALT,
             hover_color=BORDER,
             border_width=1,
@@ -622,8 +622,8 @@ class RemoteItApp(ctk.CTk):
         self.show_qr_btn = ctk.CTkButton(
             link_row,
             text=self._tr("show_qr"),
-            height=34,
-            corner_radius=9,
+            height=36,
+            corner_radius=999,
             fg_color=MINT_BG,
             hover_color=MINT_BORDER,
             border_width=1,
@@ -635,12 +635,12 @@ class RemoteItApp(ctk.CTk):
         self.show_qr_btn.grid(row=0, column=1, sticky="ew", padx=(5, 0))
 
         share_row = ctk.CTkFrame(info_card, fg_color="transparent")
-        share_row.pack(fill="x", padx=14, pady=(0, 12))
+        share_row.pack(fill="x", padx=18, pady=(0, 16))
         self.share_btn = ctk.CTkButton(
             share_row,
             text=self._tr("share_file"),
-            height=32,
-            corner_radius=9,
+            height=34,
+            corner_radius=999,
             fg_color=CARD_ALT,
             hover_color=BORDER,
             border_width=1,
@@ -653,9 +653,9 @@ class RemoteItApp(ctk.CTk):
         self.share_clear_btn = ctk.CTkButton(
             share_row,
             text="×",
-            width=32,
-            height=32,
-            corner_radius=9,
+            width=34,
+            height=34,
+            corner_radius=999,
             fg_color=ERR_BG,
             hover_color=ERR_BORDER,
             border_width=1,
@@ -667,9 +667,9 @@ class RemoteItApp(ctk.CTk):
         self.deck_apps_btn = ctk.CTkButton(
             share_row,
             text=self._tr("deck_apps"),
-            width=102,
-            height=32,
-            corner_radius=9,
+            width=108,
+            height=34,
+            corner_radius=999,
             fg_color=MINT_BG,
             hover_color=MINT_BORDER,
             border_width=1,
@@ -678,14 +678,14 @@ class RemoteItApp(ctk.CTk):
             font=ctk.CTkFont(size=11, weight="bold"),
             command=self._open_deck_apps_dialog,
         )
-        self.deck_apps_btn.pack(side="right", padx=(6, 0))
+        self.deck_apps_btn.pack(side="right", padx=(8, 0))
 
         # Live Activity Card
-        act_card = ctk.CTkFrame(wrap, fg_color=CARD, corner_radius=16, border_width=1, border_color=BORDER)
-        act_card.pack(fill="both", expand=True, pady=(0, 12))
+        act_card = ctk.CTkFrame(wrap, fg_color=CARD, corner_radius=20, border_width=1, border_color=BORDER)
+        act_card.pack(fill="both", expand=True, pady=(0, 14))
 
         act_head = ctk.CTkFrame(act_card, fg_color="transparent")
-        act_head.pack(fill="x", padx=14, pady=(12, 4))
+        act_head.pack(fill="x", padx=18, pady=(14, 6))
         self.act_head_lbl = ctk.CTkLabel(
             act_head,
             text=self._tr("live_activity"),
@@ -707,11 +707,11 @@ class RemoteItApp(ctk.CTk):
             text_color=MUTED,
             border_width=1,
             border_color=BORDER,
-            corner_radius=10,
+            corner_radius=14,
             font=ctk.CTkFont(family="Consolas", size=11),
             activate_scrollbars=True,
         )
-        self.log_box.pack(fill="both", expand=True, padx=14, pady=(4, 14))
+        self.log_box.pack(fill="both", expand=True, padx=18, pady=(4, 16))
         self.log_box.insert("1.0", "Waiting for remote connection...\n")
         self.log_box.configure(state="disabled")
 
@@ -734,7 +734,7 @@ class RemoteItApp(ctk.CTk):
                 command=self._toggle_autostart,
                 checkbox_width=16,
                 checkbox_height=16,
-                corner_radius=4,
+                corner_radius=5,
                 border_width=1,
                 border_color=BORDER_STRONG,
                 fg_color=MINT,
@@ -752,7 +752,7 @@ class RemoteItApp(ctk.CTk):
                 command=lambda: _save_pref("start_min", bool(self._start_min_var.get())),
                 checkbox_width=16,
                 checkbox_height=16,
-                corner_radius=4,
+                corner_radius=5,
                 border_width=1,
                 border_color=BORDER_STRONG,
                 fg_color=MINT,
@@ -774,9 +774,9 @@ class RemoteItApp(ctk.CTk):
         self.quit_btn = ctk.CTkButton(
             footer,
             text=self._tr("quit"),
-            width=68,
-            height=28,
-            corner_radius=8,
+            width=74,
+            height=30,
+            corner_radius=999,
             fg_color=ERR_BG,
             hover_color=ERR_BORDER,
             border_width=1,
@@ -791,7 +791,7 @@ class RemoteItApp(ctk.CTk):
         self, parent: ctk.CTkFrame, label: str, value: str, top: bool = False, bottom: bool = False
     ) -> ctk.CTkLabel:
         row = ctk.CTkFrame(parent, fg_color="transparent")
-        row.pack(fill="x", padx=14, pady=(12 if top else 3, 10 if bottom else 3))
+        row.pack(fill="x", padx=18, pady=(16 if top else 4, 12 if bottom else 4))
         ctk.CTkLabel(row, text=label, text_color=MUTED, font=ctk.CTkFont(size=12), width=54, anchor="w").pack(side="left")
         val_lbl = ctk.CTkLabel(row, text=value, text_color=TEXT, font=ctk.CTkFont(family="Consolas", size=11), anchor="e")
         val_lbl.pack(side="right")
