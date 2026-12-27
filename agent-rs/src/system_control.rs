@@ -1937,7 +1937,7 @@ fn win_send_unicode_char(ch: char) {
         SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, VIRTUAL_KEY,
     };
     let mut buf = [0u16; 2];
-    for &unit in ch.encode_utf16(&mut buf) {
+    for unit in ch.encode_utf16(&mut buf).iter().copied() {
         let inputs = [
             INPUT {
                 r#type: INPUT_KEYBOARD,
