@@ -42,7 +42,9 @@ pub struct AppState {
     pub regen_notify: Arc<Notify>,
     pub relay_enabled: bool,
     pub relay_url: String,
+    #[cfg_attr(not(feature = "gui"), allow(dead_code))]
     pub site_url: String,
+    #[cfg_attr(not(feature = "gui"), allow(dead_code))]
     pub port: u16,
 }
 
@@ -195,6 +197,7 @@ impl AppState {
         *self.wan_devices.write().unwrap() = devices;
     }
 
+    #[cfg_attr(not(feature = "gui"), allow(dead_code))]
     pub fn all_connected_devices(&self) -> Vec<String> {
         let mut out = self.wan_devices.read().unwrap().clone();
         for d in self.lan_devices.read().unwrap().iter() {

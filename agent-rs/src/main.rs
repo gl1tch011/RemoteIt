@@ -25,8 +25,8 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 fn main() {
-    let args: Vec<String> = std::env::args().collect();
-    let headless = args.iter().any(|a| a == "--headless") || !cfg!(feature = "gui");
+    #[cfg(feature = "gui")]
+    let headless = std::env::args().any(|a| a == "--headless");
 
     let port: u16 = std::env::var("REMOTEIT_PORT")
         .ok()

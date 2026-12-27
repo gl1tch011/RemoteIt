@@ -309,12 +309,30 @@ async fn handle_cmd<S>(
     let elapsed_ms = start.elapsed().as_secs_f64() * 1000.0;
 
     if let Some(ref sid) = active_sid {
-        let map = sessions.lock().await;
-        if let Some(sess) = map.get(sid) {
-            if let Ok(env) = sess.encrypt_json(&json!({"status": status, "data": data})) {
+        let enc_result = {
+            let map = sessions.lock().await;
+            map.get(sid)
+                .map(|sess| sess.encrypt_json(&json!({"status": status, "data": data})))
+        };
+        match enc_result {
+            Some(Ok(env)) => {
                 send_json(
                     &sink,
                     json!({"type": "res", "reqId": req_id, "status": 200, "data": {"e2ee": true, "iv": env.iv, "ct": env.ct}}),
+                )
+                .await;
+            }
+            Some(Err(_)) => {
+                send_json(
+                    &sink,
+                    json!({"type": "res", "reqId": req_id, "status": 500, "data": {"detail": "E2EE encryption failed"}}),
+                )
+                .await;
+            }
+            None => {
+                send_json(
+                    &sink,
+                    json!({"type": "res", "reqId": req_id, "status": 401, "data": {"detail": "E2EE session expired"}}),
                 )
                 .await;
             }

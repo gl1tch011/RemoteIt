@@ -2,6 +2,7 @@
 //! Unified command dispatcher shared by the WAN WebSocket relay client and HTTP API.
 
 use crate::state::AppState;
+use crate::system_control::{DrawCommand, MouseCommand};
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -144,14 +145,16 @@ pub fn dispatch_command(
             (200, json!({"cleared": true}))
         }
         ("POST", "/api/mouse") => {
-            let action = payload.get("action").and_then(|v| v.as_str()).unwrap_or("click");
-            let dx = payload.get("dx").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
-            let dy = payload.get("dy").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
-            let x = payload.get("x").and_then(|v| v.as_f64());
-            let y = payload.get("y").and_then(|v| v.as_f64());
-            let button = payload.get("button").and_then(|v| v.as_str()).unwrap_or("left");
-            let delta = payload.get("delta").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
-            (200, ctrl.mouse_control(action, dx, dy, x, y, button, delta))
+            let cmd = MouseCommand {
+                action: payload.get("action").and_then(|v| v.as_str()).unwrap_or("click"),
+                dx: payload.get("dx").and_then(|v| v.as_i64()).unwrap_or(0) as i32,
+                dy: payload.get("dy").and_then(|v| v.as_i64()).unwrap_or(0) as i32,
+                x: payload.get("x").and_then(|v| v.as_f64()),
+                y: payload.get("y").and_then(|v| v.as_f64()),
+                button: payload.get("button").and_then(|v| v.as_str()).unwrap_or("left"),
+                delta: payload.get("delta").and_then(|v| v.as_i64()).unwrap_or(0) as i32,
+            };
+            (200, ctrl.mouse_control(cmd))
         }
         ("POST", "/api/keyboard") => {
             let text = payload.get("text").and_then(|v| v.as_str());
@@ -250,14 +253,16 @@ pub fn dispatch_command(
             (200, ctrl.set_monitor(index))
         }
         ("POST", "/api/draw") => {
-            let action = payload.get("action").and_then(|v| v.as_str()).unwrap_or("clear");
-            let x0 = payload.get("x0").and_then(|v| v.as_f64()).unwrap_or(0.0);
-            let y0 = payload.get("y0").and_then(|v| v.as_f64()).unwrap_or(0.0);
-            let x1 = payload.get("x1").and_then(|v| v.as_f64()).unwrap_or(0.0);
-            let y1 = payload.get("y1").and_then(|v| v.as_f64()).unwrap_or(0.0);
-            let color = payload.get("color").and_then(|v| v.as_str()).unwrap_or("#76DCB4");
-            let width = payload.get("width").and_then(|v| v.as_i64()).unwrap_or(4) as i32;
-            match ctrl.draw_control(action, x0, y0, x1, y1, color, width) {
+            let cmd = DrawCommand {
+                action: payload.get("action").and_then(|v| v.as_str()).unwrap_or("clear"),
+                x0: payload.get("x0").and_then(|v| v.as_f64()).unwrap_or(0.0),
+                y0: payload.get("y0").and_then(|v| v.as_f64()).unwrap_or(0.0),
+                x1: payload.get("x1").and_then(|v| v.as_f64()).unwrap_or(0.0),
+                y1: payload.get("y1").and_then(|v| v.as_f64()).unwrap_or(0.0),
+                color: payload.get("color").and_then(|v| v.as_str()).unwrap_or("#76DCB4"),
+                width: payload.get("width").and_then(|v| v.as_i64()).unwrap_or(4) as i32,
+            };
+            match ctrl.draw_control(cmd) {
                 Ok(v) => (200, v),
                 Err(e) => (400, json!({"detail": e})),
             }

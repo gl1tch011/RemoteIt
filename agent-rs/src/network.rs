@@ -86,7 +86,7 @@ pub fn score_lan_candidates(ifaces: &[(String, String)], route_ips: &[String]) -
         }
         candidates.push((score, trimmed.to_string()));
     }
-    candidates.sort_by(|a, b| b.0.cmp(&a.0));
+    candidates.sort_by_key(|a| std::cmp::Reverse(a.0));
     candidates.into_iter().next().map(|(_, ip)| ip)
 }
 
@@ -110,6 +110,7 @@ pub fn get_lan_ip() -> String {
     "127.0.0.1".to_string()
 }
 
+#[cfg_attr(not(any(feature = "gui", test)), allow(dead_code))]
 pub fn has_lan_network(ip: Option<&str>) -> bool {
     match ip {
         Some(v) => is_usable_lan_ip(v),
@@ -117,6 +118,7 @@ pub fn has_lan_network(ip: Option<&str>) -> bool {
     }
 }
 
+#[cfg_attr(not(feature = "gui"), allow(dead_code))]
 pub fn check_internet(timeout_ms: u64) -> bool {
     let timeout = Duration::from_millis(timeout_ms);
     for addr_str in ["1.1.1.1:443", "8.8.8.8:443"] {
@@ -129,6 +131,7 @@ pub fn check_internet(timeout_ms: u64) -> bool {
     false
 }
 
+#[cfg_attr(not(any(feature = "gui", test)), allow(dead_code))]
 pub fn resolve_connection_mode(
     has_lan: bool,
     has_internet: bool,
@@ -150,6 +153,7 @@ pub fn resolve_connection_mode(
     "offline"
 }
 
+#[cfg_attr(not(any(feature = "gui", test)), allow(dead_code))]
 pub fn build_qr_target(
     mode: &str,
     public_site_url: &str,

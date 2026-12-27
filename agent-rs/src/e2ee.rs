@@ -60,13 +60,13 @@ impl E2eeSession {
         let clean_pin: String = pin.chars().filter(|c| c.is_ascii_digit()).take(6).collect();
         let (derived, negotiated_v) = if version >= 2 && clean_pin.len() == 6 {
             let mut hasher = Sha256::new();
-            hasher.update(shared_bytes.as_slice());
+            hasher.update(&shared_bytes[..]);
             hasher.update(format!("|remoteit|{}", clean_pin).as_bytes());
             let out: [u8; 32] = hasher.finalize().into();
             (out, 2)
         } else {
             let mut hasher = Sha256::new();
-            hasher.update(shared_bytes.as_slice());
+            hasher.update(&shared_bytes[..]);
             let out: [u8; 32] = hasher.finalize().into();
             (out, 1)
         };
@@ -90,11 +90,11 @@ impl E2eeSession {
 
         let mut iv_bytes = [0u8; 12];
         OsRng.fill_bytes(&mut iv_bytes);
-        let nonce = Nonce::from_slice(&iv_bytes);
+        let nonce = Nonce::from(iv_bytes);
 
         let pt = serde_json::to_vec(obj).map_err(|e| e.to_string())?;
         let ct = cipher
-            .encrypt(nonce, pt.as_ref())
+            .encrypt(&nonce, pt.as_ref())
             .map_err(|_| "AES-GCM encryption failed".to_string())?;
 
         Ok(EncryptedEnvelope {
@@ -107,15 +107,15 @@ impl E2eeSession {
         let key = self.key.ok_or_else(|| "E2EE session not initialized".to_string())?;
         let cipher = Aes256Gcm::new_from_slice(&key).map_err(|e| e.to_string())?;
 
-        let iv_bytes = B64.decode(iv_b64.trim()).map_err(|e| e.to_string())?;
-        if iv_bytes.len() != 12 {
-            return Err("Invalid IV length".to_string());
-        }
+        let iv_vec = B64.decode(iv_b64.trim()).map_err(|e| e.to_string())?;
+        let iv_bytes: [u8; 12] = iv_vec
+            .try_into()
+            .map_err(|_| "Invalid IV length".to_string())?;
         let ct_bytes = B64.decode(ct_b64.trim()).map_err(|e| e.to_string())?;
-        let nonce = Nonce::from_slice(&iv_bytes);
+        let nonce = Nonce::from(iv_bytes);
 
         let pt = cipher
-            .decrypt(nonce, ct_bytes.as_ref())
+            .decrypt(&nonce, ct_bytes.as_ref())
             .map_err(|_| "E2EE decryption failed".to_string())?;
         serde_json::from_slice(&pt).map_err(|e| e.to_string())
     }

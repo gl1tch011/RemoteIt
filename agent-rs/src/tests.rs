@@ -241,28 +241,29 @@ fn test_e2ee_v2_pin_binding_and_roundtrip() {
     let shared = client_secret.diffie_hellman(&peer_pub);
 
     let mut h_good = Sha256::new();
-    h_good.update(shared.raw_secret_bytes().as_slice());
+    h_good.update(&shared.raw_secret_bytes()[..]);
     h_good.update(b"|remoteit|482910");
     let good_key: [u8; 32] = h_good.finalize().into();
 
     let mut h_bad = Sha256::new();
-    h_bad.update(shared.raw_secret_bytes().as_slice());
+    h_bad.update(&shared.raw_secret_bytes()[..]);
     h_bad.update(b"|remoteit|000000");
     let bad_key: [u8; 32] = h_bad.finalize().into();
 
     let env = sess.encrypt_json(&json!({"status": 200, "data": {"ok": true}})).unwrap();
-    let iv = B64.decode(&env.iv).unwrap();
+    let iv: [u8; 12] = B64.decode(&env.iv).unwrap().try_into().unwrap();
     let ct = B64.decode(&env.ct).unwrap();
+    let nonce = Nonce::from(iv);
 
     let pt = Aes256Gcm::new_from_slice(&good_key)
         .unwrap()
-        .decrypt(Nonce::from_slice(&iv), ct.as_ref())
+        .decrypt(&nonce, ct.as_ref())
         .unwrap();
     assert!(String::from_utf8(pt).unwrap().contains("\"ok\":true"));
 
     assert!(Aes256Gcm::new_from_slice(&bad_key)
         .unwrap()
-        .decrypt(Nonce::from_slice(&iv), ct.as_ref())
+        .decrypt(&nonce, ct.as_ref())
         .is_err());
 }
 

@@ -58,13 +58,16 @@ pub fn run_gui(state: Arc<AppState>) -> eframe::Result<()> {
     )
 }
 
-struct RemoteItGui {
-    state: Arc<AppState>,
-    hostname: String,
+struct NetworkSnapshot {
     lan_ip: String,
     has_lan: bool,
     has_internet: bool,
-    last_net_check: Instant,
+}
+
+struct RemoteItGui {
+    state: Arc<AppState>,
+    hostname: String,
+    net: Arc<std::sync::RwLock<NetworkSnapshot>>,
     copied_until: Option<Instant>,
     show_qr_modal: bool,
     show_deck_modal: bool,
@@ -78,38 +81,46 @@ impl RemoteItGui {
             .ok()
             .and_then(|h| h.into_string().ok())
             .unwrap_or_else(|| "PC".into());
-        Self {
-            state,
-            hostname: host,
+        let net = Arc::new(std::sync::RwLock::new(NetworkSnapshot {
             lan_ip,
             has_lan,
             has_internet: false,
-            last_net_check: Instant::now() - Duration::from_secs(60),
+        }));
+        let net_bg = Arc::clone(&net);
+        std::thread::spawn(move || loop {
+            let ip = get_lan_ip();
+            let lan = has_lan_network(Some(&ip));
+            let internet = check_internet(800);
+            if let Ok(mut snap) = net_bg.write() {
+                snap.lan_ip = ip;
+                snap.has_lan = lan;
+                snap.has_internet = internet;
+            }
+            std::thread::sleep(Duration::from_secs(8));
+        });
+        Self {
+            state,
+            hostname: host,
+            net,
             copied_until: None,
             show_qr_modal: false,
             show_deck_modal: false,
-        }
-    }
-
-    fn maybe_refresh_network(&mut self) {
-        if self.last_net_check.elapsed() >= Duration::from_secs(8) {
-            self.last_net_check = Instant::now();
-            self.lan_ip = get_lan_ip();
-            self.has_lan = has_lan_network(Some(&self.lan_ip));
-            self.has_internet = check_internet(800);
         }
     }
 }
 
 impl eframe::App for RemoteItGui {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        self.maybe_refresh_network();
         ctx.request_repaint_after(Duration::from_millis(250));
 
+        let (lan_ip, has_lan, has_internet) = {
+            let snap = self.net.read().unwrap();
+            (snap.lan_ip.clone(), snap.has_lan, snap.has_internet)
+        };
         let pin = self.state.get_pin();
         let relay_st = self.state.relay_state.read().unwrap().clone();
-        let mode = resolve_connection_mode(self.has_lan, self.has_internet, self.state.relay_enabled, &relay_st);
-        let lan_url = format!("http://{}:{}", self.lan_ip, self.state.port);
+        let mode = resolve_connection_mode(has_lan, has_internet, self.state.relay_enabled, &relay_st);
+        let lan_url = format!("http://{}:{}", lan_ip, self.state.port);
         let devices = self.state.all_connected_devices();
 
         egui::CentralPanel::default()
@@ -252,7 +263,7 @@ impl eframe::App for RemoteItGui {
                             "LAN mode".to_string()
                         };
                         info_row(ui, "Site", &site_disp);
-                        let lan_disp = if self.has_lan {
+                        let lan_disp = if has_lan {
                             lan_url.trim_start_matches("http://").to_string()
                         } else {
                             "Not connected".to_string()
@@ -388,8 +399,8 @@ impl eframe::App for RemoteItGui {
                             &self.state.site_url,
                             &lan_url,
                             &pin,
-                            self.has_lan,
-                            self.has_internet,
+                            has_lan,
+                            has_internet,
                         ) {
                             ui.label(RichText::new(format!("{} · {}", tag, host)).color(MINT).strong());
                             ui.add_space(8.0);

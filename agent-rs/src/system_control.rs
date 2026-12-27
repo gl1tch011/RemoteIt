@@ -59,7 +59,7 @@ pub struct InstalledApp {
     pub kind: String,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 struct PowerTimerState {
     action: Option<String>,
     total_seconds: i64,
@@ -67,15 +67,28 @@ struct PowerTimerState {
     generation: u64,
 }
 
-impl Default for PowerTimerState {
-    fn default() -> Self {
-        Self {
-            action: None,
-            total_seconds: 0,
-            ends_at: None,
-            generation: 0,
-        }
-    }
+#[derive(Debug, Clone, Copy)]
+pub struct MouseCommand<'a> {
+    pub action: &'a str,
+    pub dx: i32,
+    pub dy: i32,
+    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+    pub x: Option<f64>,
+    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+    pub y: Option<f64>,
+    pub button: &'a str,
+    pub delta: i32,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct DrawCommand<'a> {
+    pub action: &'a str,
+    pub x0: f64,
+    pub y0: f64,
+    pub x1: f64,
+    pub y1: f64,
+    pub color: &'a str,
+    pub width: i32,
 }
 
 impl PowerTimerState {
@@ -229,6 +242,9 @@ fn run_sync(program: &str, args: &[&str]) -> Option<String> {
         cmd.creation_flags(0x08000000);
     }
     let out = cmd.output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
     Some(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
@@ -359,11 +375,13 @@ impl SystemController {
 
     // --- Custom Deck Apps ---
 
+    #[cfg_attr(not(feature = "gui"), allow(dead_code))]
     pub fn list_custom_apps(&self) -> Vec<InstalledApp> {
         let g = self.inner.lock().unwrap();
         g.custom_apps.values().cloned().collect()
     }
 
+    #[cfg_attr(not(feature = "gui"), allow(dead_code))]
     pub fn add_custom_app(&self, target_path: &str, name: Option<&str>) -> Result<InstalledApp, String> {
         let target = target_path.trim();
         if target.is_empty() {
@@ -395,6 +413,7 @@ impl SystemController {
         Ok(entry)
     }
 
+    #[cfg_attr(not(feature = "gui"), allow(dead_code))]
     pub fn remove_custom_app(&self, app_id: &str) -> bool {
         let mut g = self.inner.lock().unwrap();
         let removed = g.custom_apps.remove(app_id).is_some();
@@ -403,6 +422,7 @@ impl SystemController {
         removed
     }
 
+    #[cfg_attr(not(feature = "gui"), allow(dead_code))]
     fn save_custom_apps_locked(map: &HashMap<String, InstalledApp>) {
         let p = custom_apps_path();
         if let Some(parent) = p.parent() {
@@ -564,13 +584,13 @@ impl SystemController {
         }
 
         let mut list: Vec<InstalledApp> = found.into_values().collect();
-        list.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        list.sort_by_key(|a| a.name.to_lowercase());
         list
     }
 
     pub fn list_installed_apps(&self, refresh: bool) -> Vec<Value> {
         let now = unix_now_f64();
-        let (custom, installed, running_keys) = {
+        let (mut custom, mut installed, running_keys) = {
             let mut g = self.inner.lock().unwrap();
             if refresh || g.installed_apps.is_empty() || (now - g.installed_cache_ts > 60.0) {
                 let scanned = self.scan_installed_apps();
@@ -595,10 +615,12 @@ impl SystemController {
                 rkeys,
             )
         };
+        custom.sort_by_key(|a| a.name.to_lowercase());
+        installed.sort_by_key(|a| a.name.to_lowercase());
 
         let mut out = Vec::new();
         let mut seen = HashSet::new();
-        for app in custom.into_iter().chain(installed.into_iter()) {
+        for app in custom.into_iter().chain(installed) {
             let nk = norm_app_key(&app.name);
             if !seen.insert(nk.clone()) {
                 continue;
@@ -876,10 +898,8 @@ impl SystemController {
                 "shutdown" => { run_quiet("systemctl", &["poweroff"]); }
                 "restart" => { run_quiet("systemctl", &["reboot"]); }
                 "sleep" => { run_quiet("systemctl", &["suspend"]); }
-                "lock" => {
-                    if !run_quiet("loginctl", &["lock-session"]) {
-                        run_quiet("xdg-screensaver", &["lock"]);
-                    }
+                "lock" if !run_quiet("loginctl", &["lock-session"]) => {
+                    run_quiet("xdg-screensaver", &["lock"]);
                 }
                 _ => {}
             }
@@ -1102,30 +1122,21 @@ impl SystemController {
 
     // --- Mouse & Keyboard ---
 
-    pub fn mouse_control(
-        &self,
-        action: &str,
-        dx: i32,
-        dy: i32,
-        x: Option<f64>,
-        y: Option<f64>,
-        button: &str,
-        delta: i32,
-    ) -> Value {
+    pub fn mouse_control(&self, cmd: MouseCommand<'_>) -> Value {
         if !self.dry_run {
             #[cfg(target_os = "linux")]
             {
-                let btn = match button {
+                let btn = match cmd.button {
                     "right" => "3",
                     "middle" => "2",
                     _ => "1",
                 };
-                match action {
-                    "move" => { run_quiet("xdotool", &["mousemove_relative", "--", &dx.to_string(), &dy.to_string()]); }
+                match cmd.action {
+                    "move" => { run_quiet("xdotool", &["mousemove_relative", "--", &cmd.dx.to_string(), &cmd.dy.to_string()]); }
                     "click" => { run_quiet("xdotool", &["click", btn]); }
                     "double_click" => { run_quiet("xdotool", &["click", "--repeat", "2", btn]); }
                     "scroll" => {
-                        let dir = if delta >= 0 { "4" } else { "5" };
+                        let dir = if cmd.delta >= 0 { "4" } else { "5" };
                         run_quiet("xdotool", &["click", dir]);
                     }
                     _ => {}
@@ -1133,11 +1144,10 @@ impl SystemController {
             }
             #[cfg(target_os = "windows")]
             {
-                win_mouse_control(action, dx, dy, x, y, button, delta);
+                win_mouse_control(cmd);
             }
-            let _ = (x, y, button, delta, dx, dy);
         }
-        json!({"ok": true, "action": action})
+        json!({"ok": true, "action": cmd.action})
     }
 
     pub fn keyboard_control(&self, text: Option<&str>, key: Option<&str>, press_enter: bool) -> Value {
@@ -1277,7 +1287,7 @@ impl SystemController {
             .and_then(|v| v.parse().ok())
             .unwrap_or(2048)
             .max(10);
-        let max_bytes = max_mb * 1024 * 1024;
+        let max_bytes = max_mb.saturating_mul(1024 * 1024);
 
         let raw = B64.decode(data_base64.trim()).map_err(|e| format!("Invalid base64: {}", e))?;
         let safe = sanitize_filename(filename);
@@ -1298,12 +1308,12 @@ impl SystemController {
             if st.next != chunk_index || st.total != total_chunks {
                 return Err(format!("Out-of-order or duplicate chunk {}", chunk_index));
             }
-            if st.bytes + raw.len() > max_bytes {
+            if st.bytes.saturating_add(raw.len()) > max_bytes {
                 g.upload_chunks.remove(&safe_id);
                 return Err("Upload exceeds maximum allowed size".to_string());
             }
             st.next = chunk_index + 1;
-            st.bytes += raw.len();
+            st.bytes = st.bytes.saturating_add(raw.len());
             if is_last {
                 g.upload_chunks.remove(&safe_id);
             }
@@ -1346,7 +1356,10 @@ impl SystemController {
         }
 
         let dest = unique_dest_path(&downloads, &safe);
-        fs::rename(&part, &dest).map_err(|e| e.to_string())?;
+        if let Err(e) = fs::rename(&part, &dest) {
+            let _ = fs::remove_file(&part);
+            return Err(e.to_string());
+        }
         let total_size = fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
         let opened = if can_open { open::that(&dest).is_ok() } else { false };
         Ok(json!({
@@ -1495,31 +1508,22 @@ impl SystemController {
         json!({"ok": true, "blackout": active})
     }
 
-    pub fn draw_control(
-        &self,
-        action: &str,
-        x0: f64,
-        y0: f64,
-        x1: f64,
-        y1: f64,
-        color: &str,
-        width: i32,
-    ) -> Result<Value, String> {
-        if !matches!(action, "stroke" | "clear") {
-            return Err(format!("Unsupported draw action: {}", action));
+    pub fn draw_control(&self, cmd: DrawCommand<'_>) -> Result<Value, String> {
+        if !matches!(cmd.action, "stroke" | "clear") {
+            return Err(format!("Unsupported draw action: {}", cmd.action));
         }
-        let w = width.clamp(2, 14);
+        let w = cmd.width.clamp(2, 14);
         self.emit_overlay(json!({
             "kind": "draw",
-            "action": action,
-            "x0": x0.clamp(0.0, 1.0),
-            "y0": y0.clamp(0.0, 1.0),
-            "x1": x1.clamp(0.0, 1.0),
-            "y1": y1.clamp(0.0, 1.0),
-            "color": color,
+            "action": cmd.action,
+            "x0": cmd.x0.clamp(0.0, 1.0),
+            "y0": cmd.y0.clamp(0.0, 1.0),
+            "x1": cmd.x1.clamp(0.0, 1.0),
+            "y1": cmd.y1.clamp(0.0, 1.0),
+            "color": cmd.color,
             "width": w,
         }));
-        Ok(json!({"ok": true, "action": action}))
+        Ok(json!({"ok": true, "action": cmd.action}))
     }
 
     pub fn pomodoro_control(&self, action: &str, minutes: i32, label: &str) -> Result<Value, String> {
@@ -1672,6 +1676,7 @@ impl SystemController {
 
     // --- Shared File (PC -> Phone) ---
 
+    #[cfg_attr(not(feature = "gui"), allow(dead_code))]
     pub fn set_shared_file(&self, filename: &str, data_bytes: Option<Vec<u8>>, file_path: Option<PathBuf>) -> Value {
         let safe = sanitize_filename(filename);
         let mut id_bytes = [0u8; 6];
@@ -1910,24 +1915,32 @@ fn win_tap_key(vk: u16, times: usize, extended: bool) {
 fn win_set_master_volume(level: i32, muted: bool) -> bool {
     use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
     use windows::Win32::Media::Audio::{eConsole, eRender, IMMDeviceEnumerator, MMDeviceEnumerator};
-    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED};
+    use windows::Win32::System::Com::{
+        CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, COINIT_MULTITHREADED,
+    };
     unsafe {
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-        let Ok(enumerator): Result<IMMDeviceEnumerator, _> =
-            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
-        else {
-            return false;
-        };
-        let Ok(device) = enumerator.GetDefaultAudioEndpoint(eRender, eConsole) else {
-            return false;
-        };
-        let Ok(endpoint): Result<IAudioEndpointVolume, _> = device.Activate(CLSCTX_ALL, None) else {
-            return false;
-        };
-        let scalar = (level.clamp(0, 100) as f32) / 100.0;
-        let _ = endpoint.SetMasterVolumeLevelScalar(scalar, std::ptr::null());
-        let _ = endpoint.SetMute(muted, std::ptr::null());
-        true
+        let com_init = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
+        let res = (|| {
+            let Ok(enumerator): Result<IMMDeviceEnumerator, _> =
+                CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
+            else {
+                return false;
+            };
+            let Ok(device) = enumerator.GetDefaultAudioEndpoint(eRender, eConsole) else {
+                return false;
+            };
+            let Ok(endpoint): Result<IAudioEndpointVolume, _> = device.Activate(CLSCTX_ALL, None) else {
+                return false;
+            };
+            let scalar = (level.clamp(0, 100) as f32) / 100.0;
+            let _ = endpoint.SetMasterVolumeLevelScalar(scalar, std::ptr::null());
+            let _ = endpoint.SetMute(muted, std::ptr::null());
+            true
+        })();
+        if com_init {
+            CoUninitialize();
+        }
+        res
     }
 }
 
@@ -1991,17 +2004,17 @@ fn win_send_named_key(key: &str) {
 }
 
 #[cfg(target_os = "windows")]
-fn win_mouse_control(action: &str, dx: i32, dy: i32, x: Option<f64>, y: Option<f64>, button: &str, delta: i32) {
+fn win_mouse_control(cmd: MouseCommand<'_>) {
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         mouse_event, MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP,
         MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN,
         MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_WHEEL,
     };
     unsafe {
-        match action {
-            "move" => mouse_event(MOUSEEVENTF_MOVE, dx, dy, 0, 0),
+        match cmd.action {
+            "move" => mouse_event(MOUSEEVENTF_MOVE, cmd.dx, cmd.dy, 0, 0),
             "click" => {
-                let (d, u) = match button {
+                let (d, u) = match cmd.button {
                     "right" => (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP),
                     "middle" => (MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP),
                     _ => (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP),
@@ -2016,7 +2029,7 @@ fn win_mouse_control(action: &str, dx: i32, dy: i32, x: Option<f64>, y: Option<f
                 }
             }
             "click_abs" => {
-                if let (Some(nx), Some(ny)) = (x, y) {
+                if let (Some(nx), Some(ny)) = (cmd.x, cmd.y) {
                     let ax = (nx.clamp(0.0, 1.0) * 65535.0) as i32;
                     let ay = (ny.clamp(0.0, 1.0) * 65535.0) as i32;
                     mouse_event(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE, ax, ay, 0, 0);
@@ -2024,7 +2037,7 @@ fn win_mouse_control(action: &str, dx: i32, dy: i32, x: Option<f64>, y: Option<f
                     mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
                 }
             }
-            "scroll" => mouse_event(MOUSEEVENTF_WHEEL, 0, 0, delta * 120, 0),
+            "scroll" => mouse_event(MOUSEEVENTF_WHEEL, 0, 0, cmd.delta.saturating_mul(120), 0),
             _ => {}
         }
     }
