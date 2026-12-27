@@ -885,3 +885,215 @@ body {
   opacity: 0.68;
   max-width: 76ch;
 }
+
+/* ==========================================================================
+   Polished 60fps Micro-Interactions & Motion (Zero AI-Slop, Exact Palette)
+   ========================================================================== */
+
+/* 1. Top reading progress hairline */
+.scroll-progress-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--accent);
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+  opacity: 0.85;
+  pointer-events: none;
+  will-change: transform;
+}
+
+/* Active nav link state */
+.aave-nav-links a.is-active {
+  color: var(--ink);
+  background: var(--surface-soft);
+}
+
+/* 2. Crisp Hero Stagger Entrance */
+@keyframes fxHeroRise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+.fx-hero-in {
+  animation: fxHeroRise 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: var(--d, 0ms);
+}
+
+/* 3. Scroll-Reveal Choreography */
+.fx-reveal {
+  opacity: 0;
+  transform: translate3d(0, 22px, 0);
+  transition:
+    opacity 0.65s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+  transition-delay: var(--rd, 0ms);
+}
+.fx-reveal.is-in {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+
+/* 4. Subtle Cursor-Tracking Specular Spotlight on Surfaces */
+.fx-spot,
+.aave-card,
+.trust-stat {
+  position: relative;
+  overflow: hidden;
+}
+.fx-spot::before,
+.aave-card::before,
+.trust-stat::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  background: radial-gradient(
+    320px circle at var(--mx, -400px) var(--my, -400px),
+    rgba(118, 220, 180, 0.085),
+    transparent 68%
+  );
+  opacity: 0;
+  transition: opacity 0.28s ease;
+  z-index: 1;
+}
+.fx-spot:hover::before,
+.aave-card:hover::before,
+.trust-stat:hover::before {
+  opacity: 1;
+}
+.aave-card,
+.trust-stat {
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.24s ease;
+}
+.aave-card:hover,
+.trust-stat:hover {
+  transform: translateY(-2px);
+  border-color: var(--border-strong);
+}
+
+/* 5. Specular Light Sheen on Solid White Pill CTA */
+.pill-btn.is-solid {
+  position: relative;
+  overflow: hidden;
+}
+.pill-btn.is-solid::after {
+  content: "";
+  position: absolute;
+  top: -20%;
+  left: -120%;
+  width: 65%;
+  height: 140%;
+  background: linear-gradient(
+    110deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.65) 50%,
+    transparent 80%
+  );
+  transform: skewX(-18deg);
+  pointer-events: none;
+  transition: left 0.58s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.pill-btn.is-solid:hover::after {
+  left: 145%;
+}
+
+/* 6. Live Status Pulse Dot (subtle hardware LED) */
+.live-pulse-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 0 rgba(118, 220, 180, 0.55);
+  animation: fxLedPulse 2.4s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+@keyframes fxLedPulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(118, 220, 180, 0.45); }
+  55% { box-shadow: 0 0 0 5px rgba(118, 220, 180, 0); }
+}
+
+/* 7. Hero 2-Device Stage — Smooth 3D Tilt & Interactive Hardware Controls */
+.hero-hw-stage {
+  transform-style: preserve-3d;
+  will-change: transform;
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.preview-pill {
+  font-family: inherit;
+  cursor: pointer;
+  transition: transform 0.16s ease, background 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+}
+.preview-pill:hover {
+  transform: translateY(-1px);
+  border-color: var(--border-strong);
+}
+.preview-pill:active {
+  transform: scale(0.96);
+}
+.digit-row span {
+  transition: border-color 0.22s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), color 0.22s ease;
+}
+.digit-row span.is-flash {
+  border-color: var(--accent);
+  color: var(--accent);
+  transform: translateY(-2px);
+}
+.trio-track.is-interactive {
+  cursor: pointer;
+  position: relative;
+  height: 10px;
+  padding: 2px 0;
+  background-clip: content-box;
+  transition: filter 0.18s ease;
+}
+.trio-track.is-interactive:hover {
+  filter: brightness(1.12);
+}
+.trio-track.is-interactive span {
+  transition: width 0.12s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.trio-eq i {
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+.trio-eq i.on {
+  transform: scaleY(1.04);
+}
+.preview-feed__row.is-new {
+  animation: fxFeedIn 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes fxFeedIn {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Decrypted text badge hover hint */
+.decrypt-badge {
+  cursor: default;
+  transition: color 0.2s ease;
+}
+.decrypt-badge:hover {
+  color: var(--accent);
+}
+
+/* Respect reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  .fx-hero-in,
+  .fx-reveal,
+  .live-pulse-dot,
+  .preview-feed__row.is-new {
+    animation: none !important;
+    transition: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}
+

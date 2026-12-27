@@ -48,18 +48,19 @@
         <a href="https://github.com/gl1tch011/RemoteIt" target="_blank" rel="noreferrer">GitHub</a>
       </nav>
 
-      <a href="https://github.com/gl1tch011/RemoteIt/releases/latest/download/RemoteIt.exe" class="aave-nav-cta">
+      <a href="https://github.com/gl1tch011/RemoteIt/releases/latest/download/RemoteIt.exe" class="aave-nav-cta" data-mag>
         Download .exe
       </a>
     </div>
+    <div class="scroll-progress-bar" id="scrollProgressBar" aria-hidden="true"></div>
   </header>
 
   <main>
-    <!-- Chapter 1: Hero 32px Stage Canvas with Flush-Bottom 3-Device Fan -->
+    <!-- Chapter 1: Hero 32px Stage Canvas with Asymmetric 2-Device Hardware Stage -->
     <section class="stage-wrap">
       <div class="stage-canvas is-hero">
         <div class="col-inner hero-canvas-inner">
-          <div class="display-product">
+          <div class="display-product fx-hero-in" style="--d:0ms">
             <span class="display-product-ico" aria-hidden="true">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/>
@@ -68,55 +69,55 @@
             <span>RemoteIt App</span>
           </div>
 
-          <h1 class="display-h1">Your PC, right in your hand.</h1>
+          <h1 class="display-h1 fx-hero-in" style="--d:60ms">Your PC, right in your hand.</h1>
 
-          <p class="display-sub">
+          <p class="display-sub fx-hero-in" style="--d:120ms">
             Volume, touchpad, Stream Deck, and voice control from your phone — instant 6-digit PIN pairing, zero accounts.
           </p>
 
-          <div class="pill-row">
-            <a href="https://github.com/gl1tch011/RemoteIt/releases/latest/download/RemoteIt.exe" class="pill-btn is-solid">
+          <div class="pill-row fx-hero-in" style="--d:170ms">
+            <a href="https://github.com/gl1tch011/RemoteIt/releases/latest/download/RemoteIt.exe" class="pill-btn is-solid" data-mag>
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
               Download RemoteIt.exe
             </a>
-            <a href="#features" class="pill-btn is-soft">Explore Controls</a>
+            <a href="#features" class="pill-btn is-soft" data-mag>Explore Controls</a>
           </div>
 
-          <p class="hero-avail-note">
+          <p class="hero-avail-note fx-hero-in" style="--d:220ms">
             Windows 10 / 11 · macOS &amp; Linux · <a href="#faq">SmartScreen info</a> · <a href="https://github.com/gl1tch011/RemoteIt/releases/latest" target="_blank" rel="noreferrer">SHA-256</a>
           </p>
 
           <!-- Original Asymmetric 2-Device Hardware Stage (PC Window + Paired Phone) -->
-          <div class="hero-hw-stage" aria-label="RemoteIt desktop and mobile pairing preview">
-            <div class="hw-pc-win">
+          <div class="hero-hw-stage fx-hero-in" id="heroHwStage" style="--d:260ms" aria-label="RemoteIt desktop and mobile pairing preview">
+            <div class="hw-pc-win fx-spot">
               <div class="trio-top" style="padding-bottom:12px;border-bottom:1px solid var(--border);">
                 <div class="win-dots" aria-hidden="true"><span></span><span></span><span></span></div>
                 <span style="font-size:12.5px;color:var(--muted);">RemoteIt.exe · Desktop Agent</span>
-                <span class="trio-pill">● ONLINE · WAN</span>
+                <span class="trio-pill"><i class="live-pulse-dot" aria-hidden="true"></i> ONLINE · WAN</span>
               </div>
               <div class="app-preview__code-wrap" style="padding:18px 0 16px;">
                 <span class="trio-kicker">6-Digit Pairing Code</span>
-                <div class="digit-row mono tabular" aria-hidden="true">
+                <div class="digit-row mono tabular" id="heroDigits">
                   <span>8</span><span>4</span><span>9</span>
                   <i class="digit-gap"></i>
                   <span>2</span><span>0</span><span>1</span>
                 </div>
-                <div class="app-preview__actions" aria-hidden="true">
-                  <span class="preview-pill is-primary">Copy Code</span>
-                  <span class="preview-pill">New Code</span>
+                <div class="app-preview__actions">
+                  <button type="button" class="preview-pill is-primary" id="heroCopyPinBtn">Copy Code</button>
+                  <button type="button" class="preview-pill" id="heroNewPinBtn">New Code</button>
                 </div>
               </div>
-              <div class="preview-feed" aria-hidden="true">
+              <div class="preview-feed">
                 <div class="preview-feed__head">
                   <span>LIVE ACTIVITY</span>
-                  <span class="mono">us-east1 · 18ms</span>
+                  <span class="mono" id="heroLatency">us-east1 · 18ms</span>
                 </div>
-                <div class="preview-feed__row">
+                <div class="preview-feed__row" id="heroFeedRow1">
                   <span class="feed-dot"></span>
                   <span class="feed-text">Volume set to <strong>68%</strong></span>
                   <span class="feed-time mono">now</span>
                 </div>
-                <div class="preview-feed__row">
+                <div class="preview-feed__row" id="heroFeedRow2">
                   <span class="feed-dot is-dim"></span>
                   <span class="feed-text">Focused <strong>Spotify</strong></span>
                   <span class="feed-time mono">12s</span>
@@ -124,18 +125,20 @@
               </div>
             </div>
 
-            <div class="hw-phone-win" aria-hidden="true">
+            <div class="hw-phone-win fx-spot">
               <div class="trio-notch"></div>
               <div class="trio-top">
                 <span>RemoteIt PWA</span>
                 <span class="trio-pill">E2EE v2</span>
               </div>
               <div class="trio-kicker">Master Volume</div>
-              <div class="trio-big-val">68%</div>
-              <div class="trio-eq">
+              <div class="trio-big-val" id="heroPhoneVolVal">68%</div>
+              <div class="trio-eq" id="heroPhoneEq" title="Click or drag slider to test live sync">
                 <i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i><i></i>
               </div>
-              <div class="trio-track"><span></span></div>
+              <div class="trio-track is-interactive" id="heroVolTrack" role="slider" aria-label="Test volume control" aria-valuemin="0" aria-valuemax="100" aria-valuenow="68" tabindex="0">
+                <span id="heroVolFill" style="width:68%"></span>
+              </div>
               <div class="trio-sub-row">
                 <span class="status-dot"></span>
                 <div>
@@ -152,17 +155,17 @@
     <!-- Chapter 2: Clean Hairline Metrics Strip -->
     <section class="metrics-section" aria-label="Key RemoteIt metrics">
       <div class="col-inner">
-        <div class="metrics-strip">
+        <div class="metrics-strip fx-reveal">
           <div>
-            <div class="metrics-val">0</div>
+            <div class="metrics-val" data-count="0">0</div>
             <div class="metrics-lbl">Accounts or sign-ups</div>
           </div>
           <div>
-            <div class="metrics-val">&lt; 20ms</div>
+            <div class="metrics-val" data-count-prefix="< " data-count="20" data-count-suffix="ms">&lt; 20ms</div>
             <div class="metrics-lbl">WAN &amp; direct LAN latency</div>
           </div>
           <div>
-            <div class="metrics-val">256-bit</div>
+            <div class="metrics-val" data-count="256" data-count-suffix="-bit">256-bit</div>
             <div class="metrics-lbl">PIN-bound ECDH + AES-GCM</div>
           </div>
         </div>
@@ -173,7 +176,7 @@
     <section id="features" class="stage-wrap">
       <div class="stage-canvas is-deep">
         <div class="col-inner deep-inner">
-          <div class="center-stack">
+          <div class="center-stack fx-reveal">
             <div class="display-product">
               <span>RemoteIt Controller</span>
             </div>
@@ -182,28 +185,28 @@
               Audio, 3-layer brightness, live screen, Air Laser, Stream Deck, and unlimited file drop from one encrypted session.
             </p>
             <div class="pill-row">
-              <a href="https://github.com/gl1tch011/RemoteIt/releases/latest/download/RemoteIt.exe" class="pill-btn is-solid">Download .exe</a>
-              <a href="https://github.com/gl1tch011/RemoteIt" target="_blank" rel="noreferrer" class="pill-btn is-ghost-light">View Source</a>
+              <a href="https://github.com/gl1tch011/RemoteIt/releases/latest/download/RemoteIt.exe" class="pill-btn is-solid" data-mag>Download .exe</a>
+              <a href="https://github.com/gl1tch011/RemoteIt" target="_blank" rel="noreferrer" class="pill-btn is-ghost-light" data-mag>View Source</a>
             </div>
           </div>
 
           <!-- Bottom-Fade Masked Command Center -->
-          <div class="dash-mask-wrap" aria-hidden="true">
-            <div class="dash-frame">
+          <div class="dash-mask-wrap fx-reveal">
+            <div class="dash-frame fx-spot">
               <div class="dash-bar">
                 <div class="win-dots"><span></span><span></span><span></span></div>
-                <span class="mono">remoteit.app · ECDH P-256 + AES-256-GCM</span>
-                <span class="trio-pill">● CONNECTED</span>
+                <span class="mono decrypt-badge" data-decrypt="remoteit.app · ECDH P-256 + AES-256-GCM">remoteit.app · ECDH P-256 + AES-256-GCM</span>
+                <span class="trio-pill"><i class="live-pulse-dot" aria-hidden="true"></i> CONNECTED</span>
               </div>
               <div class="dash-grid">
                 <div class="dash-cell">
                   <span>MASTER VOLUME</span>
-                  <strong>68%</strong>
+                  <strong id="dashVolVal">68%</strong>
                   <small class="accent">Speakers · Active</small>
                 </div>
                 <div class="dash-cell">
                   <span>BRIGHTNESS</span>
-                  <strong>75%</strong>
+                  <strong id="dashBriVal">75%</strong>
                   <small>DDC/CI + WMI Sync</small>
                 </div>
                 <div class="dash-cell">

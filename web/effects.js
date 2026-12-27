@@ -1,50 +1,266 @@
 // Copyright (c) 2026 gl1tch011 — RemoteIt (MIT License)
-// Lightweight 60fps interactive effects & Clerk-style micro-widgets.
+// Lightweight 60fps interactive effects & live hardware-linked controls.
 (() => {
   const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  // 0. Scroll-reactive fixed navbar glass blur (aave.com style)
+  // 0. Scroll-reactive fixed navbar glass + top reading progress hairline + active nav link
   const nav = document.querySelector('.aave-nav');
-  if (nav) {
-    const onScroll = () => nav.classList.toggle('is-scrolled', window.scrollY > 18);
-    window.addEventListener('scroll', onScroll, { passive: true });
-    onScroll();
-  }
+  const progressBar = document.getElementById('scrollProgressBar');
+  const navLinks = Array.from(document.querySelectorAll('.aave-nav-links a[href^="#"]'));
+  const navSections = navLinks
+    .map((a) => ({ a, sec: document.querySelector(a.getAttribute('href')) }))
+    .filter((item) => item.sec);
 
-  // 1. Mouse-Tracking Card Spotlight
-  document.querySelectorAll('.fx-card').forEach((card) => {
-    card.addEventListener('pointermove', (e) => {
-      const r = card.getBoundingClientRect();
-      card.style.setProperty('--mx', `${e.clientX - r.left}px`);
-      card.style.setProperty('--my', `${e.clientY - r.top}px`);
+  const onScroll = () => {
+    const y = window.scrollY;
+    if (nav) nav.classList.toggle('is-scrolled', y > 18);
+    if (progressBar) {
+      const max = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+      const ratio = Math.min(1, Math.max(0, y / max));
+      progressBar.style.transform = `scaleX(${ratio.toFixed(4)})`;
+    }
+    if (navSections.length) {
+      let activeLink = null;
+      const offset = y + 160;
+      for (const item of navSections) {
+        if (item.sec.offsetTop <= offset) activeLink = item.a;
+      }
+      navLinks.forEach((a) => a.classList.toggle('is-active', a === activeLink));
+    }
+  };
+  window.addEventListener('scroll', onScroll, { passive: true });
+  onScroll();
+
+  // 1. Scroll-Reveal Choreography (.fx-reveal + automatic card staggering)
+  const autoRevealNodes = [
+    ...document.querySelectorAll('.fx-reveal'),
+    ...document.querySelectorAll('.split-head, .tri-cards .aave-card, .os-stage, .trust-grid .trust-stat, .faq-centered-wrap, .reviews-card'),
+  ];
+  const seenReveal = new Set();
+  autoRevealNodes.forEach((el) => {
+    if (seenReveal.has(el)) return;
+    seenReveal.add(el);
+    if (!el.classList.contains('fx-reveal')) el.classList.add('fx-reveal');
+  });
+
+  // Stagger sibling cards cleanly
+  document.querySelectorAll('.tri-cards, .trust-grid').forEach((grid) => {
+    Array.from(grid.children).forEach((child, idx) => {
+      child.style.setProperty('--rd', `${Math.min(idx * 65, 320)}ms`);
     });
   });
 
-  // 2. Smooth 3D Perspective Tilt on Hero Mockup
-  const tiltEl = document.getElementById('heroTiltCard');
-  if (tiltEl && !reduced) {
-    tiltEl.addEventListener('pointermove', (e) => {
-      const r = tiltEl.getBoundingClientRect();
+  if (reduced || !('IntersectionObserver' in window)) {
+    seenReveal.forEach((el) => el.classList.add('is-in'));
+  } else {
+    const revIo = new IntersectionObserver((entries) => {
+      for (const ent of entries) {
+        if (ent.isIntersecting) {
+          ent.target.classList.add('is-in');
+          revIo.unobserve(ent.target);
+        }
+      }
+    }, { threshold: 0.12, rootMargin: '0px 0px -36px 0px' });
+    seenReveal.forEach((el) => revIo.observe(el));
+  }
+
+  // 2. Animated Metric Counter Roll-Up
+  if (!reduced && 'IntersectionObserver' in window) {
+    const counters = document.querySelectorAll('[data-count]');
+    const cntIo = new IntersectionObserver((entries) => {
+      for (const ent of entries) {
+        if (!ent.isIntersecting) continue;
+        const el = ent.target;
+        cntIo.unobserve(el);
+        const target = parseInt(el.dataset.count, 10);
+        const prefix = el.dataset.countPrefix || '';
+        const suffix = el.dataset.countSuffix || '';
+        if (Number.isNaN(target) || target === 0) continue;
+        const start = performance.now();
+        const dur = 820;
+        const step = (now) => {
+          const t = Math.min(1, (now - start) / dur);
+          const eased = 1 - Math.pow(1 - t, 3);
+          const val = Math.round(eased * target);
+          el.textContent = `${prefix}${val}${suffix}`;
+          if (t < 1) requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
+      }
+    }, { threshold: 0.4 });
+    counters.forEach((el) => cntIo.observe(el));
+  }
+
+  // 3. Mouse-Tracking Specular Spotlight on Cards & Device Surfaces
+  document.querySelectorAll('.fx-spot, .aave-card, .trust-stat').forEach((card) => {
+    card.addEventListener('pointermove', (e) => {
+      const r = card.getBoundingClientRect();
+      card.style.setProperty('--mx', `${(e.clientX - r.left).toFixed(1)}px`);
+      card.style.setProperty('--my', `${(e.clientY - r.top).toFixed(1)}px`);
+    });
+  });
+
+  // 4. Smooth 3D Perspective Tilt on Hero 2-Device Hardware Stage
+  const heroStage = document.getElementById('heroHwStage');
+  if (heroStage && !reduced) {
+    heroStage.addEventListener('pointermove', (e) => {
+      if (e.pointerType !== 'mouse') return;
+      const r = heroStage.getBoundingClientRect();
       const px = (e.clientX - r.left) / r.width - 0.5;
       const py = (e.clientY - r.top) / r.height - 0.5;
-      const rx = (-py * 7).toFixed(2);
-      const ry = (px * 8).toFixed(2);
-      tiltEl.style.transform = `rotateX(${rx}deg) rotateY(${ry}deg)`;
+      const rx = (-py * 4.2).toFixed(2);
+      const ry = (px * 5.0).toFixed(2);
+      heroStage.style.transform = `perspective(1200px) rotateX(${rx}deg) rotateY(${ry}deg)`;
     });
-    tiltEl.addEventListener('pointerleave', () => {
-      tiltEl.style.transform = 'rotateX(0deg) rotateY(0deg)';
+    heroStage.addEventListener('pointerleave', () => {
+      heroStage.style.transform = '';
     });
   }
 
-  // 3. Magnetic Cursor-Pull Buttons
+  // 5. Interactive Hero Hardware Sync (Copy Code, New Code Scramble, Live Phone->PC Volume Sync)
+  const heroDigitsWrap = document.getElementById('heroDigits');
+  const heroCopyBtn = document.getElementById('heroCopyPinBtn');
+  const heroNewBtn = document.getElementById('heroNewPinBtn');
+  const feedRow1 = document.getElementById('heroFeedRow1');
+  const feedRow2 = document.getElementById('heroFeedRow2');
+  const heroPhoneVolVal = document.getElementById('heroPhoneVolVal');
+  const heroPhoneEq = document.getElementById('heroPhoneEq');
+  const heroVolTrack = document.getElementById('heroVolTrack');
+  const heroVolFill = document.getElementById('heroVolFill');
+  const dashVolVal = document.getElementById('dashVolVal');
+  const bentoVolRange = document.getElementById('bentoVolRange');
+  const bentoVolVal = document.getElementById('bentoVolVal');
+
+  const pushHeroActivity = (htmlText) => {
+    if (!feedRow1 || !feedRow2) return;
+    const prevHtml = feedRow1.querySelector('.feed-text')?.innerHTML || 'Focused <strong>Spotify</strong>';
+    const r2Text = feedRow2.querySelector('.feed-text');
+    const r2Time = feedRow2.querySelector('.feed-time');
+    if (r2Text) r2Text.innerHTML = prevHtml;
+    if (r2Time) r2Time.textContent = '3s';
+    const r1Text = feedRow1.querySelector('.feed-text');
+    if (r1Text) r1Text.innerHTML = htmlText;
+    feedRow1.classList.remove('is-new');
+    void feedRow1.offsetWidth;
+    feedRow1.classList.add('is-new');
+  };
+
+  const getHeroPin = () => {
+    if (!heroDigitsWrap) return '849201';
+    return Array.from(heroDigitsWrap.querySelectorAll('span')).map((s) => s.textContent).join('');
+  };
+
+  if (heroCopyBtn && heroDigitsWrap) {
+    heroCopyBtn.addEventListener('click', async () => {
+      const pin = getHeroPin();
+      try { await navigator.clipboard.writeText(pin); } catch (e) {}
+      const orig = heroCopyBtn.textContent;
+      heroCopyBtn.textContent = '✓ Copied';
+      heroDigitsWrap.querySelectorAll('span').forEach((s) => s.classList.add('is-flash'));
+      pushHeroActivity(`Copied PIN <strong>${pin.slice(0, 3)} ${pin.slice(3)}</strong>`);
+      setTimeout(() => {
+        heroCopyBtn.textContent = orig;
+        heroDigitsWrap.querySelectorAll('span').forEach((s) => s.classList.remove('is-flash'));
+      }, 1300);
+    });
+  }
+
+  if (heroNewBtn && heroDigitsWrap) {
+    let scrambling = false;
+    heroNewBtn.addEventListener('click', () => {
+      if (scrambling) return;
+      scrambling = true;
+      const spans = Array.from(heroDigitsWrap.querySelectorAll('span'));
+      const nextPin = Array.from({ length: 6 }, () => String(Math.floor(Math.random() * 10)));
+      if (reduced) {
+        spans.forEach((s, i) => { s.textContent = nextPin[i]; });
+        pushHeroActivity(`Rotated PIN to <strong>${nextPin.slice(0, 3).join('')} ${nextPin.slice(3).join('')}</strong>`);
+        scrambling = false;
+        return;
+      }
+      let step = 0;
+      const timer = setInterval(() => {
+        step += 1;
+        spans.forEach((s, i) => {
+          if (step >= 5 + i * 2) {
+            s.textContent = nextPin[i];
+            s.classList.add('is-flash');
+          } else {
+            s.textContent = String(Math.floor(Math.random() * 10));
+          }
+        });
+        if (step >= 18) {
+          clearInterval(timer);
+          pushHeroActivity(`Rotated PIN to <strong>${nextPin.slice(0, 3).join('')} ${nextPin.slice(3).join('')}</strong>`);
+          setTimeout(() => {
+            spans.forEach((s) => s.classList.remove('is-flash'));
+            scrambling = false;
+          }, 420);
+        }
+      }, 36);
+    });
+  }
+
+  const syncAllVolume = (pct, logFeed = false) => {
+    const v = Math.max(0, Math.min(100, Math.round(pct)));
+    if (heroPhoneVolVal) heroPhoneVolVal.textContent = `${v}%`;
+    if (heroVolFill) heroVolFill.style.width = `${v}%`;
+    if (heroVolTrack) heroVolTrack.setAttribute('aria-valuenow', String(v));
+    if (heroPhoneEq) {
+      const bars = heroPhoneEq.querySelectorAll('i');
+      const lit = Math.round((v / 100) * bars.length);
+      bars.forEach((b, i) => b.classList.toggle('on', i < lit));
+    }
+    if (dashVolVal) dashVolVal.textContent = `${v}%`;
+    if (bentoVolRange && bentoVolRange.value !== String(v)) bentoVolRange.value = String(v);
+    if (bentoVolVal) bentoVolVal.textContent = `${v}%`;
+    if (logFeed) pushHeroActivity(`Volume set to <strong>${v}%</strong>`);
+  };
+
+  if (heroVolTrack) {
+    let dragging = false;
+    const setFromPointer = (e, logFeed) => {
+      const r = heroVolTrack.getBoundingClientRect();
+      const pct = ((e.clientX - r.left) / r.width) * 100;
+      syncAllVolume(pct, logFeed);
+    };
+    heroVolTrack.addEventListener('pointerdown', (e) => {
+      dragging = true;
+      heroVolTrack.setPointerCapture?.(e.pointerId);
+      setFromPointer(e, false);
+    });
+    heroVolTrack.addEventListener('pointermove', (e) => {
+      if (dragging) setFromPointer(e, false);
+    });
+    const endDrag = (e) => {
+      if (!dragging) return;
+      dragging = false;
+      setFromPointer(e, true);
+    };
+    heroVolTrack.addEventListener('pointerup', endDrag);
+    heroVolTrack.addEventListener('pointercancel', () => { dragging = false; });
+    heroVolTrack.addEventListener('keydown', (e) => {
+      const cur = parseInt(heroVolTrack.getAttribute('aria-valuenow') || '68', 10);
+      if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        syncAllVolume(cur + 5, true);
+      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        syncAllVolume(cur - 5, true);
+      }
+    });
+  }
+
+  // 6. Magnetic Cursor-Pull Buttons (subtle, restrained)
   if (!reduced) {
     document.querySelectorAll('[data-mag]').forEach((btn) => {
       btn.addEventListener('pointermove', (e) => {
+        if (e.pointerType !== 'mouse') return;
         const r = btn.getBoundingClientRect();
-        const dx = (e.clientX - (r.left + r.width / 2)) * 0.22;
-        const dy = (e.clientY - (r.top + r.height / 2)) * 0.28;
-        const cx = Math.max(-10, Math.min(10, dx));
-        const cy = Math.max(-7, Math.min(7, dy));
+        const dx = (e.clientX - (r.left + r.width / 2)) * 0.18;
+        const dy = (e.clientY - (r.top + r.height / 2)) * 0.24;
+        const cx = Math.max(-7, Math.min(7, dx));
+        const cy = Math.max(-5, Math.min(5, dy));
         btn.style.transform = `translate3d(${cx.toFixed(1)}px, ${cy.toFixed(1)}px, 0)`;
       });
       btn.addEventListener('pointerleave', () => {
@@ -53,7 +269,7 @@
     });
   }
 
-  // 4. React Bits-Style Decrypted Text Cipher Animation
+  // 7. Decrypted Text Cipher Reveal on Encryption Spec
   const CIPHER = 'ABCDEF0123456789#$%&*+<>?/@';
   const runDecrypt = (el) => {
     const target = el.dataset.decrypt || el.textContent;
@@ -62,7 +278,7 @@
       return;
     }
     let frame = 0;
-    const total = Math.max(18, Math.min(34, target.length));
+    const total = Math.max(18, Math.min(32, target.length));
     clearInterval(el._decTimer);
     el._decTimer = setInterval(() => {
       frame += 1;
@@ -81,7 +297,7 @@
         clearInterval(el._decTimer);
         el.textContent = target;
       }
-    }, 28);
+    }, 26);
   };
 
   document.querySelectorAll('[data-decrypt]').forEach((el) => {
@@ -101,7 +317,7 @@
     }
   });
 
-  // 5. Interactive Bento Widget: Stream Deck Tiles
+  // 8. Interactive Card 1: Stream Deck Tiles
   const deckStatus = document.getElementById('bentoDeckStatus');
   document.querySelectorAll('.mini-deck-tile').forEach((tile) => {
     tile.addEventListener('click', () => {
@@ -114,7 +330,7 @@
     });
   });
 
-  // 6. Interactive Bento Widget: Voice Orb Transcript Cycler
+  // 9. Interactive Card 3: Voice Command Transcript Cycler (Clean Hardware Mic Button)
   const orbBtn = document.getElementById('bentoOrbBtn');
   const orbText = document.getElementById('bentoOrbTranscript');
   if (orbBtn && orbText) {
@@ -131,56 +347,30 @@
     });
   }
 
-  // 7. Interactive Bento Widget: Working Audio & Brightness Sliders
-  const bindSlider = (inputId, outId) => {
-    const inp = document.getElementById(inputId);
-    const out = document.getElementById(outId);
-    if (!inp || !out) return;
-    const sync = () => { out.textContent = `${inp.value}%`; };
-    inp.addEventListener('input', sync);
-    sync();
-  };
-  bindSlider('bentoVolRange', 'bentoVolVal');
-  bindSlider('bentoBriRange', 'bentoBriVal');
-
-  // 8. Interactive Bento Widget: Live Screen & Air Laser
-  const laserScreen = document.getElementById('bentoLaserScreen');
-  const laserDot = document.getElementById('bentoLaserDot');
-  const laserMeta = document.getElementById('bentoLaserMeta');
-  if (laserScreen && laserDot) {
-    let hovering = false;
-    let angle = 0;
-    laserScreen.addEventListener('pointerenter', () => { hovering = true; });
-    laserScreen.addEventListener('pointerleave', () => { hovering = false; });
-    laserScreen.addEventListener('pointermove', (e) => {
-      const r = laserScreen.getBoundingClientRect();
-      const x = Math.max(8, Math.min(92, ((e.clientX - r.left) / r.width) * 100));
-      const y = Math.max(14, Math.min(84, ((e.clientY - r.top) / r.height) * 100));
-      laserDot.style.left = `${x.toFixed(1)}%`;
-      laserDot.style.top = `${y.toFixed(1)}%`;
-    });
-    if (!reduced) {
-      const tick = () => {
-        if (!hovering) {
-          angle += 0.025;
-          const x = 50 + Math.sin(angle) * 32;
-          const y = 48 + Math.sin(angle * 1.6) * 22;
-          laserDot.style.left = `${x.toFixed(1)}%`;
-          laserDot.style.top = `${y.toFixed(1)}%`;
-        }
-        requestAnimationFrame(tick);
-      };
-      requestAnimationFrame(tick);
-    }
-    document.querySelectorAll('.mini-laser-mode').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        document.querySelectorAll('.mini-laser-mode').forEach((b) => b.classList.toggle('active', b === btn));
-        if (laserMeta) laserMeta.textContent = btn.dataset.meta || 'Balanced · 30fps';
-      });
-    });
+  // 10. Interactive Card 2: Working Audio & Brightness Sliders (synced with Command Center)
+  const dashBriVal = document.getElementById('dashBriVal');
+  if (bentoVolRange) {
+    bentoVolRange.addEventListener('input', () => syncAllVolume(bentoVolRange.value, false));
+  }
+  const briInp = document.getElementById('bentoBriRange');
+  const briOut = document.getElementById('bentoBriVal');
+  if (briInp && briOut) {
+    const syncBri = () => {
+      briOut.textContent = `${briInp.value}%`;
+      if (dashBriVal) dashBriVal.textContent = `${briInp.value}%`;
+    };
+    briInp.addEventListener('input', syncBri);
+    syncBri();
   }
 
-  // 9. OS Switcher Install Tabs
+  // 11. Interactive Card 3: Mode Pills (Fast / Balanced / HD)
+  document.querySelectorAll('.mini-laser-mode').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.mini-laser-mode').forEach((b) => b.classList.toggle('active', b === btn));
+    });
+  });
+
+  // 12. OS Switcher Install Tabs
   const tabs = document.querySelectorAll('.install-tab');
   const panels = document.querySelectorAll('.install-panel');
   tabs.forEach((tab) => {
@@ -197,7 +387,7 @@
     });
   });
 
-  // 10. Enhanced Copy Buttons with Checkmark Animation
+  // 13. Enhanced Copy Buttons with Checkmark Animation
   document.querySelectorAll('[data-copy-target]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const el = document.getElementById(btn.dataset.copyTarget);
