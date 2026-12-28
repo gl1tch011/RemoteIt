@@ -34,7 +34,7 @@
   // 1. Scroll-Reveal Choreography (.fx-reveal + automatic card staggering)
   const autoRevealNodes = [
     ...document.querySelectorAll('.fx-reveal'),
-    ...document.querySelectorAll('.split-head, .tri-cards .aave-card, .os-stage, .trust-grid .trust-stat, .faq-centered-wrap, .reviews-card'),
+    ...document.querySelectorAll('.split-head, .tri-cards .aave-card, .install-hub, .compare-shell, .trust-six .trust-tile, .faq-centered-wrap, .rating-strip-inner, .comments-shell'),
   ];
   const seenReveal = new Set();
   autoRevealNodes.forEach((el) => {
@@ -43,10 +43,10 @@
     if (!el.classList.contains('fx-reveal')) el.classList.add('fx-reveal');
   });
 
-  // Stagger sibling cards cleanly
-  document.querySelectorAll('.tri-cards, .trust-grid').forEach((grid) => {
+  // Stagger sibling cards cleanly (short 45ms cadence)
+  document.querySelectorAll('.tri-cards, .trust-six').forEach((grid) => {
     Array.from(grid.children).forEach((child, idx) => {
-      child.style.setProperty('--rd', `${Math.min(idx * 65, 320)}ms`);
+      child.style.setProperty('--rd', `${Math.min(idx * 45, 240)}ms`);
     });
   });
 
@@ -60,7 +60,7 @@
           revIo.unobserve(ent.target);
         }
       }
-    }, { threshold: 0.12, rootMargin: '0px 0px -36px 0px' });
+    }, { threshold: 0.1, rootMargin: '0px 0px -32px 0px' });
     seenReveal.forEach((el) => revIo.observe(el));
   }
 
@@ -91,9 +91,10 @@
     counters.forEach((el) => cntIo.observe(el));
   }
 
-  // 3. Mouse-Tracking Specular Spotlight on Cards & Device Surfaces
-  document.querySelectorAll('.fx-spot, .aave-card, .trust-stat').forEach((card) => {
+  // 3. Mouse-Tracking Specular Spotlight on Frosted Glass Surfaces
+  document.querySelectorAll('.fx-spot, .aave-card, .trust-tile, .install-hub, .compare-shell, .rating-strip-inner, .comments-shell').forEach((card) => {
     card.addEventListener('pointermove', (e) => {
+      if (e.pointerType !== 'mouse') return;
       const r = card.getBoundingClientRect();
       card.style.setProperty('--mx', `${(e.clientX - r.left).toFixed(1)}px`);
       card.style.setProperty('--my', `${(e.clientY - r.top).toFixed(1)}px`);
@@ -330,7 +331,7 @@
     });
   });
 
-  // 9. Interactive Card 3: Voice Command Transcript Cycler (Clean Hardware Mic Button)
+  // 9. Interactive Card 3: Voice Command Transcript Cycler (blur-bridged crossfade)
   const orbBtn = document.getElementById('bentoOrbBtn');
   const orbText = document.getElementById('bentoOrbTranscript');
   if (orbBtn && orbText) {
@@ -341,9 +342,19 @@
       '“Set shutdown timer for 30 minutes”',
     ];
     let idx = 0;
+    let swapTimer = 0;
     orbBtn.addEventListener('click', () => {
       idx = (idx + 1) % prompts.length;
-      orbText.textContent = prompts[idx];
+      if (reduced) {
+        orbText.textContent = prompts[idx];
+        return;
+      }
+      clearTimeout(swapTimer);
+      orbText.classList.add('is-swapping');
+      swapTimer = setTimeout(() => {
+        orbText.textContent = prompts[idx];
+        orbText.classList.remove('is-swapping');
+      }, 130);
     });
   }
 
@@ -363,16 +374,57 @@
     syncBri();
   }
 
-  // 11. Interactive Card 3: Mode Pills (Fast / Balanced / HD)
-  document.querySelectorAll('.mini-laser-mode').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('.mini-laser-mode').forEach((b) => b.classList.toggle('active', b === btn));
-    });
-  });
+  // Shared sliding pill glider helper
+  const attachGlider = (container, itemSelector, gliderClass) => {
+    if (!container) return null;
+    const glider = document.createElement('span');
+    glider.className = gliderClass;
+    glider.setAttribute('aria-hidden', 'true');
+    container.prepend(glider);
+    container.classList.add('has-glider');
 
-  // 12. OS Switcher Install Tabs
+    const moveTo = (btn, instant = false) => {
+      if (!btn) return;
+      if (instant) glider.style.transition = 'none';
+      glider.style.width = `${btn.offsetWidth}px`;
+      glider.style.height = `${btn.offsetHeight}px`;
+      glider.style.transform = `translate3d(${btn.offsetLeft}px, ${btn.offsetTop}px, 0)`;
+      if (instant) {
+        void glider.offsetWidth;
+        glider.style.transition = '';
+      }
+    };
+
+    const sync = (instant = false) => {
+      const active = container.querySelector(`${itemSelector}.active`);
+      if (active) moveTo(active, instant);
+    };
+
+    requestAnimationFrame(() => sync(true));
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(() => sync(true));
+    }
+    window.addEventListener('resize', () => sync(true), { passive: true });
+    return { moveTo, sync };
+  };
+
+  // 11. Interactive Card 3: Mode Pills (Fast / Balanced / HD) with sliding pill
+  const laserGroup = document.querySelector('.mini-laser-modes');
+  const laserGlider = attachGlider(laserGroup, '.mini-laser-mode', 'mini-mode-glider');
+  if (laserGroup && laserGlider) {
+    laserGroup.querySelectorAll('.mini-laser-mode').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        laserGroup.querySelectorAll('.mini-laser-mode').forEach((b) => b.classList.toggle('active', b === btn));
+        laserGlider.moveTo(btn, reduced);
+      });
+    });
+  }
+
+  // 12. OS Switcher Install Tabs with sliding pill glider + blur-bridged panel enter
+  const tabBar = document.querySelector('.install-tabs');
   const tabs = document.querySelectorAll('.install-tab');
   const panels = document.querySelectorAll('.install-panel');
+  const tabGlider = attachGlider(tabBar, '.install-tab', 'install-tab-glider');
   tabs.forEach((tab) => {
     tab.addEventListener('click', () => {
       const target = tab.dataset.osTab;
@@ -381,13 +433,66 @@
         t.classList.toggle('active', on);
         t.setAttribute('aria-selected', on ? 'true' : 'false');
       });
+      if (tabGlider) tabGlider.moveTo(tab, reduced);
       panels.forEach((p) => {
-        p.hidden = p.dataset.osPanel !== target;
+        const show = p.dataset.osPanel === target;
+        p.hidden = !show;
+        if (show) {
+          p.classList.remove('is-entering');
+          void p.offsetWidth;
+          p.classList.add('is-entering');
+        }
       });
     });
   });
 
-  // 13. Enhanced Copy Buttons with Checkmark Animation
+  // 13. Smooth WAAPI Accordion Transitions for FAQ <details>
+  if (!reduced && 'animate' in Element.prototype) {
+    document.querySelectorAll('.aave-faq-list details').forEach((details) => {
+      const summary = details.querySelector('summary');
+      const content = details.querySelector('p');
+      if (!summary || !content) return;
+      let anim = null;
+
+      summary.addEventListener('click', (e) => {
+        e.preventDefault();
+        if (anim) anim.cancel();
+
+        if (details.open) {
+          const startH = `${details.offsetHeight}px`;
+          const endH = `${summary.offsetHeight + 42}px`;
+          content.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 150, easing: 'ease-out', fill: 'forwards' });
+          anim = details.animate(
+            [{ height: startH }, { height: endH }],
+            { duration: 220, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' }
+          );
+          anim.onfinish = () => {
+            details.open = false;
+            content.getAnimations().forEach((a) => a.cancel());
+            anim = null;
+          };
+        } else {
+          const startH = `${details.offsetHeight}px`;
+          details.open = true;
+          const endH = `${details.offsetHeight}px`;
+          anim = details.animate(
+            [{ height: startH }, { height: endH }],
+            { duration: 260, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' }
+          );
+          content.animate(
+            [
+              { opacity: 0, transform: 'translateY(-4px)', filter: 'blur(2px)' },
+              { opacity: 1, transform: 'translateY(0)', filter: 'blur(0)' },
+            ],
+            { duration: 240, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' }
+          );
+          anim.onfinish = () => { anim = null; };
+        }
+      });
+    });
+  }
+
+  // 14. Enhanced Copy Buttons with Checkmark Animation
   document.querySelectorAll('[data-copy-target]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const el = document.getElementById(btn.dataset.copyTarget);
