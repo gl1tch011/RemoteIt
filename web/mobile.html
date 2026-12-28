@@ -7,7 +7,7 @@
     (function () {
       var isMob = /Android|iPhone|iPad|iPod|Mobile|Opera Mini|IEMobile/i.test(navigator.userAgent) ||
         (navigator.maxTouchPoints > 1 && window.innerWidth < 1024);
-      if (!isMob) location.replace('/');
+      if (!isMob && !/[?&](demo|preview|remote)=1/i.test(location.search)) location.replace('/');
     })();
   </script>
   <meta name="mobile-web-app-capable" content="yes" />
@@ -1353,6 +1353,155 @@
       .pulse-ring::before,
       .pulse-ring::after { animation: none !important; }
     }
+
+    /* Voice AI v2.0 — Engine Badge, Multi-Step Pills, Safety Confirm, AI Drawer */
+    .voice-meta {
+      font-family: var(--mono);
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--mint);
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(118, 220, 180, 0.11);
+      border: 1px solid rgba(118, 220, 180, 0.28);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+    }
+    .voice-meta[hidden] { display: none; }
+    .voice-steps {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 6px;
+      max-width: 100%;
+    }
+    .voice-steps[hidden] { display: none; }
+    .v-step {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+      background: rgba(16, 22, 34, 0.68);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(118, 220, 180, 0.3);
+      color: var(--mint);
+      animation: panel-resolve 0.22s var(--ease-out);
+    }
+    .v-step.is-err {
+      color: var(--danger);
+      border-color: rgba(255, 133, 133, 0.34);
+      background: rgba(255, 133, 133, 0.1);
+    }
+    .voice-confirm {
+      width: 100%;
+      max-width: 340px;
+      padding: 12px 14px;
+      border-radius: 18px;
+      background: rgba(24, 18, 26, 0.78);
+      backdrop-filter: blur(20px) saturate(150%);
+      -webkit-backdrop-filter: blur(20px) saturate(150%);
+      border: 1px solid rgba(251, 191, 36, 0.38);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      animation: panel-resolve 0.22s var(--ease-out);
+    }
+    .voice-confirm[hidden] { display: none; }
+    .voice-confirm-txt {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--warn);
+    }
+    .voice-confirm-btns {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .voice-confirm-btns button {
+      height: 36px;
+      border-radius: 999px;
+      border: 1px solid var(--line-strong);
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: transform 0.14s var(--ease-out), background-color 0.18s var(--ease-out);
+    }
+    .voice-confirm-btns button:active { transform: scale(0.95); }
+    .v-confirm-yes {
+      background: var(--danger);
+      color: #090b10;
+      border-color: transparent !important;
+    }
+    .v-confirm-no {
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--ink);
+    }
+    .voice-ai-panel {
+      position: relative;
+      z-index: 3;
+      padding: 14px 16px;
+      border-radius: 20px;
+      background: rgba(14, 18, 28, 0.84);
+      backdrop-filter: blur(24px) saturate(155%);
+      -webkit-backdrop-filter: blur(24px) saturate(155%);
+      border: 1px solid rgba(255, 255, 255, 0.13);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 14px 36px rgba(0, 0, 0, 0.5);
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+      text-align: left;
+      animation: panel-resolve 0.2s var(--ease-out);
+    }
+    .voice-ai-panel[hidden] { display: none; }
+    .voice-ai-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 12.5px;
+      color: var(--ink);
+    }
+    .voice-ai-row small {
+      display: block;
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .voice-ai-panel select,
+    .voice-ai-panel input[type="password"] {
+      height: 34px;
+      padding: 0 10px;
+      border-radius: 10px;
+      border: 1px solid var(--line-strong);
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--ink);
+      font-size: 12px;
+      outline: none;
+    }
+    .voice-ai-panel select option { background: #11141c; color: #f5f7fa; }
+    .voice-ai-hist {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      max-height: 74px;
+      overflow-y: auto;
+    }
+    .v-hist-pill {
+      padding: 5px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--ink);
+      font-size: 11.5px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .v-hist-pill:active { transform: scale(0.95); }
   </style>
 </head>
 <body>
@@ -2028,39 +2177,85 @@
 
   <div id="mToast" class="toast" hidden></div>
 
-  <!-- Siri-like Voice Assistant Overlay -->
-  <div id="mVoiceOverlay" class="voice-overlay" hidden role="dialog" aria-modal="true" aria-label="Voice Assistant">
+  <!-- Advanced Hybrid AI Voice Assistant Overlay -->
+  <div id="mVoiceOverlay" class="voice-overlay" hidden role="dialog" aria-modal="true" aria-label="Voice AI">
     <div id="mVoiceBackdrop" class="voice-backdrop"></div>
     <div id="mVoiceStage" class="voice-stage" data-vstate="idle">
       <header class="voice-head">
         <select id="mVoiceLangSel" class="voice-lang-sel" aria-label="Voice language">
+          <option value="az-AZ">🇦🇿 Azərbaycan</option>
+          <option value="tr-TR">🇹🇷 Türkçe</option>
           <option value="en-US">🇺🇸 English</option>
           <option value="ru-RU">🇷🇺 Русский</option>
         </select>
-        <span id="mVoiceTitle" class="voice-title">Voice Assistant</span>
+        <span id="mVoiceTitle" class="voice-title">Voice AI</span>
         <div class="voice-head-right">
+          <button type="button" id="mVoiceAutoBtn" class="voice-ibtn" aria-label="Toggle hands-free continuous listening" title="Hands-Free">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+          </button>
+          <button type="button" id="mVoiceAiBtn" class="voice-ibtn is-on" aria-label="AI settings and history" title="AI Engine & History">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3L12 3Z"/></svg>
+          </button>
           <button type="button" id="mVoiceTtsBtn" class="voice-ibtn is-on" aria-label="Toggle voice reply" title="Voice reply">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
           </button>
           <button type="button" id="mVoiceClose" class="voice-ibtn" aria-label="Close voice assistant">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
           </button>
         </div>
       </header>
+
+      <!-- Compact AI Engine & Recent History Drawer -->
+      <section id="mVoiceAiPanel" class="voice-ai-panel" hidden aria-label="Voice AI Settings">
+        <label class="voice-ai-row">
+          <span>
+            <strong>Free AI Understanding</strong>
+            <small>Instant local NLU (~2ms) + free AI fallback</small>
+          </span>
+          <input id="mVoiceAiToggle" type="checkbox" checked style="width:18px;height:18px;accent-color:var(--mint)" />
+        </label>
+        <div class="voice-ai-row">
+          <span>
+            <strong>AI Provider</strong>
+            <small>Auto works 100% free with zero API key</small>
+          </span>
+          <select id="mVoiceAiProvider" aria-label="AI provider">
+            <option value="auto">Free Auto (No Key)</option>
+            <option value="groq">Groq Free Key (Fast)</option>
+            <option value="gemini">Gemini Free Key</option>
+          </select>
+        </div>
+        <div id="mVoiceAiKeyRow" class="voice-ai-row" hidden>
+          <input id="mVoiceAiKey" type="password" autocomplete="off" placeholder="Optional free API key (saved locally only)" style="width:100%" />
+        </div>
+        <div>
+          <div style="font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:var(--muted);margin-bottom:6px">Recent Commands</div>
+          <div id="mVoiceHistory" class="voice-ai-hist"></div>
+        </div>
+      </section>
 
       <div class="voice-center">
         <button type="button" id="mVoiceOrbBtn" class="voice-orb-btn" aria-label="Tap to speak">
           <div id="mVoiceBallMount" class="voice-ball-mount"></div>
         </button>
         <div id="mVoiceStatus" class="voice-status">Tap the orb to speak</div>
+        <div id="mVoiceMeta" class="voice-meta" hidden></div>
         <div id="mVoiceTranscript" class="voice-transcript" hidden></div>
+        <div id="mVoiceSteps" class="voice-steps" hidden></div>
         <div id="mVoiceReply" class="voice-reply" hidden></div>
+        <div id="mVoiceConfirm" class="voice-confirm" hidden role="alert">
+          <span id="mVoiceConfirmText" class="voice-confirm-txt">Confirm action?</span>
+          <div class="voice-confirm-btns">
+            <button type="button" id="mVoiceConfirmYes" class="v-confirm-yes">Confirm</button>
+            <button type="button" id="mVoiceConfirmNo" class="v-confirm-no">Cancel</button>
+          </div>
+        </div>
       </div>
 
       <footer class="voice-foot">
         <div id="mVoiceChips" class="voice-chips"></div>
         <form id="mVoiceForm" class="search-bar">
-          <input id="mVoiceInput" type="text" placeholder="Type a command (e.g. &quot;volume 50&quot;)…" autocomplete="off" />
+          <input id="mVoiceInput" type="text" placeholder="Command (e.g. &quot;brightness 40 and open Spotify&quot;)…" autocomplete="off" />
           <button type="submit" id="mVoiceSend" class="search-go" style="width:auto;padding:0 14px;font-size:12.5px;font-weight:700">Go</button>
         </form>
       </footer>
@@ -2130,8 +2325,9 @@
 
   <script src="code-slots.js"></script>
   <script src="crystalized-ball.js"></script>
-  <script src="voice-assistant.js"></script>
-  <script src="mobile.js?v=12"></script>
+  <script src="voice-engine.js?v=2"></script>
+  <script src="voice-assistant.js?v=2"></script>
+  <script src="mobile.js?v=13"></script>
   <script>try{if(location.protocol!=='file:'&&/^\/(web\/)?mobile(\.html)?$/i.test(location.pathname))history.replaceState(null,'','/remote'+location.search+location.hash);}catch(e){}</script>
 </body>
 </html>

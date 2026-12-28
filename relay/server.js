@@ -648,6 +648,163 @@ function createRelayServer(options = {}) {
     return ws._rateCount <= MAX_MSGS_PER_SEC;
   }
 
+  // Free AI Voice Intent Router (rate-limited per IP, zero-storage, supports Groq/Gemini/Zero-key Free AI)
+  const aiRateByIp = new Map();
+  const MAX_AI_REQ_PER_MIN = 24;
+  const GROQ_API_KEY = String(options.groqApiKey ?? process.env.GROQ_API_KEY ?? '').trim();
+  const GEMINI_API_KEY = String(options.geminiApiKey ?? process.env.GEMINI_API_KEY ?? '').trim();
+  const aiIntentResolver = typeof options.aiIntentResolver === 'function' ? options.aiIntentResolver : null;
+
+  function checkAiRate(ip) {
+    const now = Date.now();
+    if (!aiRateByIp.has(ip) && aiRateByIp.size >= MAX_FAIL_MAP_SIZE) {
+      for (const [k, v] of aiRateByIp) {
+        if (now > v.resetAt) aiRateByIp.delete(k);
+        if (aiRateByIp.size < MAX_FAIL_MAP_SIZE * 0.8) break;
+      }
+    }
+    const entry = aiRateByIp.get(ip);
+    if (!entry || now > entry.resetAt) {
+      aiRateByIp.set(ip, { count: 1, resetAt: now + 60_000 });
+      return true;
+    }
+    entry.count += 1;
+    return entry.count <= MAX_AI_REQ_PER_MIN;
+  }
+
+  function extractAiJson(rawText) {
+    if (!rawText || typeof rawText !== 'string') return null;
+    const t = rawText.trim();
+    try { return JSON.parse(t); } catch {}
+    const fenced = t.match(/```(?:json)?\s*([\s\S]*?)```/i);
+    if (fenced) {
+      try { return JSON.parse(fenced[1].trim()); } catch {}
+    }
+    const s = t.indexOf('{');
+    const e = t.lastIndexOf('}');
+    if (s !== -1 && e > s) {
+      try { return JSON.parse(t.slice(s, e + 1)); } catch {}
+    }
+    return null;
+  }
+
+  function buildRelayAiPrompt(langCode, ctxText) {
+    return [
+      'You are RemoteIt Voice AI, a fast PC remote control planner.',
+      'Convert the user natural speech (Azerbaijani, Turkish, English, or Russian) into STRICT raw JSON: {"actions":[...],"reply":"short reply in user language"}.',
+      'Return ONLY raw JSON (no markdown).',
+      'Allowed actions:',
+      '- {"type":"volume_set","value":0..100} | {"type":"volume_step","delta":-50..50} | {"type":"volume_mute"} | {"type":"volume_unmute"}',
+      '- {"type":"mixer_set","app":"name","volume":0..100} | {"type":"mixer_mute","app":"name"} | {"type":"mixer_unmute","app":"name"}',
+      '- {"type":"audio_switch_next"} | {"type":"audio_switch_device","query":"headphones"} | {"type":"audio_list"}',
+      '- {"type":"brightness_set","level":5..100} | {"type":"brightness_step","delta":-50..50}',
+      '- {"type":"media","action":"play_pause|next|prev"} | {"type":"now_playing"}',
+      '- {"type":"open_app","app_id":"chrome|vscode|terminal|spotify|discord|calculator|notes|files|<name>","name":"App"}',
+      '- {"type":"open_url","url":"https://...","name":"Site"}',
+      '- {"type":"search_youtube","query":"..."} | {"type":"search_spotify","query":"..."} | {"type":"search_google","query":"..."} | {"type":"search_wiki","query":"..."}',
+      '- {"type":"window_focus","query":"name"} | {"type":"window_close","query":"name"} | {"type":"window_list"}',
+      '- {"type":"system_action","action":"battery_saver|high_performance|balanced|dark_mode|wifi|bluetooth|night_light|do_not_disturb|airplane_mode|settings|settings_wifi|settings_bluetooth|settings_battery|settings_display|settings_sound|settings_update|empty_recycle_bin|open_recycle_bin|open_downloads|open_documents|open_desktop|open_control_panel|open_task_manager|hibernate","state":"on|off|toggle|open"}',
+      '- {"type":"power","action":"lock|sleep|restart|shutdown"} | {"type":"power_timer","action":"shutdown|restart|sleep","seconds":5..86400} | {"type":"cancel_timer"}',
+      '- {"type":"pomodoro_start","minutes":1..180,"label":"FOCUS|BREAK"} | {"type":"pomodoro_stop"}',
+      '- {"type":"scene","scene":"cinema|sleep|panic"} | {"type":"blackout","active":true|false}',
+      '- {"type":"monitor_set","index":1..8} | {"type":"monitor_next"} | {"type":"screen_capture"} | {"type":"webcam_capture"}',
+      '- {"type":"laser_toggle","active":true|false} | {"type":"draw_clear"} | {"type":"present","action":"start|next|prev|exit"}',
+      '- {"type":"keyboard_type","text":"...","press_enter":true|false} | {"type":"keyboard_key","key":"ctrl+c|alt+tab|win+d|f11|...","label":"..."}',
+      '- {"type":"mouse","action":"click|double_click|scroll","button":"left|right","delta":-12..12}',
+      '- {"type":"clipboard_read"} | {"type":"clipboard_write","text":"..."} | {"type":"toast_beam","message":"..."}',
+      '- {"type":"open_deck"} | {"type":"switch_tab","tab":"remote|pad|apps|timer|screen|dev"} | {"type":"wol_wake"} | {"type":"system_status"}',
+      '- {"type":"local_answer","text":"short helpful answer if user asked a general question"}',
+      `User language: ${langCode || 'en-US'}. Reply briefly in that language.`,
+      ctxText ? `PC state: ${ctxText}` : '',
+    ].filter(Boolean).join('\n');
+  }
+
+  async function resolveAiIntent(text, langCode, ctxText) {
+    if (aiIntentResolver) return aiIntentResolver(text, langCode, ctxText);
+    const sys = buildRelayAiPrompt(langCode, ctxText);
+
+    // 1. Free Groq tier (fastest ~150ms) when configured
+    if (GROQ_API_KEY) {
+      try {
+        const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${GROQ_API_KEY}` },
+          body: JSON.stringify({
+            model: 'llama-3.1-8b-instant',
+            temperature: 0.1,
+            max_tokens: 320,
+            response_format: { type: 'json_object' },
+            messages: [
+              { role: 'system', content: sys },
+              { role: 'user', content: text },
+            ],
+          }),
+          signal: AbortSignal.timeout(4200),
+        });
+        if (r.ok) {
+          const d = await r.json();
+          const parsed = extractAiJson(d?.choices?.[0]?.message?.content || '');
+          if (parsed) return { ...parsed, engine: 'groq' };
+        }
+      } catch {}
+    }
+
+    // 2. Free Gemini Flash-Lite tier when configured
+    if (GEMINI_API_KEY) {
+      try {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`;
+        const r = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: sys }] },
+            contents: [{ role: 'user', parts: [{ text }] }],
+            generationConfig: { temperature: 0.1, maxOutputTokens: 320, responseMimeType: 'application/json' },
+          }),
+          signal: AbortSignal.timeout(4200),
+        });
+        if (r.ok) {
+          const d = await r.json();
+          const parsed = extractAiJson(d?.candidates?.[0]?.content?.parts?.[0]?.text || '');
+          if (parsed) return { ...parsed, engine: 'gemini' };
+        }
+      } catch {}
+    }
+
+    // 3. Zero-key 100% Free Public OpenAI-compatible AI fallback (Pollinations)
+    try {
+      const r = await fetch('https://text.pollinations.ai/openai', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: 'openai-fast',
+          temperature: 0.1,
+          jsonMode: true,
+          messages: [
+            { role: 'system', content: sys },
+            { role: 'user', content: text },
+          ],
+        }),
+        signal: AbortSignal.timeout(4500),
+      });
+      if (r.ok) {
+        const rawBody = await r.text();
+        let parsed = null;
+        try {
+          const j = JSON.parse(rawBody);
+          parsed = j?.choices?.[0]?.message?.content
+            ? extractAiJson(j.choices[0].message.content)
+            : (Array.isArray(j?.actions) ? j : null);
+        } catch {
+          parsed = extractAiJson(rawBody);
+        }
+        if (parsed) return { ...parsed, engine: 'free-ai' };
+      }
+    } catch {}
+
+    return null;
+  }
+
   const server = http.createServer((req, res) => {
     applySecurityHeaders(res);
 
@@ -677,6 +834,69 @@ function createRelayServer(options = {}) {
     if (urlPath.includes('\0')) {
       res.writeHead(400);
       res.end('Bad Request');
+      return;
+    }
+
+    if (urlPath === '/api/ai/intent') {
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Cache-Control', 'no-store');
+      if (req.method !== 'POST') {
+        res.writeHead(405);
+        res.end('Method Not Allowed');
+        return;
+      }
+      const clientIp = getClientIp(req);
+      if (!checkAiRate(clientIp)) {
+        res.writeHead(429, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, detail: 'AI rate limit reached. Try again in a moment.' }));
+        return;
+      }
+      const chunks = [];
+      let totalBytes = 0;
+      let tooBig = false;
+      req.on('data', (chunk) => {
+        if (tooBig) return;
+        totalBytes += chunk.length;
+        if (totalBytes > 2048) {
+          tooBig = true;
+          if (!res.headersSent) { res.writeHead(413); res.end('Payload Too Large'); }
+          req.resume();
+          return;
+        }
+        chunks.push(chunk);
+      });
+      req.on('end', async () => {
+        if (tooBig) return;
+        try {
+          const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+          const text = typeof body.text === 'string' ? body.text.trim().slice(0, 320) : '';
+          const langCode = typeof body.lang === 'string' ? body.lang.trim().slice(0, 16) : 'en-US';
+          const ctxText = typeof body.context === 'string' ? body.context.trim().slice(0, 260) : '';
+          if (!text) {
+            res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ ok: false, detail: 'text is required' }));
+            return;
+          }
+          const plan = await resolveAiIntent(text, langCode, ctxText);
+          if (!plan) {
+            res.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ ok: false, detail: 'AI parser temporarily unavailable' }));
+            return;
+          }
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({
+            ok: true,
+            engine: plan.engine || 'ai',
+            actions: Array.isArray(plan.actions) ? plan.actions.slice(0, 6) : [],
+            reply: typeof plan.reply === 'string' ? plan.reply.slice(0, 220) : '',
+          }));
+        } catch {
+          if (!res.headersSent) {
+            res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ ok: false, detail: 'Invalid JSON body' }));
+          }
+        }
+      });
       return;
     }
 

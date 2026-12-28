@@ -1,16 +1,30 @@
 // Copyright (c) 2026 gl1tch011 — RemoteIt (MIT License)
 /**
- * Siri-like multilingual Voice Assistant for RemoteIt.
- * Uses Web Speech API (Auto device language + 15 selectable languages), optional SpeechSynthesis
- * voice replies, and drives the <CrystalizedBall /> WebGL2 orb reactively.
+ * RemoteIt Advanced Hybrid AI Voice Assistant (v2.0)
+ *
+ * - 4 full languages + mixed phrasing: Azerbaijani (az-AZ), Turkish (tr-TR), English (en-US), Russian (ru-RU)
+ * - 3-tier free & fast intelligence via RemoteItVoiceEngine:
+ *     1) Instant Local Semantic NLU + Compound Multi-Step Planner + Fuzzy Matching (~1-3ms, offline)
+ *     2) On-Device Browser AI (Chrome Gemini Nano when available)
+ *     3) 100% Free Cloud AI Fallback (Zero-key Relay AI or optional user free Groq/Gemini key)
+ * - Full PC control: master & per-app audio mixer, audio device switching, multi-monitor,
+ *   live screen & webcam, clipboard, air laser, drawing, Stream Deck & custom macros,
+ *   window manager, 26+ OS controls, scenes, timers, Pomodoro, media, keyboard/mouse, WoL.
+ * - Safety confirmation guard for destructive actions, hands-free continuous mode, and command history.
  */
 (() => {
   'use strict';
 
   const LANG_STORAGE_KEY = 'remoteit_voice_lang';
   const TTS_STORAGE_KEY = 'remoteit_voice_tts';
+  const AUTO_STORAGE_KEY = 'remoteit_voice_auto';
+  const AI_MODE_STORAGE_KEY = 'remoteit_voice_ai_mode';
+  const AI_PROV_STORAGE_KEY = 'remoteit_voice_ai_provider';
+  const AI_KEY_STORAGE_KEY = 'remoteit_voice_ai_key';
+  const HIST_STORAGE_KEY = 'remoteit_voice_history';
 
-  const SUPPORTED_LANGS = new Set(['en-US', 'ru-RU']);
+  const E = window.RemoteItVoiceEngine;
+  const SUPPORTED_LANGS = new Set(['az-AZ', 'tr-TR', 'en-US', 'ru-RU']);
 
   function detectDefaultVoiceLang() {
     try {
@@ -18,6 +32,8 @@
       if (saved && SUPPORTED_LANGS.has(saved)) return saved;
     } catch {}
     const nav = (navigator.language || '').toLowerCase();
+    if (nav.startsWith('az')) return 'az-AZ';
+    if (nav.startsWith('tr')) return 'tr-TR';
     if (nav.startsWith('ru')) return 'ru-RU';
     return 'en-US';
   }
@@ -29,19 +45,86 @@
     return DEFAULT_LANG;
   }
 
-  function uiLocaleOf(sel) {
-    const code = resolveLangCode(sel);
-    if (code === 'ru-RU') return code;
-    return 'en-US';
-  }
-
   const UI_COPY = {
+    'az-AZ': {
+      title: 'Səsli AI',
+      idleHint: 'Danışmaq üçün kürəyə toxun',
+      listening: 'Dinləyirəm…',
+      thinking: 'Anlayıram…',
+      aiThinking: 'AI düşünür…',
+      done: 'Hazırdır',
+      err: 'Yenidən yoxla',
+      placeholder: 'Əmr yaz (məs. "səsi 40 elə")…',
+      send: 'Et',
+      noSpeech: 'Mikrofon tanıma mövcud deyil — aşağıda əmr yaz.',
+      micDenied: 'Mikrofon icazəsi verilmədi.',
+      noHeard: 'Eşidə bilmədim — yenidən toxun.',
+      pairFirst: 'Əvvəlcə PC-ni qoş.',
+      ttsOn: 'Səsli cavab: Açıq',
+      ttsOff: 'Səsli cavab: Bağlı',
+      autoOn: 'Hands-Free: Açıq',
+      autoOff: 'Hands-Free: Bağlı',
+      confirmBtn: 'Təsdiqlə',
+      cancelBtn: 'Ləğv et',
+      confirmAsk: (label) => `${label} — təsdiqləyirsən? ("Bəli" de və ya bas)`,
+      cancelled: 'Ləğv edildi.',
+      greeting: 'Dinləyirəm! Kompüterdə nə edim?',
+      help: 'Səs, proqram səsi, parlaqlıq, proqramlar, pəncərələr, YouTube/Spotify, monitor, ekran şəkli, clipboard, makro, taymer və bütün sistem ayarlarını idarə edə bilərəm.',
+      nothingPlaying: 'Hazırda heç nə oxumur.',
+      unknown: (raw) => `Anlamadım: “${raw}”. Başqa cür de və ya “Google ${raw}” ilə axtar.`,
+      chips: [
+        'Səsi 50 elə',
+        'Parlaqlığı 40 elə və Spotify aç',
+        'YouTube-da lofi qoş',
+        'Qulaqlığa keç',
+        'Qaranlıq rejimi aç',
+        'Statusu de',
+      ],
+    },
+    'tr-TR': {
+      title: 'Sesli AI',
+      idleHint: 'Konuşmak için küreye dokun',
+      listening: 'Dinliyorum…',
+      thinking: 'Çalıştırılıyor…',
+      aiThinking: 'AI anlıyor…',
+      done: 'Tamam',
+      err: 'Tekrar dene',
+      placeholder: 'Komut yaz (örn. "sesi 40 yap")…',
+      send: 'Git',
+      noSpeech: 'Ses tanıma kullanılamıyor — aşağıya komut yazın.',
+      micDenied: 'Mikrofon izni reddedildi.',
+      noHeard: 'Duyamadım — tekrar dokun.',
+      pairFirst: 'Önce bilgisayarı bağlayın.',
+      ttsOn: 'Sesli yanıt: Açık',
+      ttsOff: 'Sesli yanıt: Kapalı',
+      autoOn: 'Eller Serbest: Açık',
+      autoOff: 'Eller Serbest: Kapalı',
+      confirmBtn: 'Onayla',
+      cancelBtn: 'İptal',
+      confirmAsk: (label) => `${label} — onaylıyor musun? ("Evet" de veya dokun)`,
+      cancelled: 'İptal edildi.',
+      greeting: 'Dinliyorum! Bilgisayarda ne yapayım?',
+      help: 'Ses, uygulama mikseri, parlaklık, uygulamalar, pencereler, YouTube/Spotify, monitör, ekran görüntüsü, pano, makro, zamanlayıcı ve tüm sistem ayarlarını yönetebilirim.',
+      nothingPlaying: 'Şu anda bir şey çalmıyor.',
+      unknown: (raw) => `Anlayamadım: “${raw}”. Farklı söyle veya “Google ${raw}” de.`,
+      chips: [
+        'Sesi 50 yap',
+        'Parlaklığı 40 yap ve Spotify aç',
+        'YouTube lofi aç',
+        'Kulaklığa geç',
+        'Karanlık modu aç',
+        'Sistem durumu',
+      ],
+    },
     'en-US': {
-      title: 'Voice Assistant',
+      title: 'Voice AI',
       idleHint: 'Tap the orb to speak',
       listening: 'Listening…',
       thinking: 'Running…',
-      placeholder: 'Type a command (e.g. "volume 50")…',
+      aiThinking: 'AI thinking…',
+      done: 'Done',
+      err: 'Try again',
+      placeholder: 'Command (e.g. "volume 50 & Spotify")…',
       send: 'Go',
       noSpeech: 'Speech recognition unavailable — type a command below.',
       micDenied: 'Microphone permission denied.',
@@ -49,40 +132,63 @@
       pairFirst: 'Pair a PC first.',
       ttsOn: 'Voice reply: On',
       ttsOff: 'Voice reply: Off',
+      autoOn: 'Hands-Free: On',
+      autoOff: 'Hands-Free: Off',
+      confirmBtn: 'Confirm',
+      cancelBtn: 'Cancel',
+      confirmAsk: (label) => `${label} — confirm? (Say "Yes" or tap)`,
+      cancelled: 'Cancelled.',
+      greeting: 'I\'m listening! What should I do on your PC?',
+      help: 'I control master & per-app volume, audio output, brightness, monitors, apps, windows, macros, clipboard, screen/webcam, air laser, timers, and all system settings — even chained in one sentence.',
+      nothingPlaying: 'Nothing appears to be playing right now.',
+      unknown: (raw) => `Didn't catch a command: “${raw}”. Try rephrasing or say “Google ${raw}”.`,
       chips: [
-        'Volume 50',
+        'Brightness 40 and open Spotify',
+        'Mute Discord',
         'Play lofi on YouTube',
-        'Open Spotify',
-        'Battery saver on',
-        'Lock PC',
+        'Switch to headphones',
+        'Dark mode on',
         'System status',
       ],
     },
     'ru-RU': {
-      title: 'Голосовой ассистент',
+      title: 'Голосовой ИИ',
       idleHint: 'Нажмите на сферу и говорите',
       listening: 'Слушаю…',
       thinking: 'Выполняю…',
-      placeholder: 'Введите команду (напр. "громкость 50")…',
-      send: 'Отправить',
+      aiThinking: 'ИИ думает…',
+      done: 'Готово',
+      err: 'Попробуйте ещё',
+      placeholder: 'Команда (напр. "громкость 50")…',
+      send: 'Пуск',
       noSpeech: 'Распознавание речи недоступно — введите команду ниже.',
       micDenied: 'Доступ к микрофону запрещён.',
       noHeard: 'Не расслышал, попробуйте ещё раз.',
       pairFirst: 'Сначала подключите ПК.',
       ttsOn: 'Голосовой ответ: Вкл',
       ttsOff: 'Голосовой ответ: Выкл',
+      autoOn: 'Без рук: Вкл',
+      autoOff: 'Без рук: Выкл',
+      confirmBtn: 'Подтвердить',
+      cancelBtn: 'Отмена',
+      confirmAsk: (label) => `${label} — подтвердить? (Скажите "Да" или нажмите)`,
+      cancelled: 'Отменено.',
+      greeting: 'Слушаю! Что сделать на компьютере?',
+      help: 'Управляю громкостью, микшером приложений, аудиовыходом, яркостью, мониторами, окнами, макросами, буфером обмена, экраном, таймерами и всеми настройками ПК.',
+      nothingPlaying: 'Сейчас ничего не воспроизводится.',
+      unknown: (raw) => `Не понял команду: «${raw}». Попробуйте иначе или скажите «Гугл ${raw}».`,
       chips: [
         'Громкость 50',
-        'Сделай громче',
-        'Открой Spotify',
+        'Яркость 40 и открой Spotify',
+        'Заглуши Discord',
+        'Переключи звук на наушники',
         'Включи тёмную тему',
-        'Заблокируй экран',
         'Статус системы',
       ],
     },
   };
 
-  // Visual states for CrystalizedBall (pinned particleCount = 0ms GPU state switches, zero buffer rebuilds)
+  // Visual states for CrystalizedBall (pinned particleCount = 0ms GPU state switches)
   const ORB_PARTICLES = 7000;
   const ORB_STATES = {
     idle: { preset: 'abyss', color: '#76DCB4', particleCount: ORB_PARTICLES, crackle: 0.45, flares: 0.45, glow: 0.85, sparks: 0.3, speed: 0.9, dustSpeed: 0.9, motion: 'orbit', fill: 0.55 },
@@ -92,126 +198,27 @@
     error: { preset: 'ember', color: '#FF6B4A', particleCount: ORB_PARTICLES, crackle: 1.0, flares: 0.9, glow: 1.0, sparks: 0.85, speed: 1.3, dustSpeed: 1.4, motion: 'rise', fill: 0.4 },
   };
 
-  // Normalize Latin diacritics while keeping Cyrillic intact
-  function fold(str) {
-    return String(str || '')
-      .toLowerCase()
-      .replace(/ä/g, 'a')
-      .replace(/ß/g, 'ss')
-      .replace(/[éèêë]/g, 'e')
-      .replace(/[áàâã]/g, 'a')
-      .replace(/[íìîï]/g, 'i')
-      .replace(/[óòôõ]/g, 'o')
-      .replace(/[úùû]/g, 'u')
-      .replace(/ñ/g, 'n')
-      .replace(/ё/g, 'е')
-      .replace(/[’'`]/g, "'")
-      .replace(/\s+/g, ' ')
-      .trim();
+  function escHtml(s) {
+    return String(s || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
   }
 
-  const WORD_NUMS = {
-    zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7,
-    eight: 8, nine: 9, ten: 10, fifteen: 15, twenty: 20, thirty: 30,
-    forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90,
-    hundred: 100, half: 50,
-  };
-
-  function extractNumber(folded) {
-    const m = folded.match(/\b(\d{1,4})\b/);
-    if (m) return Number(m[1]);
-    // Compound tens + ones in EN (e.g. "twenty five")
-    const tokens = folded.split(/[^a-z0-9]+/).filter(Boolean);
-    for (let i = 0; i < tokens.length; i++) {
-      const a = WORD_NUMS[tokens[i]];
-      if (a === undefined) continue;
-      if (a >= 10 && a < 100 && i + 1 < tokens.length) {
-        const b = WORD_NUMS[tokens[i + 1]];
-        if (b !== undefined && b > 0 && b < 10) return a + b;
-      }
-      return a;
-    }
-    return null;
+  function formatDuration(secs) {
+    const mins = Math.round(secs / 60);
+    if (secs < 60) return `${secs}s`;
+    if (mins >= 60 && mins % 60 === 0) return `${mins / 60}h`;
+    return `${mins}m`;
   }
 
-  function extractDurationSeconds(folded) {
-    const num = extractNumber(folded);
-    if (/(half an? hour|полчаса)/.test(folded)) return 1800;
-    if (/(an hour|one hour|через час|один час)/.test(folded) && (num === null || num === 1)) return 3600;
-    if (num === null) return null;
-    if (/(hour|hr|hrs)\b|час/.test(folded)) return Math.min(86400, Math.max(5, num * 3600));
-    if (/(sec|second|seconds)\b|секунд/.test(folded)) return Math.min(86400, Math.max(5, num));
-    if (/(min|minute|minutes)\b|минут/.test(folded)) return Math.min(86400, Math.max(5, num * 60));
-    return Math.min(86400, Math.max(5, num * 60));
-  }
-
-  const POPULAR_SITES = [
-    [/\b(youtube)\b/, 'YouTube', 'https://www.youtube.com'],
-    [/\b(google)\b/, 'Google', 'https://www.google.com'],
-    [/\b(github)\b/, 'GitHub', 'https://github.com'],
-    [/\b(gmail|mail)\b/, 'Gmail', 'https://mail.google.com'],
-    [/\b(whatsapp)\b/, 'WhatsApp', 'https://web.whatsapp.com'],
-    [/\b(instagram|insta)\b/, 'Instagram', 'https://www.instagram.com'],
-    [/\b(netflix)\b/, 'Netflix', 'https://www.netflix.com'],
-    [/\b(twitch)\b/, 'Twitch', 'https://www.twitch.tv'],
-    [/\b(chatgpt|chat gpt)\b/, 'ChatGPT', 'https://chatgpt.com'],
-    [/\b(twitter|x\.com)\b/, 'X', 'https://x.com'],
-    [/\b(reddit)\b/, 'Reddit', 'https://www.reddit.com'],
-    [/\b(wikipedia)\b/, 'Wikipedia', 'https://www.wikipedia.org'],
-    [/\b(linkedin)\b/, 'LinkedIn', 'https://www.linkedin.com'],
-  ];
-
-  const BUILTIN_APP_ALIASES = [
-    [/\b(chrome|browser)\b/, 'chrome', 'Chrome'],
-    [/\b(vs ?code|visual studio code)\b/, 'vscode', 'VS Code'],
-    [/\b(terminal|cmd|powershell)\b/, 'terminal', 'Terminal'],
-    [/\b(spotify)\b/, 'spotify', 'Spotify'],
-    [/\b(discord)\b/, 'discord', 'Discord'],
-    [/\b(calculator)\b/, 'calculator', 'Calculator'],
-    [/\b(notepad|notes)\b/, 'notes', 'Notes'],
-    [/\b(files|explorer)\b/, 'files', 'Files'],
-  ];
-
-  const KEY_SHORTCUTS = [
-    [/\b(screenshot)\b/, 'win+shift+s', 'Taking screenshot'],
-    [/\b(task manager)\b/, 'ctrl+shift+esc', 'Opened Task Manager'],
-    [/\b(show desktop|minimize all)\b/, 'win+d', 'Showing desktop'],
-    [/\b(quick settings|action center)\b/, 'win+a', 'Opened Quick Settings'],
-    [/\b(notifications|open notifications)\b/, 'win+n', 'Opened Notifications'],
-    [/\b(clipboard history)\b/, 'win+v', 'Opened Clipboard History'],
-    [/\b(maximize|maximize window)\b/, 'win+up', 'Maximized window'],
-    [/\b(minimize|minimize window)\b/, 'win+down', 'Minimized window'],
-    [/\b(snap left)\b/, 'win+left', 'Snapped window left'],
-    [/\b(snap right)\b/, 'win+right', 'Snapped window right'],
-    [/\b(new desktop|new virtual desktop)\b/, 'ctrl+win+d', 'Created new desktop'],
-    [/\b(next desktop)\b/, 'ctrl+win+right', 'Switched to next desktop'],
-    [/\b(previous desktop|prev desktop)\b/, 'ctrl+win+left', 'Switched to previous desktop'],
-    [/\b(alt tab|switch window)\b/, 'alt+tab', 'Switched window'],
-    [/\b(close tab)\b/, 'ctrl+w', 'Closed tab'],
-    [/\b(new tab)\b/, 'ctrl+t', 'Opened new tab'],
-    [/\b(close window|alt f4)\b/, 'alt+f4', 'Closed window'],
-    [/\b(fullscreen|full screen)\b/, 'f11', 'Toggled fullscreen'],
-    [/\b(refresh|reload)\b/, 'f5', 'Refreshed'],
-    [/\b(copy)\b/, 'ctrl+c', 'Copied'],
-    [/\b(paste)\b/, 'ctrl+v', 'Pasted'],
-    [/\b(undo)\b/, 'ctrl+z', 'Undone'],
-    [/\b(redo)\b/, 'ctrl+y', 'Redone'],
-    [/\b(save)\b/, 'ctrl+s', 'Saved'],
-    [/\b(select all)\b/, 'ctrl+a', 'Selected all'],
-    [/\b(press enter|enter)\b/, 'enter', 'Pressed Enter'],
-    [/\b(escape)\b/, 'esc', 'Pressed Escape'],
-    [/\b(backspace)\b/, 'backspace', 'Pressed Backspace'],
-  ];
-
-  function normApp(s) {
-    return fold(s).replace(/[^a-z0-9]+/g, '');
-  }
-
-  function stripSuffixes(s) {
-    return s
-      .replace(/\b(open|launch|start|run|the|app)\b/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
+  function engineBadgeText(engine) {
+    if (engine === 'nano') return '✦ On-Device AI';
+    if (engine === 'groq') return '✦ Groq AI';
+    if (engine === 'gemini') return '✦ Gemini AI';
+    if (engine === 'free-ai' || engine === 'ai') return '✦ Free AI';
+    return '⚡ Instant';
   }
 
   window.createVoiceAssistant = function createVoiceAssistant(ctx) {
@@ -220,34 +227,143 @@
 
     let lang = DEFAULT_LANG;
     let ttsEnabled = true;
+    let handsFree = false;
+    let aiEnabled = true;
+    let aiProvider = 'auto'; // auto | groq | gemini
+    let aiApiKey = '';
+    let history = [];
+
     try {
       const savedTts = localStorage.getItem(TTS_STORAGE_KEY);
       if (savedTts !== null) ttsEnabled = savedTts === '1';
+      handsFree = localStorage.getItem(AUTO_STORAGE_KEY) === '1';
+      const savedAi = localStorage.getItem(AI_MODE_STORAGE_KEY);
+      if (savedAi !== null) aiEnabled = savedAi !== '0';
+      aiProvider = localStorage.getItem(AI_PROV_STORAGE_KEY) || 'auto';
+      aiApiKey = localStorage.getItem(AI_KEY_STORAGE_KEY) || '';
+      const rawHist = localStorage.getItem(HIST_STORAGE_KEY);
+      if (rawHist) {
+        const parsed = JSON.parse(rawHist);
+        if (Array.isArray(parsed)) history = parsed.slice(0, 8);
+      }
     } catch {}
 
     let isOpen = false;
-    let state = 'idle'; // idle | listening | thinking | success | error
+    let state = 'idle';
     let rec = null;
     let ball = null;
     let resetTimer = null;
+    let autoListenTimer = null;
     let pulseInterval = null;
+    let commitTimer = null;
     let lastTranscript = '';
 
-    const getCopy = () => UI_COPY[uiLocaleOf(lang)] || UI_COPY['en-US'];
+    // Conversational memory & safety confirmation state
+    let lastAction = null;
+    let lastPlan = null;
+    let lastTargetApp = '';
+    let pendingConfirm = null; // { actions, raw, engine, replyHint, label }
 
-    function speak(text) {
-      if (!ttsEnabled || !text || !window.speechSynthesis) return;
+    const getCopy = () => UI_COPY[resolveLangCode(lang)] || UI_COPY['en-US'];
+
+    function pushHistory(cmd) {
+      const c = String(cmd || '').trim();
+      if (!c || c.length > 100) return;
+      history = [c, ...history.filter((x) => x.toLowerCase() !== c.toLowerCase())].slice(0, 8);
+      try { localStorage.setItem(HIST_STORAGE_KEY, JSON.stringify(history)); } catch {}
+      renderHistory();
+    }
+
+    function renderHistory() {
+      const wrap = $('mVoiceHistory');
+      if (!wrap) return;
+      if (!history.length) {
+        wrap.innerHTML = '<span class="muted" style="font-size:11.5px">No recent commands yet.</span>';
+        return;
+      }
+      wrap.innerHTML = history
+        .map((h) => `<button type="button" class="v-hist-pill" data-vchip="${escHtml(h)}">${escHtml(h)}</button>`)
+        .join('');
+    }
+
+    function clearPendingConfirm() {
+      pendingConfirm = null;
+      const box = $('mVoiceConfirm');
+      if (box) box.hidden = true;
+    }
+
+    function showPendingConfirm(label) {
+      const box = $('mVoiceConfirm');
+      const txt = $('mVoiceConfirmText');
+      const okBtn = $('mVoiceConfirmYes');
+      const noBtn = $('mVoiceConfirmNo');
+      const copy = getCopy();
+      if (txt) txt.textContent = label;
+      if (okBtn) okBtn.textContent = copy.confirmBtn;
+      if (noBtn) noBtn.textContent = copy.cancelBtn;
+      if (box) box.hidden = false;
+    }
+
+    function renderStepPills(steps, engine) {
+      const meta = $('mVoiceMeta');
+      const box = $('mVoiceSteps');
+      if (meta) {
+        if (steps && steps.length) {
+          meta.textContent = `${engineBadgeText(engine)} · ${steps.length} ${steps.length === 1 ? 'action' : 'actions'}`;
+          meta.hidden = false;
+        } else {
+          meta.hidden = true;
+        }
+      }
+      if (!box) return;
+      if (!steps || !steps.length) {
+        box.innerHTML = '';
+        box.hidden = true;
+        return;
+      }
+      box.innerHTML = steps
+        .map((s) => `<span class="v-step ${s.ok ? 'is-ok' : 'is-err'}">${s.ok ? '✓' : '✕'} ${escHtml(s.text)}</span>`)
+        .join('');
+      box.hidden = false;
+    }
+
+    function scheduleAutoListen(delayMs = 650) {
+      clearTimeout(autoListenTimer);
+      if (!handsFree || !isOpen || !SR) return;
+      autoListenTimer = setTimeout(() => {
+        if (isOpen && handsFree && state !== 'listening' && state !== 'thinking') {
+          startListening();
+        }
+      }, delayMs);
+    }
+
+    function speak(text, onDone) {
+      if (!ttsEnabled || !text || !window.speechSynthesis) {
+        if (onDone) onDone();
+        return;
+      }
       try {
         window.speechSynthesis.cancel();
         const u = new SpeechSynthesisUtterance(text);
         u.lang = resolveLangCode(lang);
-        u.rate = 1.05;
+        u.rate = 1.06;
         u.pitch = 1.0;
+        let finished = false;
+        const done = () => {
+          if (finished) return;
+          finished = true;
+          if (onDone) onDone();
+        };
+        u.onend = done;
+        u.onerror = done;
         window.speechSynthesis.speak(u);
-      } catch {}
+        setTimeout(done, Math.min(9000, Math.max(2000, text.length * 85)));
+      } catch {
+        if (onDone) onDone();
+      }
     }
 
-    function setOrbState(next) {
+    function setOrbState(next, customLabel) {
       state = next;
       const stage = $('mVoiceStage');
       if (stage) stage.dataset.vstate = next;
@@ -267,13 +383,16 @@
       const micLbl = $('mVoiceStatus');
       if (micLbl) {
         const copy = getCopy();
-        if (next === 'listening') micLbl.textContent = copy.listening;
+        if (customLabel) micLbl.textContent = customLabel;
+        else if (next === 'listening') micLbl.textContent = copy.listening;
         else if (next === 'thinking') micLbl.textContent = copy.thinking;
-        else if (next === 'idle') micLbl.textContent = copy.idleHint;
+        else if (next === 'success') micLbl.textContent = copy.done || 'Done';
+        else if (next === 'error') micLbl.textContent = copy.err || 'Try again';
+        else if (next === 'idle') micLbl.textContent = SR ? copy.idleHint : copy.noSpeech;
       }
     }
 
-    function showReply(transcript, replyText, ok = true) {
+    function showReply(transcript, replyText, ok = true, opts = {}) {
       const trEl = $('mVoiceTranscript');
       const rpEl = $('mVoiceReply');
       if (trEl && transcript) {
@@ -285,12 +404,26 @@
         rpEl.classList.toggle('is-err', !ok);
         rpEl.hidden = !replyText;
       }
+      if (!opts.keepSteps) renderStepPills(opts.steps || [], opts.engine || 'local');
       setOrbState(ok ? 'success' : 'error');
-      if (ok && replyText) speak(replyText);
       clearTimeout(resetTimer);
-      resetTimer = setTimeout(() => {
-        if (isOpen && state !== 'listening') setOrbState('idle');
-      }, 1500);
+
+      const afterSpeak = () => {
+        if (opts.listenAfter) {
+          if (isOpen && SR && state !== 'listening') startListening();
+          return;
+        }
+        if (handsFree && isOpen) {
+          scheduleAutoListen(520);
+        } else {
+          resetTimer = setTimeout(() => {
+            if (isOpen && state !== 'listening') setOrbState('idle');
+          }, 1700);
+        }
+      };
+
+      if (ok && replyText) speak(replyText, afterSpeak);
+      else afterSpeak();
     }
 
     function syncUiLanguage() {
@@ -302,541 +435,569 @@
         $('mVoiceStatus').textContent = SR ? copy.idleHint : copy.noSpeech;
       }
       const sel = $('mVoiceLangSel');
-      if (sel) {
-        const autoOpt = sel.querySelector && sel.querySelector('option[value="auto"]');
-        if (autoOpt) {
-          const shortCode = resolveLangCode('auto').split('-')[0].toUpperCase();
-          autoOpt.textContent = `🌐 Auto (${shortCode})`;
-        }
-        if (sel.value !== lang) sel.value = lang;
-      }
+      if (sel && sel.value !== resolveLangCode(lang)) sel.value = resolveLangCode(lang);
+
       const ttsBtn = $('mVoiceTtsBtn');
       if (ttsBtn) {
         ttsBtn.classList.toggle('is-on', ttsEnabled);
         ttsBtn.title = ttsEnabled ? copy.ttsOn : copy.ttsOff;
         ttsBtn.setAttribute('aria-pressed', ttsEnabled ? 'true' : 'false');
       }
+      const autoBtn = $('mVoiceAutoBtn');
+      if (autoBtn) {
+        autoBtn.classList.toggle('is-on', handsFree);
+        autoBtn.title = handsFree ? copy.autoOn : copy.autoOff;
+        autoBtn.setAttribute('aria-pressed', handsFree ? 'true' : 'false');
+      }
+      const aiBtn = $('mVoiceAiBtn');
+      if (aiBtn) {
+        aiBtn.classList.toggle('is-on', aiEnabled);
+      }
+      const aiToggle = $('mVoiceAiToggle');
+      if (aiToggle) aiToggle.checked = aiEnabled;
+      const aiProv = $('mVoiceAiProvider');
+      if (aiProv) aiProv.value = aiProvider;
+      const aiKeyInp = $('mVoiceAiKey');
+      if (aiKeyInp && aiKeyInp.value !== aiApiKey) aiKeyInp.value = aiApiKey;
+      const aiKeyRow = $('mVoiceAiKeyRow');
+      if (aiKeyRow) aiKeyRow.hidden = aiProvider === 'auto';
+
       const chipsEl = $('mVoiceChips');
       if (chipsEl) {
         chipsEl.innerHTML = copy.chips
-          .map((c) => `<button type="button" class="v-chip" data-vchip="${c.replace(/"/g, '&quot;')}">${c}</button>`)
+          .map((c) => `<button type="button" class="v-chip" data-vchip="${escHtml(c)}">${escHtml(c)}</button>`)
           .join('');
+      }
+      renderHistory();
+    }
+
+    // Build compact PC context summary for AI planner
+    function buildPcContextSummary(installedApps, openWindows) {
+      const st = ctx.getState();
+      const parts = [
+        `vol=${st.muted ? 'muted' : st.volume + '%'}`,
+        `bri=${st.brightness || 70}%`,
+        `cpu=${st.cpu || 0}%`,
+        `ram=${st.ram || 0}%`,
+      ];
+      if (st.nowPlaying && st.nowPlaying.title) {
+        parts.push(`playing=${st.nowPlaying.title.slice(0, 32)}`);
+      }
+      if (openWindows && openWindows.length) {
+        parts.push(`windows=${openWindows.slice(0, 6).map((w) => w.title.slice(0, 20)).join(',')}`);
+      }
+      if (installedApps && installedApps.length) {
+        parts.push(`apps=${installedApps.slice(0, 10).map((a) => a.name.slice(0, 16)).join(',')}`);
+      }
+      return parts.join('; ');
+    }
+
+    async function fetchOpenWindowsSafe() {
+      const st = ctx.getState();
+      if (st.mode === 'simulated') {
+        return [
+          { hwnd: 1, title: 'Google Chrome' },
+          { hwnd: 2, title: 'Visual Studio Code' },
+          { hwnd: 3, title: 'Spotify' },
+          { hwnd: 4, title: 'Discord' },
+        ];
+      }
+      try {
+        const res = await ctx.sendCmd('GET', '/api/windows');
+        return Array.isArray(res?.windows) ? res.windows : [];
+      } catch {
+        return [];
       }
     }
 
-    async function runSystemAction(action, stateVal, okMsg, raw) {
+    async function executeSingleAction(act, installedApps, openWindows) {
       const st = ctx.getState();
-      if (st.mode === 'simulated') {
-        return showReply(raw, okMsg, true);
-      }
-      try {
-        const res = await ctx.sendCmd('POST', '/api/system', { action, state: stateVal || 'toggle' });
-        if (res && res.ok === false) {
-          return showReply(raw, res.detail || 'Action not available on this PC.', false);
-        }
-        if (res && res.device_name) {
-          return showReply(raw, `Audio output: ${res.device_name}`, true);
-        }
-        return showReply(raw, okMsg, true);
-      } catch (err) {
-        const errMsg = String(err?.message || '');
-        if (/404|Unknown endpoint/i.test(errMsg)) {
-          // Graceful fallback if PC is still running an older RemoteIt.exe
-          if (action === 'battery_saver' && stateVal !== 'off') {
-            await ctx.setBrightness(30).catch(() => {});
-            return showReply(raw, 'Dimmed to 30% (update RemoteIt.exe for full Windows Battery Saver).', true);
+      const copy = getCopy();
+
+      switch (act.type) {
+        case 'local_answer': {
+          if (act.kind === 'greeting') return { ok: true, text: copy.greeting };
+          if (act.kind === 'help') return { ok: true, text: copy.help };
+          if (act.kind === 'time') {
+            const t = new Date().toLocaleTimeString(resolveLangCode(lang), { hour: '2-digit', minute: '2-digit' });
+            return { ok: true, text: t };
           }
-          return showReply(raw, 'Update RemoteIt.exe on your PC to use this Windows control.', false);
+          if (act.kind === 'date') {
+            const d = new Date().toLocaleDateString(resolveLangCode(lang), { weekday: 'long', month: 'long', day: 'numeric' });
+            return { ok: true, text: d };
+          }
+          return { ok: true, text: act.text || 'Done.' };
         }
-        return showReply(raw, errMsg || 'Command failed.', false);
+
+        case 'volume_set': {
+          const val = Math.max(0, Math.min(100, Number(act.value)));
+          await ctx.vol('set', val);
+          return { ok: true, text: `Volume ${val}%` };
+        }
+        case 'volume_step': {
+          const delta = Number(act.delta) || 10;
+          if (Math.abs(delta) === 10) {
+            await ctx.vol(delta > 0 ? 'up' : 'down');
+            return { ok: true, text: `Volume ${ctx.getState().volume}%` };
+          }
+          const next = Math.max(0, Math.min(100, (st.volume || 50) + delta));
+          await ctx.vol('set', next);
+          return { ok: true, text: `Volume ${next}%` };
+        }
+        case 'volume_mute': {
+          if (!st.muted) await ctx.vol('mute');
+          return { ok: true, text: 'Muted' };
+        }
+        case 'volume_unmute': {
+          if (st.muted) await ctx.vol('mute');
+          return { ok: true, text: `Unmuted (${ctx.getState().volume}%)` };
+        }
+
+        case 'mixer_set':
+        case 'mixer_mute':
+        case 'mixer_unmute': {
+          if (st.mode === 'simulated') {
+            const lbl = act.type === 'mixer_set'
+              ? `${act.app} → ${act.volume}%`
+              : act.type === 'mixer_mute' ? `Muted ${act.app}` : `Unmuted ${act.app}`;
+            return { ok: true, text: lbl };
+          }
+          const mixRes = await ctx.sendCmd('GET', '/api/mixer').catch(() => ({ apps: [] }));
+          const mixApps = Array.isArray(mixRes?.apps) ? mixRes.apps : [];
+          const hit = E.bestFuzzyMatch(act.app, mixApps, (a) => a.name || a.process || '', 0.52);
+          if (!hit) return { ok: false, text: `No active audio for "${act.app}"` };
+          const body = { pid: hit.item.pid };
+          if (act.type === 'mixer_set') { body.volume = act.volume; body.muted = false; }
+          else if (act.type === 'mixer_mute') body.muted = true;
+          else body.muted = false;
+          await ctx.sendCmd('POST', '/api/mixer', body);
+          const appName = hit.item.name || act.app;
+          const lbl = act.type === 'mixer_set'
+            ? `${appName} → ${act.volume}%`
+            : act.type === 'mixer_mute' ? `Muted ${appName}` : `Unmuted ${appName}`;
+          return { ok: true, text: lbl };
+        }
+
+        case 'audio_list': {
+          if (st.mode === 'simulated') return { ok: true, text: 'Audio: Speakers, Headphones' };
+          const res = await ctx.sendCmd('GET', '/api/audio-devices').catch(() => ({ devices: [] }));
+          const devs = Array.isArray(res?.devices) ? res.devices : [];
+          if (!devs.length) return { ok: false, text: 'No audio devices found' };
+          return { ok: true, text: `Audio: ${devs.map((d) => d.name).slice(0, 4).join(', ')}` };
+        }
+        case 'audio_switch_next': {
+          if (st.mode === 'simulated') return { ok: true, text: 'Switched audio output' };
+          const res = await ctx.sendCmd('POST', '/api/system', { action: 'switch_audio_next', state: 'toggle' });
+          if (res && res.ok === false) return { ok: false, text: res.detail || 'Only one audio device' };
+          return { ok: true, text: res?.device_name ? `Audio → ${res.device_name}` : 'Switched audio output' };
+        }
+        case 'audio_switch_device': {
+          if (st.mode === 'simulated') return { ok: true, text: `Audio → ${act.query}` };
+          const res = await ctx.sendCmd('GET', '/api/audio-devices').catch(() => ({ devices: [] }));
+          const devs = Array.isArray(res?.devices) ? res.devices : [];
+          const hit = E.bestFuzzyMatch(act.query, devs, (d) => d.name || '', 0.48);
+          if (hit) {
+            await ctx.sendCmd('POST', '/api/audio-devices', { id: hit.item.id });
+            return { ok: true, text: `Audio → ${hit.item.name}` };
+          }
+          const nxt = await ctx.sendCmd('POST', '/api/system', { action: 'switch_audio_next', state: 'toggle' }).catch(() => null);
+          if (nxt && nxt.device_name) return { ok: true, text: `Audio → ${nxt.device_name}` };
+          return { ok: false, text: `Audio device "${act.query}" not found` };
+        }
+
+        case 'brightness_set': {
+          const lvl = Math.max(5, Math.min(100, Number(act.level)));
+          await ctx.setBrightness(lvl);
+          return { ok: true, text: `Brightness ${lvl}%` };
+        }
+        case 'brightness_step': {
+          const cur = Number(ctx.getState().brightness) || 70;
+          const lvl = Math.max(5, Math.min(100, cur + (Number(act.delta) || 15)));
+          await ctx.setBrightness(lvl);
+          return { ok: true, text: `Brightness ${lvl}%` };
+        }
+
+        case 'media': {
+          const labels = { play_pause: 'Play / Pause', next: 'Next track', prev: 'Previous track' };
+          await ctx.run(labels[act.action] || 'Media', 'POST', '/api/media', { action: act.action });
+          return { ok: true, text: labels[act.action] || 'Media updated' };
+        }
+        case 'now_playing': {
+          const np = st.nowPlaying;
+          if (np && np.playing && np.title) {
+            const info = np.artist ? `${np.title} — ${np.artist}` : np.title;
+            return { ok: true, text: `Now playing: ${info}` };
+          }
+          return { ok: true, text: copy.nothingPlaying };
+        }
+
+        case 'open_app': {
+          let appId = act.app_id;
+          let appName = act.name || act.app_id;
+          const builtinIds = new Set(['chrome', 'vscode', 'terminal', 'spotify', 'discord', 'calculator', 'notes', 'files']);
+          if (!builtinIds.has(String(appId || '').toLowerCase())) {
+            const apps = installedApps.length ? installedApps : await ctx.ensureInstalledApps().catch(() => []);
+            const hit = E.bestFuzzyMatch(appName || appId, apps, (a) => a.name, 0.56);
+            if (hit) {
+              appId = hit.item.id;
+              appName = hit.item.name;
+            }
+          }
+          await ctx.run(`Opened ${appName}`, 'POST', '/api/open-app', { app_id: appId });
+          lastTargetApp = appName;
+          return { ok: true, text: `Opened ${appName}` };
+        }
+        case 'open_url': {
+          await ctx.run(`Opened ${act.name || act.url}`, 'POST', '/api/open-url', { url: act.url });
+          return { ok: true, text: `Opened ${act.name || act.url}` };
+        }
+        case 'search_youtube': {
+          const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(act.query)}`;
+          await ctx.run(`YouTube: ${act.query}`, 'POST', '/api/open-url', { url });
+          return { ok: true, text: `YouTube: ${act.query}` };
+        }
+        case 'search_spotify': {
+          const url = `https://open.spotify.com/search/${encodeURIComponent(act.query)}`;
+          await ctx.run(`Spotify: ${act.query}`, 'POST', '/api/open-url', { url });
+          return { ok: true, text: `Spotify: ${act.query}` };
+        }
+        case 'search_google': {
+          const url = `https://www.google.com/search?q=${encodeURIComponent(act.query)}`;
+          await ctx.run(`Google: ${act.query}`, 'POST', '/api/open-url', { url });
+          return { ok: true, text: `Google: ${act.query}` };
+        }
+        case 'search_wiki': {
+          const url = `https://en.wikipedia.org/wiki/Special:Search?search=${encodeURIComponent(act.query)}`;
+          await ctx.run(`Wiki: ${act.query}`, 'POST', '/api/open-url', { url });
+          return { ok: true, text: `Wikipedia: ${act.query}` };
+        }
+
+        case 'window_list': {
+          const wins = openWindows.length ? openWindows : await fetchOpenWindowsSafe();
+          if (!wins.length) return { ok: true, text: 'No open windows' };
+          return { ok: true, text: `Windows: ${wins.slice(0, 5).map((w) => w.title.slice(0, 24)).join(', ')}` };
+        }
+        case 'window_focus':
+        case 'window_close': {
+          const wins = openWindows.length ? openWindows : await fetchOpenWindowsSafe();
+          const hit = act.hwnd
+            ? { item: wins.find((w) => w.hwnd === act.hwnd) || { hwnd: act.hwnd, title: act.query } }
+            : E.bestFuzzyMatch(act.query, wins, (w) => w.title, 0.52);
+          if (!hit) return { ok: false, text: `Window "${act.query}" not found` };
+          const verb = act.type === 'window_close' ? 'close' : 'focus';
+          await ctx.run(`${verb === 'close' ? 'Closed' : 'Focused'} ${hit.item.title}`, 'POST', '/api/windows/action', {
+            hwnd: hit.item.hwnd,
+            action: verb,
+          });
+          lastTargetApp = hit.item.title;
+          return { ok: true, text: `${verb === 'close' ? 'Closed' : 'Focused'} ${hit.item.title}` };
+        }
+
+        case 'system_action': {
+          const pretty = String(act.action || '').replace(/_/g, ' ');
+          if (st.mode === 'simulated') {
+            return { ok: true, text: `${pretty} (${act.state || 'done'})` };
+          }
+          try {
+            const res = await ctx.sendCmd('POST', '/api/system', { action: act.action, state: act.state || 'toggle' });
+            if (res && res.ok === false) return { ok: false, text: res.detail || `${pretty} unavailable` };
+            if (res && res.device_name) return { ok: true, text: `Audio → ${res.device_name}` };
+            return { ok: true, text: `${pretty}${act.state && act.state !== 'open' ? ` → ${act.state}` : ''}` };
+          } catch (err) {
+            if (/404|Unknown endpoint/i.test(String(err?.message || '')) && act.action === 'battery_saver' && act.state !== 'off') {
+              await ctx.setBrightness(30).catch(() => {});
+              return { ok: true, text: 'Dimmed to 30% (update RemoteIt.exe)' };
+            }
+            return { ok: false, text: err?.message || `${pretty} failed` };
+          }
+        }
+
+        case 'power': {
+          const names = { lock: 'Locked PC', sleep: 'Sleeping PC', restart: 'Restarting PC', shutdown: 'Shutting down PC' };
+          await ctx.run(names[act.action] || 'Power', 'POST', '/api/power', { action: act.action });
+          return { ok: true, text: names[act.action] || act.action };
+        }
+        case 'power_timer': {
+          await ctx.startTimer(act.seconds, act.action);
+          return { ok: true, text: `${act.action} in ${formatDuration(act.seconds)}` };
+        }
+        case 'cancel_timer': {
+          await ctx.cancelTimer();
+          return { ok: true, text: 'Power timer cancelled' };
+        }
+
+        case 'pomodoro_start': {
+          await ctx.run(`${act.minutes}m ${act.label}`, 'POST', '/api/pomodoro', {
+            action: 'start',
+            minutes: act.minutes,
+            label: act.label,
+          });
+          return { ok: true, text: `${act.minutes}m ${act.label.toLowerCase()} timer` };
+        }
+        case 'pomodoro_stop': {
+          await ctx.run('Focus timer stopped', 'POST', '/api/pomodoro', { action: 'stop' });
+          return { ok: true, text: 'Focus timer stopped' };
+        }
+
+        case 'scene': {
+          await ctx.runScene(act.scene);
+          const names = { cinema: 'Cinema mode', sleep: 'Sleep scene (30m)', panic: 'Boss Key' };
+          return { ok: true, text: names[act.scene] || act.scene };
+        }
+        case 'blackout': {
+          await ctx.setBlackout(Boolean(act.active));
+          return { ok: true, text: act.active ? 'Screen curtain on' : 'Screen awake' };
+        }
+
+        case 'monitor_set': {
+          await ctx.run(`Monitor ${act.index}`, 'POST', '/api/monitors', { index: act.index });
+          return { ok: true, text: `Monitor ${act.index}` };
+        }
+        case 'monitor_next': {
+          if (st.mode === 'simulated') return { ok: true, text: 'Switched monitor' };
+          const res = await ctx.sendCmd('GET', '/api/monitors').catch(() => ({ monitors: [], active: 1 }));
+          const count = Array.isArray(res?.monitors) ? res.monitors.length : 1;
+          const nextIdx = count > 1 ? ((Number(res.active) || 1) % count) + 1 : 1;
+          await ctx.sendCmd('POST', '/api/monitors', { index: nextIdx });
+          return { ok: true, text: `Monitor ${nextIdx}` };
+        }
+
+        case 'screen_capture': {
+          if (ctx.switchTab) ctx.switchTab('screen');
+          if (ctx.captureScreen) await ctx.captureScreen();
+          return { ok: true, text: 'Captured PC screen' };
+        }
+        case 'webcam_capture': {
+          if (ctx.switchTab) ctx.switchTab('screen');
+          if (ctx.snapWebcam) await ctx.snapWebcam();
+          return { ok: true, text: 'Captured webcam photo' };
+        }
+
+        case 'laser_toggle': {
+          await ctx.run(act.active ? 'Air Laser on' : 'Air Laser off', 'POST', '/api/laser', {
+            active: Boolean(act.active),
+            x: 0.5,
+            y: 0.5,
+            color: '#FF3B5C',
+          });
+          return { ok: true, text: act.active ? 'Air Laser on' : 'Air Laser off' };
+        }
+        case 'draw_clear': {
+          await ctx.run('Cleared drawing', 'POST', '/api/draw', { action: 'clear' });
+          return { ok: true, text: 'Cleared screen drawing' };
+        }
+
+        case 'present': {
+          await ctx.run(`Slide: ${act.action}`, 'POST', '/api/present', { action: act.action });
+          return { ok: true, text: `Presentation: ${act.action}` };
+        }
+        case 'keyboard_type': {
+          await ctx.run('Typed text', 'POST', '/api/keyboard', { text: act.text, press_enter: Boolean(act.press_enter) });
+          return { ok: true, text: `Typed "${act.text.slice(0, 32)}"` };
+        }
+        case 'keyboard_key': {
+          await ctx.run(act.label || act.key, 'POST', '/api/keyboard', { key: act.key });
+          return { ok: true, text: act.label || `Pressed ${act.key}` };
+        }
+        case 'mouse': {
+          await ctx.run(`Mouse: ${act.action}`, 'POST', '/api/mouse', {
+            action: act.action,
+            button: act.button || 'left',
+            delta: act.delta || 0,
+          });
+          return { ok: true, text: act.action === 'scroll' ? (act.delta < 0 ? 'Scrolled down' : 'Scrolled up') : `Mouse ${act.action}` };
+        }
+
+        case 'clipboard_read': {
+          if (st.mode === 'simulated') return { ok: true, text: 'Clipboard: https://remoteit.app' };
+          const res = await ctx.sendCmd('GET', '/api/clipboard').catch(() => null);
+          const txt = String(res?.text || '').trim();
+          return { ok: true, text: txt ? `Clipboard: ${txt.slice(0, 110)}` : 'PC clipboard is empty' };
+        }
+        case 'clipboard_write': {
+          await ctx.run('Sent to PC clipboard', 'POST', '/api/clipboard', { text: act.text });
+          return { ok: true, text: `Copied to PC clipboard` };
+        }
+        case 'toast_beam': {
+          await ctx.run(`Beamed "${act.message}"`, 'POST', '/api/toast', { message: act.message, duration: 5 });
+          return { ok: true, text: `Beamed "${act.message}"` };
+        }
+
+        case 'macro_run': {
+          if (/^https?:\/\//i.test(act.value)) {
+            await ctx.run(`Macro: ${act.label}`, 'POST', '/api/open-url', { url: act.value });
+          } else {
+            await ctx.run(`Macro: ${act.label}`, 'POST', '/api/keyboard', { key: act.value });
+          }
+          return { ok: true, text: `Macro: ${act.label}` };
+        }
+        case 'open_deck': {
+          close();
+          if (ctx.openDeck) ctx.openDeck(false);
+          return { ok: true, text: 'Opened Stream Deck' };
+        }
+        case 'switch_tab': {
+          if (ctx.switchTab) ctx.switchTab(act.tab);
+          return { ok: true, text: `Switched to ${act.tab}` };
+        }
+        case 'wol_wake': {
+          const mac = ctx.getWolMac ? ctx.getWolMac() : '';
+          if (!mac) return { ok: false, text: 'Save a MAC address in More → Wake-on-LAN first' };
+          await ctx.run(`Waking ${mac}`, 'POST', '/api/wol', { mac });
+          return { ok: true, text: `Sent Wake-on-LAN to ${mac}` };
+        }
+        case 'system_status': {
+          const parts = [
+            `CPU ${st.cpu}%${st.cpuTemp ? ` (${st.cpuTemp}°C)` : ''}`,
+            `RAM ${st.ram}%`,
+          ];
+          if (st.gpu !== null && st.gpu !== undefined) {
+            parts.push(`GPU ${st.gpu}%${st.gpuTemp ? ` (${st.gpuTemp}°C)` : ''}`);
+          }
+          parts.push(`Vol ${st.muted ? 'muted' : st.volume + '%'}`);
+          if (st.battery !== null && st.battery !== undefined) {
+            parts.push(`Batt ${st.battery}%`);
+          }
+          return { ok: true, text: parts.join(' · ') };
+        }
+
+        default:
+          return { ok: false, text: `Unsupported action: ${act.type}` };
       }
+    }
+
+    async function executePlan(plan, raw, engine, replyHint, skipConfirm = false) {
+      if (!skipConfirm) {
+        const risky = plan.find((a) => E.isDestructiveAction(a));
+        if (risky) {
+          const lbl = risky.type === 'power'
+            ? (risky.action === 'shutdown' ? 'Shut down PC' : 'Restart PC')
+            : (risky.action === 'hibernate' ? 'Hibernate PC' : 'Empty Recycle Bin');
+          pendingConfirm = { actions: plan, raw, engine, replyHint, label: lbl };
+          showPendingConfirm(lbl);
+          showReply(raw, getCopy().confirmAsk(lbl), true, { keepSteps: false, listenAfter: true });
+          return true;
+        }
+      }
+
+      clearPendingConfirm();
+      const installedApps = await ctx.ensureInstalledApps().catch(() => []);
+      const needsWindows = plan.some((a) => a.type === 'window_focus' || a.type === 'window_close' || a.type === 'window_list');
+      const openWindows = needsWindows ? await fetchOpenWindowsSafe() : [];
+
+      const results = [];
+      for (const act of plan) {
+        try {
+          const r = await executeSingleAction(act, installedApps, openWindows);
+          results.push(r);
+          lastAction = act;
+        } catch (err) {
+          results.push({ ok: false, text: err?.message || 'Action failed' });
+        }
+      }
+
+      const anyOk = results.some((r) => r.ok);
+      const allOk = results.every((r) => r.ok);
+      if (anyOk && !plan.some((a) => E.isDestructiveAction(a))) {
+        lastPlan = plan;
+      }
+
+      const finalReply = replyHint && allOk
+        ? replyHint
+        : results.map((r) => r.text).join(' · ');
+
+      if (anyOk) pushHistory(raw);
+      showReply(raw, finalReply || 'Done.', anyOk, { steps: results, engine });
+      return anyOk;
     }
 
     async function matchAndExecute(rawInput, opts = {}) {
       const raw = String(rawInput || '').trim();
-      if (!raw) return;
-      const f = fold(raw)
-        .replace(/^(?:hey siri|ok google|hey remote|please|can you|could you|would you)\s+/i, '')
-        .replace(/\s+please$/i, '')
-        .trim();
+      if (!raw) return false;
+
       const st = ctx.getState();
       if (!st.paired) {
         showReply(raw, getCopy().pairFirst, false);
-        return;
+        return false;
+      }
+
+      // Check voice confirmation for pending destructive action
+      if (pendingConfirm) {
+        const decision = E.detectConfirmation(raw);
+        if (decision === 'confirm') {
+          const p = pendingConfirm;
+          clearPendingConfirm();
+          setOrbState('thinking');
+          return await executePlan(p.actions, p.raw, p.engine, p.replyHint, true);
+        }
+        if (decision === 'cancel') {
+          clearPendingConfirm();
+          showReply(raw, getCopy().cancelled, true);
+          return true;
+        }
+        // Unrelated new command cancels the pending confirmation
+        clearPendingConfirm();
       }
 
       setOrbState('thinking');
       ctx.vibe(10);
 
-      const wantsOff = /\b(off|disable|deactivate|turn off|switch off)\b|(выключ|отключ|убрать)/.test(f);
-      const wantsOn = /\b(on|enable|activate|turn on|switch on)\b|(включ|активир)/.test(f);
-      const toggleState = wantsOff ? 'off' : wantsOn ? 'on' : 'toggle';
+      const installedApps = await ctx.ensureInstalledApps().catch(() => []);
+      const macros = ctx.getMacros ? ctx.getMacros() : [];
+      const localCtx = {
+        lastAction,
+        lastPlan,
+        lastTargetApp,
+        installedApps,
+        macros,
+      };
 
-      try {
-        // 1. Greeting / Help
-        if (/^(hey siri|hey remote|hello|hi|hey|привет|здравствуй)\b/.test(f) && f.split(' ').length <= 3) {
-          return showReply(raw, 'I\'m listening! What would you like me to do?', true);
-        }
-        if (/(what can you do|help me|что ты умеешь|помощь)/.test(f)) {
-          return showReply(
-            raw,
-            'I can control volume, media, apps, battery saver, dark mode, Wi-Fi, Bluetooth, brightness, windows, and power.',
-            true
-          );
-        }
-
-        // 2. Windows System Controls (Battery Saver, Power Plans, Dark Mode, Wi-Fi, Bluetooth, Settings, Folders, Recycle Bin, Audio Switch, Hibernate)
-        if (/(low battery|battery saver|power saver|energy saver|low power|экономия заряда|энергосбережен)/.test(f)) {
-          const target = wantsOff ? 'off' : 'on';
-          return await runSystemAction(
-            'battery_saver',
-            target,
-            target === 'on' ? 'Battery saver mode turned on.' : 'Battery saver mode turned off.',
-            raw
-          );
-        }
-        if (/(high performance|высок(?:ая|ую)\s+производительност)/.test(f)) {
-          return await runSystemAction('high_performance', 'on', 'Switched to High Performance power plan.', raw);
-        }
-        if (/(balanced mode|balanced power|сбалансирован)/.test(f)) {
-          return await runSystemAction('balanced', 'on', 'Switched to Balanced power plan.', raw);
-        }
-        if (/(dark mode|dark theme|темн(?:ая|ую|ый)\s+тем|темн(?:ый|ую)\s+режим)/.test(f)) {
-          const target = wantsOff ? 'off' : 'on';
-          return await runSystemAction(
-            'dark_mode',
-            target,
-            target === 'on' ? 'Windows Dark Mode enabled.' : 'Windows Light Mode enabled.',
-            raw
-          );
-        }
-        if (/(light mode|light theme|светл(?:ая|ую|ый)\s+тем|светл(?:ый|ую)\s+режим)/.test(f)) {
-          return await runSystemAction('dark_mode', 'off', 'Windows Light Mode enabled.', raw);
-        }
-        if (/(night light|ночной свет)/.test(f)) {
-          return await runSystemAction('night_light', 'open', 'Opened Night Light settings.', raw);
-        }
-        if (/(do not disturb|focus assist|не беспокоить)/.test(f)) {
-          return await runSystemAction('do_not_disturb', 'open', 'Opened Do Not Disturb settings.', raw);
-        }
-        if (/(airplane mode|режим полета|авиарежим)/.test(f)) {
-          return await runSystemAction('airplane_mode', 'open', 'Opened Airplane Mode settings.', raw);
-        }
-        if (/(wi-?fi|вайфай)/.test(f)) {
-          if (/(settings|настройк)/.test(f)) {
-            return await runSystemAction('settings_wifi', 'open', 'Opened Wi-Fi settings.', raw);
-          }
-          return await runSystemAction(
-            'wifi',
-            toggleState,
-            toggleState === 'off' ? 'Wi-Fi turned off.' : toggleState === 'on' ? 'Wi-Fi turned on.' : 'Opened Wi-Fi settings.',
-            raw
-          );
-        }
-        if (/(bluetooth|блютуз)/.test(f)) {
-          if (/(settings|настройк)/.test(f)) {
-            return await runSystemAction('settings_bluetooth', 'open', 'Opened Bluetooth settings.', raw);
-          }
-          return await runSystemAction(
-            'bluetooth',
-            toggleState,
-            toggleState === 'off' ? 'Bluetooth turned off.' : toggleState === 'on' ? 'Bluetooth turned on.' : 'Opened Bluetooth settings.',
-            raw
-          );
-        }
-        if (/(empty recycle bin|empty trash|clear recycle bin|очистить корзину)/.test(f)) {
-          return await runSystemAction('empty_recycle_bin', 'open', 'Recycle Bin emptied.', raw);
-        }
-        if (/(open recycle bin|recycle bin|trash|корзин)/.test(f)) {
-          return await runSystemAction('open_recycle_bin', 'open', 'Opened Recycle Bin.', raw);
-        }
-        if (/(downloads folder|open downloads|загрузки)/.test(f)) {
-          return await runSystemAction('open_downloads', 'open', 'Opened Downloads folder.', raw);
-        }
-        if (/(documents folder|open documents|документы)/.test(f)) {
-          return await runSystemAction('open_documents', 'open', 'Opened Documents folder.', raw);
-        }
-        if (/(control panel|панель управления)/.test(f)) {
-          return await runSystemAction('open_control_panel', 'open', 'Opened Control Panel.', raw);
-        }
-        if (/(windows update|обновление windows)/.test(f)) {
-          return await runSystemAction('settings_update', 'open', 'Opened Windows Update.', raw);
-        }
-        if (/(switch audio|switch output|switch to headphones|switch to speakers|change audio|переключи звук|наушники|колонки)/.test(f)) {
-          return await runSystemAction('switch_audio_next', 'toggle', 'Switched audio output.', raw);
-        }
-        if (/(hibernate|гибернация)/.test(f)) {
-          return await runSystemAction('hibernate', 'on', 'Hibernating PC.', raw);
-        }
-        if (/(battery settings|power settings|настройки питания)/.test(f)) {
-          return await runSystemAction('settings_battery', 'open', 'Opened Battery & Power settings.', raw);
-        }
-        if (/(display settings|настройки экрана)/.test(f)) {
-          return await runSystemAction('settings_display', 'open', 'Opened Display settings.', raw);
-        }
-        if (/(sound settings|audio settings|настройки звука)/.test(f)) {
-          return await runSystemAction('settings_sound', 'open', 'Opened Sound settings.', raw);
-        }
-        if (/(open settings|windows settings|\bsettings\b|настройки)/.test(f) && !/(quick)/.test(f)) {
-          return await runSystemAction('settings', 'open', 'Opened Windows Settings.', raw);
-        }
-
-        // 3. System status / Now playing
-        if (/(what'?s playing|now playing|current song|что играет)/.test(f)) {
-          const np = st.nowPlaying;
-          if (np && np.playing && np.title) {
-            const info = np.artist ? `${np.title} — ${np.artist}` : np.title;
-            return showReply(raw, `Now playing: ${info}`, true);
-          }
-          return showReply(raw, 'Nothing appears to be playing right now.', true);
-        }
-        if (/(system status|battery level|pc status|\bstatus\b|статус|заряд|батарея)/.test(f)) {
-          const parts = [
-            `CPU ${st.cpu}%`,
-            `RAM ${st.ram}%`,
-            `Volume ${st.muted ? 'muted' : st.volume + '%'}`,
-          ];
-          if (st.battery !== null && st.battery !== undefined) {
-            parts.push(`Battery ${st.battery}%`);
-          }
-          return showReply(raw, parts.join(' · '), true);
-        }
-
-        // 4. Cancel Power Timer
-        if (/(cancel timer|stop timer|abort shutdown|отмени таймер)/.test(f)) {
-          await ctx.cancelTimer();
-          return showReply(raw, 'Power timer cancelled.', true);
-        }
-
-        // 5. Scheduled Power Timer
-        const hasDelay = /(in \d|in one|in half|in an hour|minute|min|hour|second|через|минут|час|секунд)/.test(f);
-        if (hasDelay && /(shutdown|turn off|power off|restart|reboot|sleep|выключ|перезагруз|сон)/.test(f)) {
-          const secs = extractDurationSeconds(f);
-          if (secs && secs >= 5) {
-            let act = 'shutdown';
-            let enAct = 'Shutting down';
-            if (/(restart|reboot|перезагруз)/.test(f)) { act = 'restart'; enAct = 'Restarting'; }
-            else if (/(sleep|сон)/.test(f)) { act = 'sleep'; enAct = 'Sleeping'; }
-            await ctx.startTimer(secs, act);
-            const mins = Math.round(secs / 60);
-            const durEn = secs < 60 ? `${secs}s` : mins >= 60 && mins % 60 === 0 ? `${mins / 60}h` : `${mins}m`;
-            return showReply(raw, `${enAct} in ${durEn}.`, true);
-          }
-        }
-
-        // 6. Pomodoro / Focus timer
-        if (/(pomodoro|focus timer|deep work|\bbreak\b|помодоро|фокус)/.test(f)) {
-          if (/(stop|cancel|стоп|отмен)/.test(f)) {
-            await ctx.run('Focus timer stopped', 'POST', '/api/pomodoro', { action: 'stop' });
-            return showReply(raw, 'Focus timer stopped.', true);
-          }
-          const mins = extractNumber(f) || (/(break|перерыв)/.test(f) ? 5 : 25);
-          const label = /(break|перерыв)/.test(f) ? 'BREAK' : 'FOCUS';
-          await ctx.run(`${mins}m ${label}`, 'POST', '/api/pomodoro', { action: 'start', minutes: Math.max(1, Math.min(180, mins)), label });
-          return showReply(raw, `Started ${mins}m ${label.toLowerCase()} timer.`, true);
-        }
-
-        // 7. Quick Scenes (Cinema, Sleep 30m, Boss Key)
-        if (/(cinema mode|movie mode|режим кино|кино)/.test(f)) {
-          await ctx.runScene('cinema');
-          return showReply(raw, 'Cinema mode activated.', true);
-        }
-        if (/(sleep scene|good ?night|спокойной ночи)/.test(f)) {
-          await ctx.runScene('sleep');
-          return showReply(raw, 'Good night! Sleep mode (30m) started.', true);
-        }
-        if (/(boss key|panic mode|hide everything|скрыть все|паника)/.test(f)) {
-          await ctx.runScene('panic');
-          return showReply(raw, 'Boss key! Muted and hidden.', true);
-        }
-
-        // 8. Screen Curtain / Blackout
-        if (/(blackout|black out|screen curtain|turn off screen|выключи экран|погаси экран)/.test(f)) {
-          await ctx.setBlackout(true);
-          return showReply(raw, 'Screen curtain enabled.', true);
-        }
-        if (/(wake screen|turn on screen|unblackout|включи экран)/.test(f)) {
-          await ctx.setBlackout(false);
-          return showReply(raw, 'Screen awake.', true);
-        }
-
-        // 9. Brightness
-        if (/(brightness|яркост)/.test(f)) {
-          let level = extractNumber(f);
-          if (/(max|full|максимум)/.test(f)) level = 100;
-          else if (/(min|minimum|минимум)/.test(f)) level = 10;
-          else if (/(up|higher|brighter|increase|больше|выше|ярче)/.test(f) && level === null) level = Math.min(100, (st.brightness || 70) + 15);
-          else if (/(down|lower|dim|decrease|меньше|ниже|темнее)/.test(f) && level === null) level = Math.max(10, (st.brightness || 70) - 15);
-          if (level !== null) {
-            level = Math.max(5, Math.min(100, level));
-            await ctx.setBrightness(level);
-            return showReply(raw, `Brightness set to ${level}%.`, true);
-          }
-        }
-
-        // 10. Immediate Power (Lock / Sleep / Restart / Shutdown)
-        if (/(\block\b|lock pc|lock screen|lock computer|заблокир|блокировка)/.test(f)) {
-          await ctx.run('Locked PC', 'POST', '/api/power', { action: 'lock' });
-          return showReply(raw, 'Computer locked.', true);
-        }
-        if (/(put pc to sleep|sleep pc|sleep computer|\bsleep\b|спящий режим|усыпи)/.test(f)) {
-          await ctx.run('PC Sleep', 'POST', '/api/power', { action: 'sleep' });
-          return showReply(raw, 'Putting PC to sleep.', true);
-        }
-        if (/(restart|reboot|перезагруз)/.test(f)) {
-          await ctx.run('Restarting PC', 'POST', '/api/power', { action: 'restart' });
-          return showReply(raw, 'Restarting computer.', true);
-        }
-        if (/(shutdown|shut down|turn off pc|turn off computer|power off|выключи компьютер|выключи пк)/.test(f)) {
-          await ctx.run('Shutting down PC', 'POST', '/api/power', { action: 'shutdown' });
-          return showReply(raw, 'Shutting down computer.', true);
-        }
-
-        // 11. Volume
-        if (/(\bmute\b|без звука|выключи звук)/.test(f) && !/(unmute|включи звук)/.test(f)) {
-          if (!st.muted) await ctx.vol('mute');
-          return showReply(raw, 'Muted.', true);
-        }
-        if (/(unmute|включи звук)/.test(f)) {
-          if (st.muted) await ctx.vol('mute');
-          return showReply(raw, 'Unmuted.', true);
-        }
-        if (/(volume|vol|sound|громкост|звук|громче|тише)/.test(f) || /(louder|quieter|turn up|turn down)/.test(f)) {
-          const num = extractNumber(f);
-          if (/(max|full|максимум)/.test(f)) {
-            await ctx.vol('set', 100);
-            return showReply(raw, 'Volume set to 100%.', true);
-          }
-          if (/(half|половина)/.test(f)) {
-            await ctx.vol('set', 50);
-            return showReply(raw, 'Volume set to 50%.', true);
-          }
-          if (num !== null) {
-            const clamped = Math.max(0, Math.min(100, num));
-            await ctx.vol('set', clamped);
-            return showReply(raw, `Volume set to ${clamped}%.`, true);
-          }
-          if (/(up|louder|increase|turn up|higher|громче|прибавь|больше)/.test(f)) {
-            await ctx.vol('up');
-            return showReply(raw, `Volume up (${ctx.getState().volume}%).`, true);
-          }
-          if (/(down|quieter|lower|decrease|turn down|тише|убавь|меньше)/.test(f)) {
-            await ctx.vol('down');
-            return showReply(raw, `Volume down (${ctx.getState().volume}%).`, true);
-          }
-        }
-
-        // 12. Presentation / Slides
-        if (/(next slide|следующий слайд)/.test(f)) {
-          await ctx.run('Next slide', 'POST', '/api/present', { action: 'next' });
-          return showReply(raw, 'Next slide.', true);
-        }
-        if (/(previous slide|prev slide|предыдущий слайд)/.test(f)) {
-          await ctx.run('Prev slide', 'POST', '/api/present', { action: 'prev' });
-          return showReply(raw, 'Previous slide.', true);
-        }
-        if (/(start presentation|start slideshow|начать презентацию)/.test(f)) {
-          await ctx.run('Start presentation', 'POST', '/api/present', { action: 'start' });
-          return showReply(raw, 'Presentation started.', true);
-        }
-        if (/(exit presentation|stop presentation|закрыть презентацию)/.test(f)) {
-          await ctx.run('Exit presentation', 'POST', '/api/present', { action: 'exit' });
-          return showReply(raw, 'Exited presentation.', true);
-        }
-
-        // 13. Media Playback
-        if (/^(play|pause|resume|play pause|stop music|pause music|play music|pause video|play video|resume music|пауза|стоп|воспроизвести|продолжить|поставь на паузу|останови музыку|включи музыку)$/.test(f)) {
-          await ctx.run('Play / Pause', 'POST', '/api/media', { action: 'play_pause' });
-          return showReply(raw, 'Toggled play / pause.', true);
-        }
-        if (/(next track|next song|skip song|skip track|\bskip\b|\bnext\b|следующий|дальше)/.test(f) && !/(slide|слайд)/.test(f)) {
-          await ctx.run('Next track', 'POST', '/api/media', { action: 'next' });
-          return showReply(raw, 'Skipped to next track.', true);
-        }
-        if (/(previous track|previous song|prev track|go back|\bprevious\b|\bprev\b|предыдущий|назад)/.test(f) && !/(slide|слайд)/.test(f)) {
-          await ctx.run('Previous track', 'POST', '/api/media', { action: 'prev' });
-          return showReply(raw, 'Went to previous track.', true);
-        }
-
-        // 13. Beam Message to PC Screen
-        const beamMatch = raw.match(/^(?:beam(?:\s+message)?|send\s+message)\s+(.+)$/i);
-        if (beamMatch && beamMatch[1].trim()) {
-          const text = beamMatch[1].trim();
-          await ctx.run(`Beamed "${text}"`, 'POST', '/api/toast', { message: text, duration: 5 });
-          return showReply(raw, `Beamed: "${text}"`, true);
-        }
-
-        // 14. Type / Dictate text onto PC
-        const typeMatch = raw.match(/^(?:type|write)\s+(.+)$/i);
-        if (typeMatch && typeMatch[1].trim()) {
-          let text = typeMatch[1].trim();
-          let pressEnter = false;
-          if (/\s+and\s+(?:press\s+)?enter$/i.test(text)) {
-            pressEnter = true;
-            text = text.replace(/\s+and\s+(?:press\s+)?enter$/i, '').trim();
-          }
-          await ctx.run('Typed text', 'POST', '/api/keyboard', { text, press_enter: pressEnter });
-          return showReply(raw, `Typed: "${text}"`, true);
-        }
-
-        // 15. Keyboard Shortcuts
-        for (const [re, key, enLabel] of KEY_SHORTCUTS) {
-          if (re.test(f)) {
-            await ctx.run(enLabel, 'POST', '/api/keyboard', { key });
-            return showReply(raw, enLabel, true);
-          }
-        }
-
-        // 16. Mouse & Scroll
-        if (/(scroll down)/.test(f)) {
-          await ctx.run('Scroll down', 'POST', '/api/mouse', { action: 'scroll', delta: -5 });
-          return showReply(raw, 'Scrolled down.', true);
-        }
-        if (/(scroll up)/.test(f)) {
-          await ctx.run('Scroll up', 'POST', '/api/mouse', { action: 'scroll', delta: 5 });
-          return showReply(raw, 'Scrolled up.', true);
-        }
-        if (/(double click)/.test(f)) {
-          await ctx.run('Double click', 'POST', '/api/mouse', { action: 'double_click', button: 'left' });
-          return showReply(raw, 'Double clicked.', true);
-        }
-        if (/(right click)/.test(f)) {
-          await ctx.run('Right click', 'POST', '/api/mouse', { action: 'click', button: 'right' });
-          return showReply(raw, 'Right clicked.', true);
-        }
-        if (/^(click|left click)$/.test(f)) {
-          await ctx.run('Click', 'POST', '/api/mouse', { action: 'click', button: 'left' });
-          return showReply(raw, 'Clicked.', true);
-        }
-
-        // 17. Close or Focus specific open window (e.g. "close Discord", "switch to VS Code")
-        const closeWinMatch = f.match(/^close\s+(.+)$/) || f.match(/^(.+?)\s+close$/);
-        if (closeWinMatch && !/(pc|tab|window)/.test(f)) {
-          const target = stripSuffixes(closeWinMatch[1]);
-          if (target.length >= 2) {
-            const wins = st.mode === 'simulated'
-              ? [{ hwnd: 1, title: 'Google Chrome' }, { hwnd: 2, title: 'VS Code' }, { hwnd: 3, title: 'Spotify' }]
-              : ((await ctx.sendCmd('GET', '/api/windows').catch(() => ({ windows: [] }))).windows || []);
-            const hit = wins.find((w) => fold(w.title).includes(target));
-            if (hit) {
-              await ctx.run(`Closed ${hit.title}`, 'POST', '/api/windows/action', { hwnd: hit.hwnd, action: 'close' });
-              return showReply(raw, `Closed ${hit.title}.`, true);
-            }
-          }
-        }
-        const focusWinMatch = f.match(/^(?:switch to|focus)\s+(.+)$/);
-        if (focusWinMatch) {
-          const target = stripSuffixes(focusWinMatch[1]);
-          if (target.length >= 2) {
-            const wins = st.mode === 'simulated'
-              ? [{ hwnd: 1, title: 'Google Chrome' }, { hwnd: 2, title: 'VS Code' }, { hwnd: 3, title: 'Spotify' }]
-              : ((await ctx.sendCmd('GET', '/api/windows').catch(() => ({ windows: [] }))).windows || []);
-            const hit = wins.find((w) => fold(w.title).includes(target));
-            if (hit) {
-              await ctx.run(`Focused ${hit.title}`, 'POST', '/api/windows/action', { hwnd: hit.hwnd, action: 'focus' });
-              return showReply(raw, `Switched to ${hit.title}.`, true);
-            }
-          }
-        }
-
-        // 18. YouTube search / open
-        if (/(youtube)/.test(f)) {
-          const q = raw
-            .replace(/youtube/gi, ' ')
-            .replace(/(?:^|\s)(?:open|play|search|for|on|in|watch|открой|запусти|найди)(?=\s|$)/gi, ' ')
-            .replace(/\s+/g, ' ')
-            .trim();
-          const url = q ? `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}` : 'https://www.youtube.com';
-          await ctx.run(q ? `YouTube: ${q}` : 'Opened YouTube', 'POST', '/api/open-url', { url });
-          return showReply(raw, q ? `Searching YouTube for "${q}".` : 'Opened YouTube.', true);
-        }
-
-        // 19. Spotify search / open
-        if (/(spotify)/.test(f)) {
-          const q = raw
-            .replace(/spotify/gi, ' ')
-            .replace(/(?:^|\s)(?:open|play|search|for|on|in|открой|запусти|найди)(?=\s|$)/gi, ' ')
-            .replace(/\s+/g, ' ')
-            .trim();
-          if (q) {
-            await ctx.run(`Spotify: ${q}`, 'POST', '/api/open-url', { url: `https://open.spotify.com/search/${encodeURIComponent(q)}` });
-            return showReply(raw, `Searching Spotify for "${q}".`, true);
-          }
-          await ctx.run('Opened Spotify', 'POST', '/api/open-app', { app_id: 'spotify' });
-          return showReply(raw, 'Opened Spotify.', true);
-        }
-
-        // 20. Explicit Google Search
-        const googleMatch =
-          raw.match(/^(?:search(?:\s+google)?(?:\s+for)?|google|найди|поищи|гугл)\s+(.+)$/i);
-        if (googleMatch && googleMatch[1].trim() && !/^open$/i.test(googleMatch[1].trim())) {
-          const q = googleMatch[1].trim();
-          await ctx.run(`Search: ${q}`, 'POST', '/api/open-url', { url: `https://www.google.com/search?q=${encodeURIComponent(q)}` });
-          return showReply(raw, `Searching Google for "${q}".`, true);
-        }
-
-        // 21. Direct URL
-        const urlMatch = raw.match(/\b((?:https?:\/\/)?(?:[a-z0-9-]+\.)+(?:com|org|net|io|app|dev|tv|ai|az|edu|gov)(?:\/\S*)?)\b/i);
-        if (urlMatch) {
-          const targetUrl = urlMatch[1];
-          await ctx.run(`Opened ${targetUrl}`, 'POST', '/api/open-url', { url: targetUrl });
-          return showReply(raw, `Opening ${targetUrl}.`, true);
-        }
-
-        // 22. Open Built-in App, Installed PC App, or Popular Site
-        const wantsOpen =
-          /\b(open|launch|start|run)\b/.test(f) ||
-          /(открой|запусти)/.test(f) ||
-          f.split(' ').length <= 3;
-        if (wantsOpen) {
-          // Built-in apps
-          for (const [re, id, name] of BUILTIN_APP_ALIASES) {
-            if (re.test(f)) {
-              await ctx.run(`Opened ${name}`, 'POST', '/api/open-app', { app_id: id });
-              return showReply(raw, `Opening ${name}.`, true);
-            }
-          }
-          // Popular websites
-          for (const [re, name, url] of POPULAR_SITES) {
-            if (re.test(f)) {
-              await ctx.run(`Opened ${name}`, 'POST', '/api/open-url', { url });
-              return showReply(raw, `Opening ${name}.`, true);
-            }
-          }
-          // Dynamic installed PC apps
-          const candidate = normApp(stripSuffixes(f));
-          if (candidate.length >= 2) {
-            const apps = await ctx.ensureInstalledApps();
-            const exact = apps.find((a) => normApp(a.name) === candidate);
-            const partial = exact || apps.find((a) => {
-              const nk = normApp(a.name);
-              return nk.includes(candidate) || (candidate.length >= 4 && candidate.includes(nk) && nk.length >= 3);
-            });
-            if (partial) {
-              await ctx.run(`Opened ${partial.name}`, 'POST', '/api/open-app', { app_id: partial.id });
-              return showReply(raw, `Opening ${partial.name}.`, true);
-            }
-          }
-        }
-
-        // 23. Unrecognized speech: NEVER hijack PC with random Google searches!
-        if (opts && opts.silentMiss) return false;
-        showReply(
-          raw,
-          `Didn't catch a command: “${raw}”. Pick your spoken language above, or say “Google ${raw}” to search.`,
-          false
-        );
-        return false;
-      } catch (err) {
-        showReply(raw, err?.message || 'Command failed.', false);
-        return true;
+      // Fast Tier 1 check first (0-3ms!)
+      const localQuick = E.parseLocal(raw, localCtx);
+      if (localQuick.actions.length > 0 && localQuick.unresolved.length === 0) {
+        return await executePlan(localQuick.actions, raw, 'local', '');
       }
-    }
 
-    let commitTimer = null;
+      // If silentMiss is set (trying non-final speech alternatives), wait for the best alternative before calling AI
+      if (opts && opts.silentMiss) return false;
+
+      // Escalate to Tier 2 (On-device Gemini Nano) -> Tier 3 (Free Cloud AI) when enabled
+      if (aiEnabled) {
+        setOrbState('thinking', getCopy().aiThinking);
+        const openWindows = await fetchOpenWindowsSafe();
+        const relayBase = ctx.getRelayBase ? ctx.getRelayBase() : 'https://remoteit-relay.cloud.run';
+        const aiPlan = await E.planVoiceCommand(raw, {
+          context: { ...localCtx, openWindows },
+          aiEnabled: true,
+          lang: resolveLangCode(lang),
+          ctxSummary: buildPcContextSummary(installedApps, openWindows),
+          provider: aiProvider !== 'auto' ? aiProvider : '',
+          apiKey: aiProvider !== 'auto' ? aiApiKey : '',
+          relayBase,
+        });
+
+        if (aiPlan && (aiPlan.actions.length > 0 || aiPlan.reply)) {
+          if (aiPlan.actions.length > 0) {
+            return await executePlan(aiPlan.actions, raw, aiPlan.engine, aiPlan.reply);
+          }
+          pushHistory(raw);
+          showReply(raw, aiPlan.reply, true, { steps: [{ ok: true, text: 'AI reply' }], engine: aiPlan.engine });
+          return true;
+        }
+      }
+
+      // Partial local fallback if AI was disabled/offline
+      if (localQuick.actions.length > 0) {
+        return await executePlan(localQuick.actions, raw, 'local', '');
+      }
+
+      showReply(raw, getCopy().unknown(raw), false);
+      return false;
+    }
 
     function stopListening() {
       clearTimeout(commitTimer);
+      clearTimeout(autoListenTimer);
       commitTimer = null;
       if (rec) {
         const oldRec = rec;
@@ -864,10 +1025,12 @@
       try { window.speechSynthesis?.cancel(); } catch {}
       clearTimeout(resetTimer);
       clearTimeout(commitTimer);
+      clearTimeout(autoListenTimer);
       commitTimer = null;
       lastTranscript = '';
       if ($('mVoiceTranscript')) { $('mVoiceTranscript').textContent = ''; $('mVoiceTranscript').hidden = true; }
-      if ($('mVoiceReply')) { $('mVoiceReply').textContent = ''; $('mVoiceReply').hidden = true; }
+      if ($('mVoiceReply') && !pendingConfirm) { $('mVoiceReply').textContent = ''; $('mVoiceReply').hidden = true; }
+      if (!pendingConfirm) renderStepPills([], 'local');
 
       const currentRec = new SR();
       rec = currentRec;
@@ -887,6 +1050,8 @@
         commitTimer = null;
         if (rec === currentRec) rec = null;
         try { currentRec.abort(); } catch {}
+
+        // Try fast local match across all alternatives first
         for (let i = 0; i < unique.length; i++) {
           const isLast = i === unique.length - 1;
           const matched = await matchAndExecute(unique[i], { silentMiss: !isLast });
@@ -894,7 +1059,6 @@
         }
       };
 
-      // Optimistic instant listening state right on tap
       ctx.vibe(10);
       setOrbState('listening');
 
@@ -938,7 +1102,6 @@
         }
         if (live) {
           clearTimeout(commitTimer);
-          // Let native isFinal handle normal speech; only auto-commit after 1150ms of silence if browser stalls
           commitTimer = setTimeout(() => commitNow(lastAlts.length ? lastAlts : [lastTranscript]), 1150);
         }
       };
@@ -994,15 +1157,15 @@
       if (ctx.onOpenChange) ctx.onOpenChange(true);
 
       syncUiLanguage();
+      clearPendingConfirm();
+      if ($('mVoiceAiPanel')) $('mVoiceAiPanel').hidden = true;
 
-      // Start listening synchronously inside the user tap gesture (0ms delay + iOS Safari friendly!)
       if (autoListen && SR) {
         startListening();
       } else {
         setOrbState('idle');
       }
 
-      // Mount CrystalizedBall immediately with pinned 7000 particles and fast intro
       if (!ball && window.mountCrystalizedBall && $('mVoiceBallMount')) {
         ball = window.mountCrystalizedBall($('mVoiceBallMount'), {
           ...(ORB_STATES[state] || ORB_STATES.idle),
@@ -1015,7 +1178,6 @@
         ball.update({ ...(ORB_STATES[state] || ORB_STATES.idle), paused: false });
       }
 
-      // Preload installed PC apps in background
       ctx.ensureInstalledApps().catch(() => {});
     }
 
@@ -1023,7 +1185,9 @@
       if (!isOpen) return;
       isOpen = false;
       stopListening();
+      clearPendingConfirm();
       clearTimeout(resetTimer);
+      clearTimeout(autoListenTimer);
       clearInterval(pulseInterval);
       try { window.speechSynthesis?.cancel(); } catch {}
       const overlay = $('mVoiceOverlay');
@@ -1047,8 +1211,48 @@
       syncUiLanguage();
       ctx.toast(ttsEnabled ? getCopy().ttsOn : getCopy().ttsOff);
     });
+    $('mVoiceAutoBtn')?.addEventListener('click', () => {
+      handsFree = !handsFree;
+      try { localStorage.setItem(AUTO_STORAGE_KEY, handsFree ? '1' : '0'); } catch {}
+      ctx.vibe(6);
+      syncUiLanguage();
+      ctx.toast(handsFree ? getCopy().autoOn : getCopy().autoOff);
+    });
+    $('mVoiceAiBtn')?.addEventListener('click', () => {
+      const panel = $('mVoiceAiPanel');
+      if (!panel) return;
+      panel.hidden = !panel.hidden;
+      ctx.vibe(6);
+    });
+    $('mVoiceAiToggle')?.addEventListener('change', (e) => {
+      aiEnabled = Boolean(e.target.checked);
+      try { localStorage.setItem(AI_MODE_STORAGE_KEY, aiEnabled ? '1' : '0'); } catch {}
+      syncUiLanguage();
+    });
+    $('mVoiceAiProvider')?.addEventListener('change', (e) => {
+      aiProvider = e.target.value || 'auto';
+      try { localStorage.setItem(AI_PROV_STORAGE_KEY, aiProvider); } catch {}
+      syncUiLanguage();
+    });
+    $('mVoiceAiKey')?.addEventListener('input', (e) => {
+      aiApiKey = String(e.target.value || '').trim();
+      try { localStorage.setItem(AI_KEY_STORAGE_KEY, aiApiKey); } catch {}
+    });
+    $('mVoiceConfirmYes')?.addEventListener('click', () => {
+      if (!pendingConfirm) return;
+      const p = pendingConfirm;
+      clearPendingConfirm();
+      stopListening();
+      setOrbState('thinking');
+      executePlan(p.actions, p.raw, p.engine, p.replyHint, true);
+    });
+    $('mVoiceConfirmNo')?.addEventListener('click', () => {
+      clearPendingConfirm();
+      stopListening();
+      showReply('', getCopy().cancelled, true);
+    });
     $('mVoiceLangSel')?.addEventListener('change', (e) => {
-      const next = e.target.value || 'auto';
+      const next = e.target.value || DEFAULT_LANG;
       const wasListening = state === 'listening';
       if (wasListening) stopListening();
       lang = next;
@@ -1057,12 +1261,15 @@
       syncUiLanguage();
       if (wasListening) setTimeout(startListening, 120);
     });
-    $('mVoiceChips')?.addEventListener('click', (e) => {
+    const onChipClick = (e) => {
       const chip = e.target.closest('[data-vchip]');
       if (!chip) return;
       if (state === 'listening') stopListening();
+      if ($('mVoiceAiPanel')) $('mVoiceAiPanel').hidden = true;
       matchAndExecute(chip.dataset.vchip);
-    });
+    };
+    $('mVoiceChips')?.addEventListener('click', onChipClick);
+    $('mVoiceHistory')?.addEventListener('click', onChipClick);
     $('mVoiceForm')?.addEventListener('submit', (e) => {
       e.preventDefault();
       const inp = $('mVoiceInput');
@@ -1070,6 +1277,7 @@
       if (!val) return;
       inp.value = '';
       if (state === 'listening') stopListening();
+      if ($('mVoiceAiPanel')) $('mVoiceAiPanel').hidden = true;
       matchAndExecute(val);
     });
     window.addEventListener('keydown', (e) => {

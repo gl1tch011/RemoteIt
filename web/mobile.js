@@ -1119,7 +1119,7 @@
     toast('Snapshot saved');
   });
 
-  // Voice Control (Siri-like TR / EN Assistant with CrystalizedBall)
+  // Voice Control (Advanced Hybrid AI Multilingual Assistant with CrystalizedBall)
   let voiceAssistant = null;
   if (typeof window.createVoiceAssistant === 'function') {
     voiceAssistant = window.createVoiceAssistant({
@@ -1145,6 +1145,28 @@
         if (!installedAppsLoaded) await loadInstalledApps(false);
         return installedApps;
       },
+      switchTab: (tabName) => {
+        const btn = $('mTabs')?.querySelector(`[data-mtab="${tabName}"]`);
+        if (btn) btn.click();
+      },
+      openDeck: (fromHistory) => {
+        if (typeof openDeck === 'function') openDeck(fromHistory);
+      },
+      captureScreen: async () => {
+        if (typeof captureScreen === 'function') await captureScreen(false);
+      },
+      snapWebcam: async () => {
+        $('mSnapCamBtn')?.click();
+      },
+      getMacros: () => (typeof macros !== 'undefined' && Array.isArray(macros) ? macros : []),
+      getWolMac: () => {
+        try {
+          return ($('mWolInput')?.value || localStorage.getItem('remoteit_wol_mac') || '').trim();
+        } catch {
+          return ($('mWolInput')?.value || '').trim();
+        }
+      },
+      getRelayBase: () => st.relayUrl || DEFAULT_RELAY,
       vibe,
       toast,
     });
@@ -2760,11 +2782,21 @@
   }
   renderApps();
   renderMacros();
-  render();
-  if (st.mode === 'wan') openWs().catch(() => {});
-
-  const code = new URLSearchParams(location.search).get('code');
-  if (code) {
-    codeSlots.setValue(code, true);
+  const qsParams = new URLSearchParams(location.search);
+  if (qsParams.get('demo') === '1') {
+    st.mode = 'simulated';
+    st.pin = st.demoCode;
+    st.hostname = 'DEMO-PC';
+    st.monitorCount = 2;
+    st.monitorIndex = 1;
+    st.paired = true;
+    render();
+  } else {
+    render();
+    if (st.mode === 'wan') openWs().catch(() => {});
+    const code = qsParams.get('code');
+    if (code) {
+      codeSlots.setValue(code, true);
+    }
   }
 })();
