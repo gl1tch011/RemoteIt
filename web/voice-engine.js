@@ -4,7 +4,7 @@
  *
  * Tier 1 (~1-3ms, 100% free, offline):
  *   Multilingual Semantic NLU + Compound Multi-Step Planner + Fuzzy Matcher + Context Memory
- *   Supports Azerbaijani (az-AZ), Turkish (tr-TR), English (en-US), Russian (ru-RU), and mixed phrasing.
+ *   Supports English (en-US), Russian (ru-RU), and mixed phrasing.
  * Tier 2 (0ms network, 100% free, private):
  *   On-Device Browser AI (Chrome Built-in Gemini Nano LanguageModel API when available).
  * Tier 3 (~250ms, 100% free fallback):
@@ -23,7 +23,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : window, function () {
   'use strict';
 
-  const SUPPORTED_LANGS = new Set(['az-AZ', 'tr-TR', 'en-US', 'ru-RU']);
+  const SUPPORTED_LANGS = new Set(['en-US', 'ru-RU']);
 
   // Actions that require user tap or voice confirmation before executing
   const DESTRUCTIVE_ACTIONS = new Set([
@@ -117,19 +117,14 @@
     'switch_audio_next',
   ]);
 
-  // Fold Latin + AZ/TR diacritics while preserving Cyrillic cleanly
+  // Fold Latin diacritics while preserving Cyrillic cleanly
   function fold(str) {
     return String(str || '')
-      .replace(/İ/g, 'i')
-      .replace(/I/g, 'i')
       .toLowerCase()
-      .replace(/[əä]/g, 'e')
-      .replace(/[ıİ]/g, 'i')
+      .replace(/ä/g, 'e')
       .replace(/[öóòôõ]/g, 'o')
       .replace(/[üúùû]/g, 'u')
-      .replace(/[ş]/g, 's')
-      .replace(/[ç]/g, 'c')
-      .replace(/[ğ]/g, 'g')
+      .replace(/ç/g, 'c')
       .replace(/[éèêë]/g, 'e')
       .replace(/[áàâã]/g, 'a')
       .replace(/[íìîï]/g, 'i')
@@ -208,19 +203,13 @@
     return best ? { item: best, score: bestScore } : null;
   }
 
-  // Multilingual spoken number dictionary (AZ, TR, EN, RU)
+  // Multilingual spoken number dictionary (EN, RU)
   const WORD_NUMS = {
     // EN
     zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7,
     eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, fifteen: 15,
     twenty: 20, twentyfive: 25, thirty: 30, forty: 40, fifty: 50,
     sixty: 60, seventy: 70, eighty: 80, ninety: 90, hundred: 100, half: 50,
-    // AZ / TR (folded)
-    sifir: 0, bir: 1, birinci: 1, iki: 2, ikinci: 2, uc: 3, ucuncu: 3,
-    dord: 4, dort: 4, bes: 5, alti: 6, yeddi: 7, yedi: 7, sekkiz: 8, sekiz: 8,
-    doqquz: 9, dokuz: 9, on: 10, onbes: 15, iyirmi: 20, yirmi: 20,
-    otuz: 30, qirx: 40, kirk: 40, elli: 50, altmis: 60, yetmis: 70,
-    seksen: 80, doxsan: 90, doksan: 90, yuz: 100, yarim: 50, yari: 50,
     // RU (folded)
     'ноль': 0, 'один': 1, 'первый': 1, 'два': 2, 'второй': 2, 'три': 3, 'третий': 3,
     'четыре': 4, 'пять': 5, 'шесть': 6, 'семь': 7, 'восемь': 8, 'девять': 9,
@@ -230,7 +219,7 @@
   };
 
   function extractNumber(folded) {
-    const m = folded.match(/(?:^|\s|[^\d])(\d{1,4})(?:\s*%|\b|-?(?:ci|cu|uncu|inci|ncu)?)/);
+    const m = folded.match(/(?:^|\s|[^\d])(\d{1,4})(?:\s*%|\b)/);
     if (m) return Number(m[1]);
     const tokens = folded.split(/[^a-z0-9а-я]+/).filter(Boolean);
     for (let i = 0; i < tokens.length; i++) {
@@ -246,112 +235,112 @@
   }
 
   function extractDurationSeconds(folded) {
-    if (/(half an? hour|yarim saat|полчаса)/.test(folded)) return 1800;
-    if (/(quarter of an hour|15 deqiqe|15 dakika|четверть часа)/.test(folded)) return 900;
+    if (/(half an? hour|полчаса)/.test(folded)) return 1800;
+    if (/(quarter of an hour|четверть часа)/.test(folded)) return 900;
     const num = extractNumber(folded);
-    if (/(an hour|one hour|bir saat|1 saat|через час|один час)/.test(folded) && (num === null || num === 1)) {
+    if (/(an hour|one hour|через час|один час)/.test(folded) && (num === null || num === 1)) {
       return 3600;
     }
     if (num === null) return null;
-    if (/(hour|hr|hrs|saat|час)/.test(folded)) return Math.min(86400, Math.max(5, num * 3600));
-    if (/(sec|second|seconds|saniye|san|секунд)/.test(folded)) return Math.min(86400, Math.max(5, num));
-    if (/(min|minute|minutes|deqiqe|deq|dakika|dk|минут)/.test(folded)) return Math.min(86400, Math.max(5, num * 60));
+    if (/(hour|hr|hrs|час)/.test(folded)) return Math.min(86400, Math.max(5, num * 3600));
+    if (/(sec|second|seconds|секунд)/.test(folded)) return Math.min(86400, Math.max(5, num));
+    if (/(min|minute|minutes|минут)/.test(folded)) return Math.min(86400, Math.max(5, num * 60));
     return Math.min(86400, Math.max(5, num * 60));
   }
 
   const wb = (pat) => new RegExp(`(?:^|[\\s,.;:!?])(${pat})(?=$|[\\s,.;:!?])`, 'i');
 
   const POPULAR_SITES = [
-    [wb('youtube|yutub|ютуб'), 'YouTube', 'https://www.youtube.com'],
-    [wb('google|quql|гугл'), 'Google', 'https://www.google.com'],
-    [wb('github|githab|гитхаб'), 'GitHub', 'https://github.com'],
+    [wb('youtube|ютуб'), 'YouTube', 'https://www.youtube.com'],
+    [wb('google|гугл'), 'Google', 'https://www.google.com'],
+    [wb('github|гитхаб'), 'GitHub', 'https://github.com'],
     [wb('gmail|mail|почта'), 'Gmail', 'https://mail.google.com'],
-    [wb('whatsapp|vatsap|ватсап'), 'WhatsApp', 'https://web.whatsapp.com'],
+    [wb('whatsapp|ватсап'), 'WhatsApp', 'https://web.whatsapp.com'],
     [wb('instagram|insta|инстаграм|инста'), 'Instagram', 'https://www.instagram.com'],
     [wb('netflix|нетфликс'), 'Netflix', 'https://www.netflix.com'],
-    [wb('twitch|tvic|твич'), 'Twitch', 'https://www.twitch.tv'],
+    [wb('twitch|твич'), 'Twitch', 'https://www.twitch.tv'],
     [wb('chatgpt|chat gpt|чат гпт|чатгпт'), 'ChatGPT', 'https://chatgpt.com'],
     [wb('twitter|x\\.com|твиттер'), 'X', 'https://x.com'],
     [wb('reddit|реддит'), 'Reddit', 'https://www.reddit.com'],
-    [wb('wikipedia|wiki|vikipediya|vikipedi|википеди[яию]?|вики'), 'Wikipedia', 'https://www.wikipedia.org'],
+    [wb('wikipedia|wiki|википеди[яию]?|вики'), 'Wikipedia', 'https://www.wikipedia.org'],
     [wb('linkedin|линкедин'), 'LinkedIn', 'https://www.linkedin.com'],
-    [wb('telegram web|teleqram web'), 'Telegram Web', 'https://web.telegram.org'],
+    [wb('telegram web'), 'Telegram Web', 'https://web.telegram.org'],
     [wb('tiktok|тикток'), 'TikTok', 'https://www.tiktok.com'],
   ];
 
   const BUILTIN_APP_ALIASES = [
-    [wb('chrome|xrom|browser|brauzer|tarayici|хром|браузер'), 'chrome', 'Chrome'],
-    [wb('vs ?code|vskod|visual studio code|визуал студио|вс код'), 'vscode', 'VS Code'],
-    [wb('terminal|cmd|powershell|konsol|терминал|консоль'), 'terminal', 'Terminal'],
-    [wb('spotify|spoti|спотифай|споти'), 'spotify', 'Spotify'],
-    [wb('discord|diskord|дискорд'), 'discord', 'Discord'],
-    [wb('calculator|kalkulyator|hesap makinesi|калькулятор'), 'calculator', 'Calculator'],
-    [wb('notepad|notes|qeydler|not defteri|блокнот|заметки'), 'notes', 'Notes'],
-    [wb('files|explorer|fayllar|dosyalar|проводник|файлы'), 'files', 'Files'],
+    [wb('chrome|browser|хром|браузер'), 'chrome', 'Chrome'],
+    [wb('vs ?code|visual studio code|визуал студио|вс код'), 'vscode', 'VS Code'],
+    [wb('terminal|cmd|powershell|терминал|консоль'), 'terminal', 'Terminal'],
+    [wb('spotify|спотифай|споти'), 'spotify', 'Spotify'],
+    [wb('discord|дискорд'), 'discord', 'Discord'],
+    [wb('calculator|калькулятор'), 'calculator', 'Calculator'],
+    [wb('notepad|notes|блокнот|заметки'), 'notes', 'Notes'],
+    [wb('files|explorer|проводник|файлы'), 'files', 'Files'],
   ];
 
   const KEY_SHORTCUTS = [
-    [/(screenshot|screen shot|ekran sekli|ekran goruntusu|skrin|скриншот|снимок экрана)/, 'win+shift+s', 'Taking screenshot'],
-    [/(task manager|tapshiriq meneceri|gorev yoneticisi|диспетчер задач)/, 'ctrl+shift+esc', 'Opened Task Manager'],
-    [/(show desktop|minimize all|is masasi|masaustu|hamisini kicilt|рабочий стол|сверни все)/, 'win+d', 'Showing desktop'],
-    [/(quick settings|action center|suretli ayarlar|hizli ayarlar|быстрые настройки)/, 'win+a', 'Opened Quick Settings'],
-    [/(notifications|bildirisler|bildirimler|уведомления)/, 'win+n', 'Opened Notifications'],
-    [/(clipboard history|kopya tarixcesi|pano gecmisi|история буфера)/, 'win+v', 'Opened Clipboard History'],
-    [/(emoji|emoci|эмодзи)/, 'win+.', 'Opened Emoji Picker'],
-    [/(maximize|boyut|tam ekran pencere|разверни окно|максимизир)/, 'win+up', 'Maximized window'],
-    [/(minimize|kicilt|kucult|сверни окно|минимизир)/, 'win+down', 'Minimized window'],
-    [/(snap left|sola yapisdir|sola yasla|влево окно|прикрепи слева)/, 'win+left', 'Snapped window left'],
-    [/(snap right|saga yapisdir|saga yasla|вправо окно|прикрепи справа)/, 'win+right', 'Snapped window right'],
-    [/(new desktop|new virtual desktop|yeni masaustu|yeni is masasi|новый рабочий стол)/, 'ctrl+win+d', 'Created new desktop'],
-    [/(next desktop|novbeti masaustu|sonraki masaustu|следующий рабочий стол)/, 'ctrl+win+right', 'Switched to next desktop'],
-    [/(previous desktop|prev desktop|evvelki masaustu|onceki masaustu|предыдущий рабочий стол)/, 'ctrl+win+left', 'Switched to previous desktop'],
-    [/(alt tab|switch window|pencere deyis|pencere degistir|переключи окно|альт таб)/, 'alt+tab', 'Switched window'],
-    [/(reopen tab|closed tab|bagli tab|kapali sekme|верни вкладку)/, 'ctrl+shift+t', 'Reopened closed tab'],
-    [/(next tab|novbeti tab|sonraki sekme|следующая вкладка)/, 'ctrl+tab', 'Next tab'],
-    [/(close tab|tabi bagla|sekmeyi kapat|закрой вкладку)/, 'ctrl+w', 'Closed tab'],
-    [/(new tab|yeni tab|yeni sekme|новая вкладка)/, 'ctrl+t', 'Opened new tab'],
-    [/(close window|alt f4|pencereni bagla|pencereyi kapat|закрой окно|альт ф4)/, 'alt+f4', 'Closed window'],
-    [/(fullscreen|full screen|tam ekran|полный экран|на весь экран)/, 'f11', 'Toggled fullscreen'],
-    [/(refresh|reload|yenile|обнови|перезагрузи страниц)/, 'f5', 'Refreshed'],
-    [/(zoom in|yaxinlasdir|yakinlastir|приблизь|увеличь масштаб)/, 'ctrl+=', 'Zoomed in'],
-    [/(zoom out|uzaqlasdir|uzaklastir|отдали|уменьши масштаб)/, 'ctrl+-', 'Zoomed out'],
-    [/(find on page|search page|sehifede axtar|sayfada ara|найти на странице)/, 'ctrl+f', 'Opened Find'],
-    [/^(copy|kopyala|скопируй|копировать)$/, 'ctrl+c', 'Copied'],
-    [/^(paste|yapisdir|yapistir|вставь|вставить)$/, 'ctrl+v', 'Pasted'],
-    [/^(undo|geri al|geri qaytar|отмени|отменить)$/, 'ctrl+z', 'Undone'],
-    [/^(redo|ireli al|yeniden et|повтори действие|верни)$/, 'ctrl+y', 'Redone'],
-    [/^(save|yadda saxla|kaydet|сохрани|сохранить)$/, 'ctrl+s', 'Saved'],
-    [/(select all|hamisini sec|hepsini sec|выдели все|выбрать все)/, 'ctrl+a', 'Selected all'],
-    [/(press enter|\benter\b|entere bas|энтер|нажми ввод)/, 'enter', 'Pressed Enter'],
+    [/(screenshot|screen shot|скриншот|снимок экрана)/, 'win+shift+s', 'Taking screenshot'],
+    [/(task manager|диспетчер задач)/, 'ctrl+shift+esc', 'Opened Task Manager'],
+    [/(show desktop|minimize all|рабочий стол|сверни все)/, 'win+d', 'Showing desktop'],
+    [/(quick settings|action center|быстрые настройки)/, 'win+a', 'Opened Quick Settings'],
+    [/(notifications|уведомления)/, 'win+n', 'Opened Notifications'],
+    [/(clipboard history|история буфера)/, 'win+v', 'Opened Clipboard History'],
+    [/(emoji|эмодзи)/, 'win+.', 'Opened Emoji Picker'],
+    [/(maximize|разверни окно|максимизир)/, 'win+up', 'Maximized window'],
+    [/(minimize|сверни окно|минимизир)/, 'win+down', 'Minimized window'],
+    [/(snap left|влево окно|прикрепи слева)/, 'win+left', 'Snapped window left'],
+    [/(snap right|вправо окно|прикрепи справа)/, 'win+right', 'Snapped window right'],
+    [/(new desktop|new virtual desktop|новый рабочий стол)/, 'ctrl+win+d', 'Created new desktop'],
+    [/(next desktop|следующий рабочий стол)/, 'ctrl+win+right', 'Switched to next desktop'],
+    [/(previous desktop|prev desktop|предыдущий рабочий стол)/, 'ctrl+win+left', 'Switched to previous desktop'],
+    [/(alt tab|switch window|переключи окно|альт таб)/, 'alt+tab', 'Switched window'],
+    [/(reopen tab|closed tab|верни вкладку)/, 'ctrl+shift+t', 'Reopened closed tab'],
+    [/(next tab|следующая вкладка)/, 'ctrl+tab', 'Next tab'],
+    [/(close tab|закрой вкладку)/, 'ctrl+w', 'Closed tab'],
+    [/(new tab|новая вкладка)/, 'ctrl+t', 'Opened new tab'],
+    [/(close window|alt f4|закрой окно|альт ф4)/, 'alt+f4', 'Closed window'],
+    [/(fullscreen|full screen|полный экран|на весь экран)/, 'f11', 'Toggled fullscreen'],
+    [/(refresh|reload|обнови|перезагрузи страниц)/, 'f5', 'Refreshed'],
+    [/(zoom in|приблизь|увеличь масштаб)/, 'ctrl+=', 'Zoomed in'],
+    [/(zoom out|отдали|уменьши масштаб)/, 'ctrl+-', 'Zoomed out'],
+    [/(find on page|search page|найти на странице)/, 'ctrl+f', 'Opened Find'],
+    [/^(copy|скопируй|копировать)$/, 'ctrl+c', 'Copied'],
+    [/^(paste|вставь|вставить)$/, 'ctrl+v', 'Pasted'],
+    [/^(undo|отмени|отменить)$/, 'ctrl+z', 'Undone'],
+    [/^(redo|повтори действие|верни)$/, 'ctrl+y', 'Redone'],
+    [/^(save|сохрани|сохранить)$/, 'ctrl+s', 'Saved'],
+    [/(select all|выдели все|выбрать все)/, 'ctrl+a', 'Selected all'],
+    [/(press enter|\benter\b|энтер|нажми ввод)/, 'enter', 'Pressed Enter'],
     [/(escape|\besc\b|эскейп)/, 'esc', 'Pressed Escape'],
-    [/(backspace|sil|бекспейс)/, 'backspace', 'Pressed Backspace'],
+    [/(backspace|бекспейс)/, 'backspace', 'Pressed Backspace'],
   ];
 
-  // Confirmation / Cancellation detection across AZ, TR, EN, RU
+  // Confirmation / Cancellation detection across EN, RU
   function detectConfirmation(raw) {
     const f = fold(raw);
-    if (/^(yes|yeah|yep|confirm|ok|okay|do it|sure|proceed|beli|he|tesdiq|tesdiqle|et|ele|olsun|evet|onayla|tamam|да|подтверждаю|подтверди|выполни|ок)$/.test(f)) {
+    if (/^(yes|yeah|yep|confirm|ok|okay|do it|sure|proceed|да|подтверждаю|подтверди|выполни|ок)$/.test(f)) {
       return 'confirm';
     }
-    if (/^(no|nope|cancel|stop|abort|nevermind|never mind|xeyr|yox|legv|legv et|dayan|hayir|iptal|vazgec|нет|отмена|отмени|не надо|стоп)$/.test(f)) {
+    if (/^(no|nope|cancel|stop|abort|nevermind|never mind|нет|отмена|отмени|не надо|стоп)$/.test(f)) {
       return 'cancel';
     }
     return null;
   }
 
-  // Strip polite wake words & filler phrases across AZ/TR/EN/RU
+  // Strip polite wake words & filler phrases across EN/RU
   function cleanUtterance(raw) {
     return String(raw || '')
       .trim()
-      .replace(/^(?:hey siri|ok google|hey remote|hey pc|salam|merhaba|привет|lütfen|zehmet olmasa|zəhmət olmasa|please|can you|could you|would you|abi|qaqa|dostum)[,\s]+/i, '')
-      .replace(/[,\s]+(?:please|lütfen|zehmet olmasa|zəhmət olmasa|пожалуйста)$/i, '')
+      .replace(/^(?:hey siri|ok google|hey remote|hey pc|привет|please|can you|could you|would you)[,\s]+/i, '')
+      .replace(/[,\s]+(?:please|пожалуйста)$/i, '')
       .trim();
   }
 
   // Strip generic open/close/app verbs to isolate target entity name
   function stripEntityVerbs(f) {
     return f
-      .replace(/\b(open|launch|start|run|close|kill|quit|exit|stop|switch|focus|mute|unmute|the|app|application|program|window|proqram|proqrami|uygulama|uygulamayi|pencere|pencereni|ac|ach|bagla|kapat|baslat|calistir|sustur|sesini|sesi|un|in|ni|nu|yi|yu|du|di|otkroy|zakroy|zapusti|vklyuchi|vyklyuchi|zaglushi|okno|prilozhenie)\b/g, ' ')
+      .replace(/\b(open|launch|start|run|close|kill|quit|exit|stop|switch|focus|mute|unmute|the|app|application|program|window|otkroy|zakroy|zapusti|vklyuchi|vyklyuchi|zaglushi|okno|prilozhenie)\b/g, ' ')
       .replace(/(открой|закрой|запусти|переключись|переключи|фокус|заглуши|включи|выключи|окно|программу|приложение|на|в)/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
@@ -364,13 +353,13 @@
     const f = fold(cleaned);
 
     // Do NOT split if the whole utterance is a free-text payload command
-    if (/^(?:type|write|dictate|yaz|dikte|напиши|напечатай|введи|beam|ekrana yaz|ekranda goster|send message|отправь сообщение|clipboard|kopyala|panoya)\b/.test(f)) {
+    if (/^(?:type|write|dictate|напиши|напечатай|введи|beam|send message|отправь сообщение|clipboard)\b/.test(f)) {
       return [cleaned];
     }
 
-    // Split on explicit separators across EN, AZ, TR, RU without breaking "15 dakika sonra" duration phrases
+    // Split on explicit separators across EN and RU
     const parts = cleaned
-      .split(/(?:\s*[,;]\s*(?:(?:and then|then|after that|və sonra|ve sonra|sonra|bir d[əe]|h[əe]m d[əe]|потом|затем|а также|and|və|ve|и)\s+)?|\s+(?:and then|then|after that|və sonra|ve sonra|bir d[əe]|h[əe]m d[əe]|потом|затем|а также|and|və|ve|и)\s+|(?<!(?:deqiqe|dəqiqə|dakika|saat|saniye|saniyə|deq|dk|san))\s+sonra\s+)/i)
+      .split(/(?:\s*[,;]\s*(?:(?:and then|then|after that|потом|затем|а также|and|и)\s+)?|\s+(?:and then|then|after that|потом|затем|а также|and|и)\s+)/i)
       .map((p) => p.trim())
       .filter(Boolean);
 
@@ -383,9 +372,9 @@
       const next = parts[i + 1];
       if (
         next &&
-        /^(?:play|search|watch|google|youtube|spotify|axtar|qosh|qos|ara|найди|включи)(?:\s|$)/i.test(fold(cur)) &&
-        !/^(?:open|close|set|mute|unmute|turn|switch|lock|sleep|restart|shutdown|volume|brightness|ses|parlaq|ekran|громк|ярк|открой|закрой|выключи|включи|поставь|сделай)/i.test(fold(next)) &&
-        /(?:youtube|spotify|google|yutub|ютуб)/i.test(fold(next))
+        /^(?:play|search|watch|google|youtube|spotify|найди|включи)(?:\s|$)/i.test(fold(cur)) &&
+        !/^(?:open|close|set|mute|unmute|turn|switch|lock|sleep|restart|shutdown|volume|brightness|громк|ярк|открой|закрой|выключи|включи|поставь|сделай)/i.test(fold(next)) &&
+        /(?:youtube|spotify|google|ютуб)/i.test(fold(next))
       ) {
         merged.push(`${cur} and ${next}`);
         i++;
@@ -398,7 +387,7 @@
 
   // Safe arithmetic evaluator for local quick calculations (no eval!)
   function tryEvaluateMath(folded) {
-    const m = folded.match(/(?:calculate|calc|what is|hesabla|hesapla|сколько будет|посчитай)?\s*(-?\d+(?:\.\d+)?)\s*([+\-*/x×÷])\s*(-?\d+(?:\.\d+)?)\s*\??$/);
+    const m = folded.match(/(?:calculate|calc|what is|сколько будет|посчитай)?\s*(-?\d+(?:\.\d+)?)\s*([+\-*/x×÷])\s*(-?\d+(?:\.\d+)?)\s*\??$/);
     if (!m) return null;
     const a = Number(m[1]);
     const op = m[2];
@@ -427,23 +416,23 @@
     const openWindows = context.openWindows || [];
     const macros = context.macros || [];
 
-    const wantsOff = /\b(off|disable|deactivate|turn off|switch off|stop|close|bagla|sondur|kapat|deaktiv)\b|(выключ|отключ|убрать|закрой|останови)/.test(f);
-    const wantsOn = /\b(on|enable|activate|turn on|switch on|start|open|ac|ach|aktiv|qosh|qos|yandir)\b|(включ|активир|открой|запусти)/.test(f);
+    const wantsOff = /\b(off|disable|deactivate|turn off|switch off|stop|close)\b|(выключ|отключ|убрать|закрой|останови)/.test(f);
+    const wantsOn = /\b(on|enable|activate|turn on|switch on|start|open)\b|(включ|активир|открой|запусти)/.test(f);
     const toggleState = wantsOff ? 'off' : wantsOn ? 'on' : 'toggle';
 
-    // 0. Contextual Follow-ups ("biraz da artır", "more", "close it", "again")
-    if (/^(again|repeat|do it again|do that again|tekrarla|yene ele|yene et|bir daha|повтори|еще раз|сделай еще раз)$/.test(f)) {
+    // 0. Contextual Follow-ups ("more", "close it", "again")
+    if (/^(again|repeat|do it again|do that again|повтори|еще раз|сделай еще раз)$/.test(f)) {
       if (context.lastPlan && context.lastPlan.length) {
         return { type: '__repeat__', plan: context.lastPlan };
       }
     }
-    if (/^(close it|close that|onu bagla|bunu bagla|onu kapat|kapat onu|закрой это|закрой его|закрой ее)$/.test(f)) {
+    if (/^(close it|close that|закрой это|закрой его|закрой ее)$/.test(f)) {
       if (context.lastTargetApp) {
         return { type: 'window_close', query: context.lastTargetApp };
       }
       return { type: 'keyboard_key', key: 'alt+f4', label: 'Closed window' };
     }
-    if (/^(more|higher|louder|up|a bit more|biraz da|biraz artir|biraz da artir|daha cox|artir|qaldir|biraz daha|yukselt|еще|прибавь|больше|выше|громче)$/.test(f)) {
+    if (/^(more|higher|louder|up|a bit more|еще|прибавь|больше|выше|громче)$/.test(f)) {
       const delta = extractNumber(f) || 10;
       if (last && last.type && last.type.startsWith('brightness')) {
         return { type: 'brightness_step', delta: Math.abs(delta) };
@@ -453,7 +442,7 @@
       }
       return { type: 'volume_step', delta: Math.abs(delta) };
     }
-    if (/^(less|lower|quieter|down|a bit less|biraz azalt|biraz da azalt|daha az|azalt|endir|asagi|kis|biraz kis|меньше|ниже|тише|убавь)$/.test(f)) {
+    if (/^(less|lower|quieter|down|a bit less|меньше|ниже|тише|убавь)$/.test(f)) {
       const delta = extractNumber(f) || 10;
       if (last && last.type && last.type.startsWith('brightness')) {
         return { type: 'brightness_step', delta: -Math.abs(delta) };
@@ -463,7 +452,7 @@
 
     // 0.5. Exact User Custom Macro Match (takes priority over generic built-ins like "Discord Mute")
     if (macros.length) {
-      const strippedMacro = normKey(f.replace(/\b(run|macro|makro|et|ele|calistir)\b|(запусти|макрос)/g, ' ').trim() || f);
+      const strippedMacro = normKey(f.replace(/\b(run|macro)\b|(запусти|макрос)/g, ' ').trim() || f);
       const exactMacro = macros.find((m) => m && m.label && normKey(m.label) === strippedMacro);
       if (exactMacro) {
         return { type: 'macro_run', label: exactMacro.label, value: exactMacro.value };
@@ -471,16 +460,16 @@
     }
 
     // 1. Greeting, Help, Time, Date, Quick Math
-    if (/^(hello|hi|hey|salam|merhaba|selam|привет|здравствуй)\b/.test(f) && f.split(' ').length <= 3) {
+    if (/^(hello|hi|hey|привет|здравствуй)\b/.test(f) && f.split(' ').length <= 3) {
       return { type: 'local_answer', kind: 'greeting' };
     }
-    if (/(what can you do|help me|commands|ne ede bilirsen|neler ede bilirsen|komek|yardim|ne yapabilirsin|что ты умеешь|помощь|команды)/.test(f)) {
+    if (/(what can you do|help me|commands|что ты умеешь|помощь|команды)/.test(f)) {
       return { type: 'local_answer', kind: 'help' };
     }
-    if (/(what time is it|current time|saat necedir|saat nece|saat kac|который час|сколько времени)/.test(f)) {
+    if (/(what time is it|current time|который час|сколько времени)/.test(f)) {
       return { type: 'local_answer', kind: 'time' };
     }
-    if (/(what date|today'?s date|bugun ayin necesidir|bu gun hansi gundur|bugun gunlerden|какое сегодня число|какая дата)/.test(f)) {
+    if (/(what date|today'?s date|какое сегодня число|какая дата)/.test(f)) {
       return { type: 'local_answer', kind: 'date' };
     }
     const mathRes = tryEvaluateMath(f);
@@ -489,63 +478,63 @@
     }
 
     // 2. Beam Message to PC Screen (explicit prefix)
-    const beamMatch = raw.match(/^(?:beam(?:\s+message)?|send\s+message|show\s+message|ekrana\s+yaz(?:\s+ki)?|ekranda\s+g[oö]st[eə]r|ekrana\s+mesaj|покажи\s+сообщение|отправь\s+сообщение)\s+(.+)$/i);
+    const beamMatch = raw.match(/^(?:beam(?:\s+message)?|send\s+message|show\s+message|покажи\s+сообщение|отправь\s+сообщение)\s+(.+)$/i);
     if (beamMatch && beamMatch[1].trim()) {
       return { type: 'toast_beam', message: beamMatch[1].trim() };
     }
 
     // 3. Clipboard Read / Write
-    if (/(read clipboard|what'?s in clipboard|get clipboard|pc clipboard|kopyalanani oxu|kopyada ne var|panoyu oku|прочитай буфер|что в буфере)/.test(f)) {
+    if (/(read clipboard|what'?s in clipboard|get clipboard|pc clipboard|прочитай буфер|что в буфере)/.test(f)) {
       return { type: 'clipboard_read' };
     }
-    const clipWriteMatch = raw.match(/^(?:copy\s+to\s+(?:pc\s+)?clipboard|send\s+to\s+clipboard|clipboard(?:\s*-?a)?\s+yaz|panoya\s+kopyala|скопируй\s+в\s+буфер)\s+(.+)$/i);
+    const clipWriteMatch = raw.match(/^(?:copy\s+to\s+(?:pc\s+)?clipboard|send\s+to\s+clipboard|скопируй\s+в\s+буфер)\s+(.+)$/i);
     if (clipWriteMatch && clipWriteMatch[1].trim()) {
       return { type: 'clipboard_write', text: clipWriteMatch[1].trim() };
     }
 
     // 4. Dictate / Type text on PC
-    const typeMatch = raw.match(/^(?:type|write|dictate|yaz|klaviaturada\s+yaz|dikte\s+et|напиши|напечатай|введи)\s+(.+)$/i);
-    if (typeMatch && typeMatch[1].trim() && !/^(ekrana|clipboard)/i.test(fold(typeMatch[1]))) {
+    const typeMatch = raw.match(/^(?:type|write|dictate|напиши|напечатай|введи)\s+(.+)$/i);
+    if (typeMatch && typeMatch[1].trim() && !/^clipboard$/i.test(fold(typeMatch[1]))) {
       let text = typeMatch[1].trim();
       let pressEnter = false;
-      if (/\s+(?:and\s+(?:press\s+)?enter|v[əe]\s+enter(?:\s+bas)?|и\s+(?:нажми\s+)?энтер)$/i.test(text)) {
+      if (/\s+(?:and\s+(?:press\s+)?enter|и\s+(?:нажми\s+)?энтер)$/i.test(text)) {
         pressEnter = true;
-        text = text.replace(/\s+(?:and\s+(?:press\s+)?enter|v[əe]\s+enter(?:\s+bas)?|и\s+(?:нажми\s+)?энтер)$/i, '').trim();
+        text = text.replace(/\s+(?:and\s+(?:press\s+)?enter|и\s+(?:нажми\s+)?энтер)$/i, '').trim();
       }
       return { type: 'keyboard_type', text, press_enter: pressEnter };
     }
 
     // 5. Wake-on-LAN
-    if (/(wake pc|wake computer|wake on lan|wol|komputeri oyat|pcni oyat|pc yi ac|bilgisayari uyandir|разбуди пк|разбуди компьютер)/.test(f)) {
+    if (/(wake pc|wake computer|wake on lan|wol|разбуди пк|разбуди компьютер)/.test(f)) {
       return { type: 'wol_wake' };
     }
 
     // 6. Stream Deck & Mobile Tab Navigation
-    if (/(stream ?deck|strim ?dek|стрим ?дек)/.test(f)) {
+    if (/(stream ?deck|стрим ?дек)/.test(f)) {
       return { type: 'open_deck' };
     }
-    if (/(touchpad|pad tab|pad bolme|тачпад)/.test(f) && /(open|go|switch|show|kec|ac|git|открой|перейди)/.test(f)) {
+    if (/(touchpad|pad tab|тачпад)/.test(f) && /(open|go|switch|show|открой|перейди)/.test(f)) {
       return { type: 'switch_tab', tab: 'pad' };
     }
 
     // 7. Live Screen / Webcam Capture
-    if (/(webcam|camera|kamera|vebkam|вебкам|камер)/.test(f) && /(show|open|snap|photo|take|goster|cek|ac|cek|покажи|сними|открой|фото)/.test(f)) {
+    if (/(webcam|camera|вебкам|камер)/.test(f) && /(show|open|snap|photo|take|покажи|сними|открой|фото)/.test(f)) {
       return { type: 'webcam_capture' };
     }
-    if (/(show screen|view screen|live screen|my screen|ekrani goster|ekrana bax|ekrani gor|покажи экран|смотреть экран)/.test(f)) {
+    if (/(show screen|view screen|live screen|my screen|покажи экран|смотреть экран)/.test(f)) {
       return { type: 'screen_capture' };
     }
 
     // 8. Air Laser & Screen Drawing
-    if (/(air laser|\blaser\b|lazer|лазер)/.test(f)) {
+    if (/(air laser|\blaser\b|лазер)/.test(f)) {
       return { type: 'laser_toggle', active: !wantsOff };
     }
-    if (/(clear draw|clear canvas|clear screen draw|cizimi sil|sekli sil|cizimi temizle|очисти рисунок|сотри рисунок)/.test(f)) {
+    if (/(clear draw|clear canvas|clear screen draw|очисти рисунок|сотри рисунок)/.test(f)) {
       return { type: 'draw_clear' };
     }
 
     // 9. Multi-Monitor Switching
-    if (/(monitor|display|ekran|монитор)/.test(f) && /(next|switch|change|novbeti|diger|kec|deyis|degistir|следующий|переключи|\d|birinci|ikinci|ucuncu|первый|второй|третий)/.test(f) && !/(settings|ayar|настройк|brightness|parlaq|яркост|curtain|blackout|qaralt|lock|kilid)/.test(f)) {
+    if (/(monitor|display|монитор)/.test(f) && /(next|switch|change|следующий|переключи|\d|первый|второй|третий)/.test(f) && !/(settings|настройк|brightness|яркост|curtain|blackout|lock)/.test(f)) {
       const num = extractNumber(f);
       if (num !== null && num >= 1 && num <= 8) {
         return { type: 'monitor_set', index: num };
@@ -554,166 +543,166 @@
     }
 
     // 10. Windows / OS System Controls
-    if (/(low battery|battery saver|power saver|energy saver|low power|batareya qenaet|enerji qenaet|pil tasarruf|guc tasarruf|экономия заряда|энергосбережен)/.test(f)) {
+    if (/(low battery|battery saver|power saver|energy saver|low power|экономия заряда|энергосбережен)/.test(f)) {
       return { type: 'system_action', action: 'battery_saver', state: wantsOff ? 'off' : 'on' };
     }
-    if (/(high performance|yuksek performans|yuksek mehsuldarliq|высок(?:ая|ую)\s+производительност)/.test(f)) {
+    if (/(high performance|высок(?:ая|ую)\s+производительност)/.test(f)) {
       return { type: 'system_action', action: 'high_performance', state: 'on' };
     }
-    if (/(balanced mode|balanced power|balansli rejim|dengeli mod|сбалансирован)/.test(f)) {
+    if (/(balanced mode|balanced power|сбалансирован)/.test(f)) {
       return { type: 'system_action', action: 'balanced', state: 'on' };
     }
-    if (/(dark mode|dark theme|qaranliq rejim|qaranliq tema|gece rejimi|karanlik mod|koyu tema|темн(?:ая|ую|ый)\s+тем|темн(?:ый|ую)\s+режим)/.test(f)) {
+    if (/(dark mode|dark theme|темн(?:ая|ую|ый)\s+тем|темн(?:ый|ую)\s+режим)/.test(f)) {
       return { type: 'system_action', action: 'dark_mode', state: wantsOff ? 'off' : 'on' };
     }
-    if (/(light mode|light theme|isiqli rejim|aciq tema|aydinlik mod|acik tema|светл(?:ая|ую|ый)\s+тем|светл(?:ый|ую)\s+режим)/.test(f)) {
+    if (/(light mode|light theme|светл(?:ая|ую|ый)\s+тем|светл(?:ый|ую)\s+режим)/.test(f)) {
       return { type: 'system_action', action: 'dark_mode', state: 'off' };
     }
-    if (/(night light|gece isigi|gece isiq|ночной свет)/.test(f)) {
+    if (/(night light|ночной свет)/.test(f)) {
       return { type: 'system_action', action: 'night_light', state: 'open' };
     }
-    if (/(do not disturb|focus assist|narahat etme|rahatsiz etme|не беспокоить)/.test(f)) {
+    if (/(do not disturb|focus assist|не беспокоить)/.test(f)) {
       return { type: 'system_action', action: 'do_not_disturb', state: 'open' };
     }
-    if (/(airplane mode|ucus rejimi|ucak modu|режим полета|авиарежим)/.test(f)) {
+    if (/(airplane mode|режим полета|авиарежим)/.test(f)) {
       return { type: 'system_action', action: 'airplane_mode', state: 'open' };
     }
-    if (/(wi-?fi|vayfay|вайфай)/.test(f)) {
-      if (/(settings|ayar|parametr|настройк)/.test(f)) {
+    if (/(wi-?fi|вайфай)/.test(f)) {
+      if (/(settings|настройк)/.test(f)) {
         return { type: 'system_action', action: 'settings_wifi', state: 'open' };
       }
       return { type: 'system_action', action: 'wifi', state: toggleState };
     }
-    if (/(bluetooth|blutuz|блютуз)/.test(f)) {
-      if (/(settings|ayar|parametr|настройк)/.test(f)) {
+    if (/(bluetooth|блютуз)/.test(f)) {
+      if (/(settings|настройк)/.test(f)) {
         return { type: 'system_action', action: 'settings_bluetooth', state: 'open' };
       }
       return { type: 'system_action', action: 'bluetooth', state: toggleState };
     }
-    if (/(empty recycle bin|empty trash|clear recycle bin|zibil qutusunu bosalt|cop kutusunu bosalt|очистить корзину|очисти корзину)/.test(f)) {
+    if (/(empty recycle bin|empty trash|clear recycle bin|очистить корзину|очисти корзину)/.test(f)) {
       return { type: 'system_action', action: 'empty_recycle_bin', state: 'open' };
     }
-    if (/(open recycle bin|recycle bin|trash|zibil qutusu|cop kutusu|корзин)/.test(f)) {
+    if (/(open recycle bin|recycle bin|trash|корзин)/.test(f)) {
       return { type: 'system_action', action: 'open_recycle_bin', state: 'open' };
     }
-    if (/(downloads folder|open downloads|yuklemeler|indirilenler|загрузки)/.test(f)) {
+    if (/(downloads folder|open downloads|загрузки)/.test(f)) {
       return { type: 'system_action', action: 'open_downloads', state: 'open' };
     }
-    if (/(documents folder|open documents|senedler|belgeler|документы)/.test(f)) {
+    if (/(documents folder|open documents|документы)/.test(f)) {
       return { type: 'system_action', action: 'open_documents', state: 'open' };
     }
-    if (/(desktop folder|open desktop folder|masaustu qovluq|папка рабочий стол)/.test(f)) {
+    if (/(desktop folder|open desktop folder|папка рабочий стол)/.test(f)) {
       return { type: 'system_action', action: 'open_desktop', state: 'open' };
     }
-    if (/(control panel|idareetme paneli|denetim masasi|панель управления)/.test(f)) {
+    if (/(control panel|панель управления)/.test(f)) {
       return { type: 'system_action', action: 'open_control_panel', state: 'open' };
     }
-    if (/(windows update|sistem yenileme|windows guncelleme|обновление windows)/.test(f)) {
+    if (/(windows update|обновление windows)/.test(f)) {
       return { type: 'system_action', action: 'settings_update', state: 'open' };
     }
-    if (/(hibernate|hibernasiya|hazirda beklet|гибернация)/.test(f)) {
+    if (/(hibernate|гибернация)/.test(f)) {
       return { type: 'system_action', action: 'hibernate', state: 'on' };
     }
-    if (/(battery settings|power settings|batareya ayar|guc ayar|настройки питания)/.test(f)) {
+    if (/(battery settings|power settings|настройки питания)/.test(f)) {
       return { type: 'system_action', action: 'settings_battery', state: 'open' };
     }
-    if (/(display settings|ekran ayar|настройки экрана)/.test(f)) {
+    if (/(display settings|настройки экрана)/.test(f)) {
       return { type: 'system_action', action: 'settings_display', state: 'open' };
     }
-    if (/(sound settings|audio settings|ses ayar|настройки звука)/.test(f)) {
+    if (/(sound settings|audio settings|настройки звука)/.test(f)) {
       return { type: 'system_action', action: 'settings_sound', state: 'open' };
     }
-    if (/(open settings|windows settings|\bsettings\b|ayarlar|parametrler|настройки)/.test(f) && !/(quick|suretli|hizli|быстрые)/.test(f)) {
+    if (/(open settings|windows settings|\bsettings\b|настройки)/.test(f) && !/(quick|быстрые)/.test(f)) {
       return { type: 'system_action', action: 'settings', state: 'open' };
     }
 
     // 11. Audio Output Devices (specific device by name OR next device OR list)
-    if (/(list audio|audio devices|ses cihazlari|аудио устройства)/.test(f)) {
+    if (/(list audio|audio devices|аудио устройства)/.test(f)) {
       return { type: 'audio_list' };
     }
-    if (/(switch audio|switch output|change audio|audio output|ses cixisi|sesi deyis|ses degistir|переключи звук|смени звук)/.test(f)) {
+    if (/(switch audio|switch output|change audio|audio output|переключи звук|смени звук)/.test(f)) {
       const devHint = f.match(/(?:to|на)\s+(.+)$/);
       if (devHint && devHint[1].trim().length >= 2) {
         return { type: 'audio_switch_device', query: devHint[1].trim() };
       }
       return { type: 'audio_switch_next' };
     }
-    if (/(headphones|headset|earbuds|airpods|qulaqliq|qulaqliga|kulaklik|kulakliga|наушник)/.test(f) && /(switch|use|kec|gec|bagla|переключи|на)/.test(f)) {
+    if (/(headphones|headset|earbuds|airpods|наушник)/.test(f) && /(switch|use|переключи|на)/.test(f)) {
       return { type: 'audio_switch_device', query: 'headphone' };
     }
-    if (/(speakers|speaker|dinamik|dinamike|hoparlor|колонк|динамик)/.test(f) && /(switch|use|kec|gec|переключи|на)/.test(f)) {
+    if (/(speakers|speaker|колонк|динамик)/.test(f) && /(switch|use|переключи|на)/.test(f)) {
       return { type: 'audio_switch_device', query: 'speaker' };
     }
 
     // 12. System Status & Now Playing
-    if (/(what'?s playing|now playing|current song|which song|ne oxuyur|hansi mahni|ne caliyor|hangi sarki|что играет|какая песня)/.test(f)) {
+    if (/(what'?s playing|now playing|current song|which song|что играет|какая песня)/.test(f)) {
       return { type: 'now_playing' };
     }
-    if (/(system status|pc status|battery level|cpu temp|gpu temp|temperature|\bstatus\b|sistem statusu|veziyyet|batareya nece|temperatur|istilik|sistem durumu|pil durumu|статус|состояние|заряд|батарея|температур)/.test(f)) {
+    if (/(system status|pc status|battery level|cpu temp|gpu temp|temperature|\bstatus\b|статус|состояние|заряд|батарея|температур)/.test(f)) {
       return { type: 'system_status' };
     }
 
     // 13. Cancel Power Timer
-    if (/(cancel timer|stop timer|abort shutdown|taymeri legv|taymeri dayandir|zamanlayiciyi iptal|отмени таймер|останови таймер)/.test(f)) {
+    if (/(cancel timer|stop timer|abort shutdown|отмени таймер|останови таймер)/.test(f)) {
       return { type: 'cancel_timer' };
     }
 
     // 14. Scheduled Power Timer
-    const hasDelay = /(\bin\s+\d|\bin\s+one|\bin\s+half|\bin\s+an\s+hour|minute|min\b|hour|second|deqiqe|deq|saat|saniye|dakika|sonra|yarim|через|минут|час|секунд)/.test(f);
-    if (hasDelay && /(shutdown|shut down|turn off|power off|restart|reboot|sleep|sondur|bagla|yeniden baslat|yuxu|kapat|uyku|выключ|перезагруз|сон|усыпи)/.test(f)) {
+    const hasDelay = /(\bin\s+\d|\bin\s+one|\bin\s+half|\bin\s+an\s+hour|minute|min\b|hour|second|через|минут|час|секунд)/.test(f);
+    if (hasDelay && /(shutdown|shut down|turn off|power off|restart|reboot|sleep|выключ|перезагруз|сон|усыпи)/.test(f)) {
       const secs = extractDurationSeconds(f);
       if (secs && secs >= 5) {
         let act = 'shutdown';
-        if (/(restart|reboot|yeniden baslat|перезагруз)/.test(f)) act = 'restart';
-        else if (/(sleep|yuxu|uyku|сон|усыпи)/.test(f)) act = 'sleep';
+        if (/(restart|reboot|перезагруз)/.test(f)) act = 'restart';
+        else if (/(sleep|сон|усыпи)/.test(f)) act = 'sleep';
         return { type: 'power_timer', action: act, seconds: secs };
       }
     }
 
     // 15. Pomodoro / Focus Timer
-    if (/(pomodoro|focus timer|deep work|fokus taymer|odaklan|fasile|mola|\bbreak\b|помодоро|фокус)/.test(f)) {
-      if (/(stop|cancel|dayandir|legv|durdur|iptal|стоп|отмен)/.test(f)) {
+    if (/(pomodoro|focus timer|deep work|\bbreak\b|помодоро|фокус)/.test(f)) {
+      if (/(stop|cancel|стоп|отмен)/.test(f)) {
         return { type: 'pomodoro_stop' };
       }
-      const isBreak = /(break|fasile|mola|перерыв)/.test(f);
+      const isBreak = /(break|перерыв)/.test(f);
       const mins = extractNumber(f) || (isBreak ? 5 : 25);
       return { type: 'pomodoro_start', minutes: Math.max(1, Math.min(180, mins)), label: isBreak ? 'BREAK' : 'FOCUS' };
     }
 
     // 16. Quick Scenes (Cinema, Sleep 30m, Boss Key)
-    if (/(cinema mode|movie mode|kino rejimi|film rejimi|sinema modu|режим кино|кино)/.test(f)) {
+    if (/(cinema mode|movie mode|режим кино|кино)/.test(f)) {
       return { type: 'scene', scene: 'cinema' };
     }
-    if (/(sleep scene|good ?night|gecen xeyre|geceniz xeyre|iyi geceler|спокойной ночи)/.test(f)) {
+    if (/(sleep scene|good ?night|спокойной ночи)/.test(f)) {
       return { type: 'scene', scene: 'sleep' };
     }
-    if (/(boss key|panic mode|hide everything|panika|hamisini gizlet|her seyi gizle|скрыть все|паника|босс)/.test(f)) {
+    if (/(boss key|panic mode|hide everything|скрыть все|паника|босс)/.test(f)) {
       return { type: 'scene', scene: 'panic' };
     }
 
     // 17. Screen Curtain / Blackout
-    if (/(blackout|black out|screen curtain|turn off screen|ekrani qaralt|ekrani sondur|ekrani karart|ekrani kapat|выключи экран|погаси экран|затемни экран)/.test(f)) {
+    if (/(blackout|black out|screen curtain|turn off screen|выключи экран|погаси экран|затемни экран)/.test(f)) {
       return { type: 'blackout', active: true };
     }
-    if (/(wake screen|turn on screen|unblackout|ekrani ac|ekrani yandir|ekrani uyandir|включи экран|разбуди экран)/.test(f)) {
+    if (/(wake screen|turn on screen|unblackout|включи экран|разбуди экран)/.test(f)) {
       return { type: 'blackout', active: false };
     }
 
     // 18. Brightness
-    if (/(brightness|parlaqliq|parlaqlig|parlaklik|parlaklig|isiq|isig|яркост)/.test(f)) {
+    if (/(brightness|яркост)/.test(f)) {
       const num = extractNumber(f);
-      if (/(max|full|maksimum|en cox|en yuksek|максимум)/.test(f)) return { type: 'brightness_set', level: 100 };
-      if (/(min|minimum|en az|en asagi|минимум)/.test(f)) return { type: 'brightness_set', level: 10 };
-      if (/(half|yari|yarim|половина)/.test(f)) return { type: 'brightness_set', level: 50 };
-      if (/(up|higher|brighter|increase|artir|qaldir|yukselt|ac|больше|выше|ярче|прибавь)/.test(f)) {
-        return num !== null && /(by|qeder|на)/.test(f)
+      if (/(max|full|максимум)/.test(f)) return { type: 'brightness_set', level: 100 };
+      if (/(min|minimum|минимум)/.test(f)) return { type: 'brightness_set', level: 10 };
+      if (/(half|половина)/.test(f)) return { type: 'brightness_set', level: 50 };
+      if (/(up|higher|brighter|increase|больше|выше|ярче|прибавь)/.test(f)) {
+        return num !== null && /(by|на)/.test(f)
           ? { type: 'brightness_step', delta: Math.min(50, Math.max(5, num)) }
           : num !== null
             ? { type: 'brightness_set', level: Math.max(5, Math.min(100, num)) }
             : { type: 'brightness_step', delta: 15 };
       }
-      if (/(down|lower|dim|decrease|azalt|endir|kis|dusur|tutqun|меньше|ниже|темнее|убавь)/.test(f)) {
-        return num !== null && /(by|qeder|на)/.test(f)
+      if (/(down|lower|dim|decrease|меньше|ниже|темнее|убавь)/.test(f)) {
+        return num !== null && /(by|на)/.test(f)
           ? { type: 'brightness_step', delta: -Math.min(50, Math.max(5, num)) }
           : num !== null
             ? { type: 'brightness_set', level: Math.max(5, Math.min(100, num)) }
@@ -725,39 +714,38 @@
     }
 
     // 19. Immediate Power (Lock / Sleep / Restart / Shutdown)
-    if (/(\block\b|lock pc|lock screen|lock computer|kilidle|ekrani kilidle|komputeri kilidle|kilitle|ekrani kilitle|заблокир|блокировка)/.test(f)) {
+    if (/(\block\b|lock pc|lock screen|lock computer|заблокир|блокировка)/.test(f)) {
       return { type: 'power', action: 'lock' };
     }
-    if (/(put pc to sleep|sleep pc|sleep computer|\bsleep\b|yuxuya ver|yuxu rejimi|uyku modu|uyut|спящий режим|усыпи)/.test(f)) {
+    if (/(put pc to sleep|sleep pc|sleep computer|\bsleep\b|спящий режим|усыпи)/.test(f)) {
       return { type: 'power', action: 'sleep' };
     }
-    if (/(restart|reboot|yeniden baslat|restart ver|perezaqruz|перезагруз)/.test(f)) {
+    if (/(restart|reboot|перезагруз)/.test(f)) {
       return { type: 'power', action: 'restart' };
     }
-    if (/(shutdown|shut down|turn off pc|turn off computer|power off|komputeri sondur|pcni sondur|komputeri bagla|bilgisayari kapat|выключи компьютер|выключи пк)/.test(f)) {
+    if (/(shutdown|shut down|turn off pc|turn off computer|power off|выключи компьютер|выключи пк)/.test(f)) {
       return { type: 'power', action: 'shutdown' };
     }
 
-    // 20. Per-App Audio Mixer ("Mute Discord", "Spotify volume 30", "Discordun sesini bagla", "Заглуши Хром")
+    // 20. Per-App Audio Mixer ("Mute Discord", "Spotify volume 30", "Заглуши Хром")
     const mixerAppMatch =
-      f.match(/^(?:mute|unmute|sustur|заглуши)\s+([a-z0-9а-я .+-]{2,24})$/) ||
-      f.match(/^(?:set\s+)?([a-z0-9а-я .+-]{2,24}?)\s+(?:volume|vol|sound|sesini|sesi|громкость)\s*(?:to|at|на)?\s*(\d{1,3}|mute|unmute|bagla|kapat|ac|off|on)?$/) ||
-      f.match(/^([a-z0-9а-я .+-]{2,24}?)(?:'?un|'?in|'?nin|'?nun)\s+(?:sesini|sesi)\s+(?:(\d{1,3})|bagla|sondur|kapat|ac|sustur)/);
+      f.match(/^(?:mute|unmute|заглуши)\s+([a-z0-9а-я .+-]{2,24})$/) ||
+      f.match(/^(?:set\s+)?([a-z0-9а-я .+-]{2,24}?)\s+(?:volume|vol|sound|громкость)\s*(?:to|at|на)?\s*(\d{1,3}|mute|unmute|off|on)?$/);
     if (mixerAppMatch) {
       const candidateRaw = (mixerAppMatch[1] || '').trim();
-      const genericWords = /^(master|system|pc|computer|all|my|the|volume|sound|ses|səs|komputer|bilgisayar|звук|компьютер|система)$/;
+      const genericWords = /^(master|system|pc|computer|all|my|the|volume|sound|звук|компьютер|система)$/;
       if (candidateRaw && !genericWords.test(candidateRaw)) {
-        const cleanedTarget = candidateRaw.replace(/(?:'?un|'?in|'?nin|'?nun|u|i)$/i, '');
+        const cleanedTarget = candidateRaw;
         const isKnownApp =
           BUILTIN_APP_ALIASES.some(([re]) => re.test(candidateRaw)) ||
           Boolean(bestFuzzyMatch(cleanedTarget, installedApps, (a) => a.name, 0.7)) ||
           Boolean(bestFuzzyMatch(cleanedTarget, openWindows, (w) => w.title, 0.7));
         if (isKnownApp || /(discord|spotify|chrome|firefox|edge|brave|vlc|zoom|teams|telegram|obs|steam|game|youtube|opera|valorant|cs2)/.test(candidateRaw)) {
           const num = extractNumber(f);
-          if (/\b(unmute)\b|(sesini ac|sesi ac|разглуши|включи звук)/.test(f)) {
+          if (/\b(unmute)\b|(разглуши|включи звук)/.test(f)) {
             return { type: 'mixer_unmute', app: cleanedTarget };
           }
-          if (/\b(mute|sustur|bagla|sondur|kapat|off)\b|(заглуши)/.test(f) && num === null) {
+          if (/\b(mute|off)\b|(заглуши)/.test(f) && num === null) {
             return { type: 'mixer_mute', app: cleanedTarget };
           }
           if (num !== null) {
@@ -768,27 +756,27 @@
     }
 
     // 21. Master Volume
-    if (/(\bmute\b|sesi bagla|sesi kes|sesi sondur|sessiz|sesi kapat|sustur|без звука|выключи звук|убери звук)/.test(f) && !/(unmute|sesi ac|включи звук)/.test(f)) {
+    if (/(\bmute\b|без звука|выключи звук|убери звук)/.test(f) && !/(unmute|включи звук)/.test(f)) {
       return { type: 'volume_mute' };
     }
-    if (/(unmute|sesi ac|sesi qaytar|sesi yandir|включи звук|верни звук)/.test(f)) {
+    if (/(unmute|включи звук|верни звук)/.test(f)) {
       return { type: 'volume_unmute' };
     }
-    if (/(volume|vol\b|sound|\bses\b|sesi|sesin|громкост|звук|громче|тише|louder|quieter|turn up|turn down)/.test(f)) {
+    if (/(volume|vol\b|sound|громкост|звук|громче|тише|louder|quieter|turn up|turn down)/.test(f)) {
       const num = extractNumber(f);
-      if (/(max|full|maksimum|en cox|en yuksek|максимум)/.test(f)) return { type: 'volume_set', value: 100 };
-      if (/(half|yari|yarim|половина|половину)/.test(f)) return { type: 'volume_set', value: 50 };
-      if (/(up|louder|increase|turn up|higher|artir|qaldir|yukselt|ac|громче|прибавь|больше|выше)/.test(f)) {
+      if (/(max|full|максимум)/.test(f)) return { type: 'volume_set', value: 100 };
+      if (/(half|половина|половину)/.test(f)) return { type: 'volume_set', value: 50 };
+      if (/(up|louder|increase|turn up|higher|громче|прибавь|больше|выше)/.test(f)) {
         if (num !== null) {
-          return /(by|qeder|daha|на)/.test(f)
+          return /(by|на)/.test(f)
             ? { type: 'volume_step', delta: Math.min(50, Math.max(1, num)) }
             : { type: 'volume_set', value: Math.max(0, Math.min(100, num)) };
         }
         return { type: 'volume_step', delta: 10 };
       }
-      if (/(down|quieter|lower|decrease|turn down|azalt|endir|kis|asagi|тише|убавь|меньше|ниже)/.test(f)) {
+      if (/(down|quieter|lower|decrease|turn down|тише|убавь|меньше|ниже)/.test(f)) {
         if (num !== null) {
-          return /(by|qeder|daha|на)/.test(f)
+          return /(by|на)/.test(f)
             ? { type: 'volume_step', delta: -Math.min(50, Math.max(1, num)) }
             : { type: 'volume_set', value: Math.max(0, Math.min(100, num)) };
         }
@@ -800,27 +788,27 @@
     }
 
     // 22. Presentation / PowerPoint
-    if (/(next slide|novbeti slayd|sonraki slayt|следующий слайд)/.test(f)) {
+    if (/(next slide|следующий слайд)/.test(f)) {
       return { type: 'present', action: 'next' };
     }
-    if (/(previous slide|prev slide|evvelki slayd|onceki slayt|предыдущий слайд)/.test(f)) {
+    if (/(previous slide|prev slide|предыдущий слайд)/.test(f)) {
       return { type: 'present', action: 'prev' };
     }
-    if (/(start presentation|start slideshow|teqdimati baslat|sunumu baslat|начать презентацию)/.test(f)) {
+    if (/(start presentation|start slideshow|начать презентацию)/.test(f)) {
       return { type: 'present', action: 'start' };
     }
-    if (/(exit presentation|stop presentation|teqdimati bagla|sunumu kapat|закрыть презентацию)/.test(f)) {
+    if (/(exit presentation|stop presentation|закрыть презентацию)/.test(f)) {
       return { type: 'present', action: 'exit' };
     }
 
     // 23. Media Playback
-    if (/^(play|pause|resume|play pause|stop music|pause music|play music|pause video|play video|resume music|pauza|dayandir|davam et|durdur|oynat|mahnini dayandir|musiqini dayandir|музыку на паузу|пауза|стоп|воспроизвести|продолжить|поставь на паузу|останови музыку|включи музыку)$/.test(f)) {
+    if (/^(play|pause|resume|play pause|stop music|pause music|play music|pause video|play video|resume music|музыку на паузу|пауза|стоп|воспроизвести|продолжить|поставь на паузу|останови музыку|включи музыку)$/.test(f)) {
       return { type: 'media', action: 'play_pause' };
     }
-    if (/(next track|next song|skip song|skip track|\bskip\b|\bnext\b|novbeti mahni|sonraki sarki|kec|открой следующий|следующий трек|следующая песня|дальше|скип)/.test(f) && !/(slide|slayd|slayt|слайд|tab|desktop|monitor)/.test(f)) {
+    if (/(next track|next song|skip song|skip track|\bskip\b|\bnext\b|открой следующий|следующий трек|следующая песня|дальше|скип)/.test(f) && !/(slide|слайд|tab|desktop|monitor)/.test(f)) {
       return { type: 'media', action: 'next' };
     }
-    if (/(previous track|previous song|prev track|evvelki mahni|onceki sarki|geri qayit|предыдущий трек|предыдущая песня|назад)/.test(f) && !/(slide|slayd|slayt|слайд|tab|desktop|monitor)/.test(f)) {
+    if (/(previous track|previous song|prev track|предыдущий трек|предыдущая песня|назад)/.test(f) && !/(slide|слайд|tab|desktop|monitor)/.test(f)) {
       return { type: 'media', action: 'prev' };
     }
 
@@ -832,76 +820,72 @@
     }
 
     // 25. Mouse & Scroll
-    if (/(scroll down|asagi surusdur|asagi kaydir|asagi en|прокрути вниз|листай вниз)/.test(f)) {
-      const fast = /(fast|lot|more|cox|cok|сильно)/.test(f);
+    if (/(scroll down|прокрути вниз|листай вниз)/.test(f)) {
+      const fast = /(fast|lot|more|сильно)/.test(f);
       return { type: 'mouse', action: 'scroll', delta: fast ? -12 : -5 };
     }
-    if (/(scroll up|yuxari surusdur|yukari kaydir|yuxari qalx|прокрути вверх|листай вверх)/.test(f)) {
-      const fast = /(fast|lot|more|cox|cok|сильно)/.test(f);
+    if (/(scroll up|прокрути вверх|листай вверх)/.test(f)) {
+      const fast = /(fast|lot|more|сильно)/.test(f);
       return { type: 'mouse', action: 'scroll', delta: fast ? 12 : 5 };
     }
-    if (/(double click|iki defe klik|cift tikla|двойной клик)/.test(f)) {
+    if (/(double click|двойной клик)/.test(f)) {
       return { type: 'mouse', action: 'double_click', button: 'left' };
     }
-    if (/(right click|sag klik|sag tikla|правый клик|правой кнопкой)/.test(f)) {
+    if (/(right click|правый клик|правой кнопкой)/.test(f)) {
       return { type: 'mouse', action: 'click', button: 'right' };
     }
-    if (/^(click|left click|klik|tikla|клик|нажми)$/.test(f)) {
+    if (/^(click|left click|клик|нажми)$/.test(f)) {
       return { type: 'mouse', action: 'click', button: 'left' };
     }
 
     // 26. Window Management (List / Close / Focus)
-    if (/(list windows|open windows|aciq pencereler|acik pencereler|открытые окна|список окон)/.test(f)) {
+    if (/(list windows|open windows|открытые окна|список окон)/.test(f)) {
       return { type: 'window_list' };
     }
     const closeMatch =
-      f.match(/^(?:close|kill|quit|bagla|kapat|закрой)\s+(.+)$/) ||
-      f.match(/^(.+?)\s+(?:bagla|kapat|close)$/);
-    if (closeMatch && !/(pc|computer|komputer|bilgisayar|tab|window|pencere|ekran|ses|wifi|bluetooth)/.test(f)) {
-      const target = stripEntityVerbs(closeMatch[1]).replace(/(?:'?u|'?i|'?nu|'?ni|'?yi|'?yu)$/i, '').trim();
+      f.match(/^(?:close|kill|quit|закрой)\s+(.+)$/) ||
+      f.match(/^(.+?)\s+close$/);
+    if (closeMatch && !/(pc|computer|tab|window|wifi|bluetooth)/.test(f)) {
+      const target = stripEntityVerbs(closeMatch[1]).trim();
       if (target.length >= 2) {
         return { type: 'window_close', query: target };
       }
     }
-    const focusMatch =
-      f.match(/^(?:switch to|focus|go to|kec|gec|переключись на|фокус на)\s+(.+)$/) ||
-      f.match(/^(.+?)\s+(?:kec|gec)$/);
-    if (focusMatch && !/(tab|desktop|monitor|audio|ses|headphone|speaker|qulaqliq|dinamik)/.test(f)) {
-      const target = stripEntityVerbs(focusMatch[1]).replace(/(?:'?a|'?e|'?ya|'?ye)$/i, '').trim();
+    const focusMatch = f.match(/^(?:switch to|focus|go to|переключись на|фокус на)\s+(.+)$/);
+    if (focusMatch && !/(tab|desktop|monitor|audio|headphone|speaker)/.test(f)) {
+      const target = stripEntityVerbs(focusMatch[1]).trim();
       if (target.length >= 2) {
         return { type: 'window_focus', query: target };
       }
     }
 
     // 27. YouTube / Spotify / Wikipedia / Google Search
-    if (/(youtube|yutub|ютуб)/.test(f)) {
+    if (/(youtube|ютуб)/.test(f)) {
       const q = raw
-        .replace(/youtube-?(?:da|de)?|yutub-?(?:da|de)?|ютуб[еа]?/gi, ' ')
-        .replace(/(?:^|\s)(?:open|play|search|for|on|in|watch|ac|aç|qosh|qoş|axtar|izle|izlə|oynat|cal|çal|открой|запусти|найди|включи|посмотри|на|в)(?=\s|$)/gi, ' ')
+        .replace(/youtube|ютуб[еа]?/gi, ' ')
+        .replace(/(?:^|\s)(?:open|play|search|for|on|in|watch|открой|запусти|найди|включи|посмотри|на|в)(?=\s|$)/gi, ' ')
         .replace(/\s+/g, ' ')
         .trim();
       return q ? { type: 'search_youtube', query: q } : { type: 'open_url', url: 'https://www.youtube.com', name: 'YouTube' };
     }
-    if (/(spotify|spoti|спотифай|споти)/.test(f)) {
+    if (/(spotify|спотифай|споти)/.test(f)) {
       const q = raw
-        .replace(/spotify-?(?:da|de)?|spoti-?(?:da|de)?|спотифай[е]?/gi, ' ')
-        .replace(/(?:^|\s)(?:open|play|search|for|on|in|ac|aç|qosh|qoş|axtar|cal|çal|открой|запусти|найди|включи|на|в)(?=\s|$)/gi, ' ')
+        .replace(/spotify|спотифай[е]?/gi, ' ')
+        .replace(/(?:^|\s)(?:open|play|search|for|on|in|открой|запусти|найди|включи|на|в)(?=\s|$)/gi, ' ')
         .replace(/\s+/g, ' ')
         .trim();
       return q ? { type: 'search_spotify', query: q } : { type: 'open_app', app_id: 'spotify', name: 'Spotify' };
     }
-    if (/(wikipedia|wiki|vikipediya|vikipedi|википеди)/.test(f)) {
+    if (/(wikipedia|wiki|википеди)/.test(f)) {
       const q = raw
-        .replace(/wikipedia|wiki|vikipediya|vikipedi|википеди[яию]/gi, ' ')
-        .replace(/(?:^|\s)(?:open|search|for|on|in|axtar|ara|ac|aç|открой|найди|на|в)(?=\s|$)/gi, ' ')
+        .replace(/wikipedia|wiki|википеди[яию]/gi, ' ')
+        .replace(/(?:^|\s)(?:open|search|for|on|in|открой|найди|на|в)(?=\s|$)/gi, ' ')
         .replace(/\s+/g, ' ')
         .trim();
       return q ? { type: 'search_wiki', query: q } : { type: 'open_url', url: 'https://www.wikipedia.org', name: 'Wikipedia' };
     }
-    const googleMatch =
-      raw.match(/^(?:search(?:\s+google)?(?:\s+for)?|google|axtar|google-?da\s+axtar|ara|google'?da\s+ara|найди|поищи|гугл|загугли)\s+(.+)$/i) ||
-      raw.match(/^(.+?)\s+(?:axtar|google-?da\s+axtar|ara)$/i);
-    if (googleMatch && googleMatch[1].trim() && !/^(open|ac|aç)$/i.test(googleMatch[1].trim())) {
+    const googleMatch = raw.match(/^(?:search(?:\s+google)?(?:\s+for)?|google|найди|поищи|гугл|загугли)\s+(.+)$/i);
+    if (googleMatch && googleMatch[1].trim() && !/^open$/i.test(googleMatch[1].trim())) {
       return { type: 'search_google', query: googleMatch[1].trim() };
     }
 
@@ -913,7 +897,7 @@
 
     // 29. User Custom Macros (fuzzy match by label!)
     if (macros.length) {
-      const macroHit = bestFuzzyMatch(f.replace(/\b(run|macro|makro|et|ele|calistir|запусти|макрос)\b/g, '').trim() || f, macros, (m) => m.label, 0.78);
+      const macroHit = bestFuzzyMatch(f.replace(/\b(run|macro|запусти|макрос)\b/g, '').trim() || f, macros, (m) => m.label, 0.78);
       if (macroHit) {
         return { type: 'macro_run', label: macroHit.item.label, value: macroHit.item.value };
       }
@@ -921,7 +905,7 @@
 
     // 30. Built-in Apps, Popular Sites, and Fuzzy Installed PC Apps
     const wantsOpen =
-      /\b(open|launch|start|run|ac|ach|baslat|calistir)\b/.test(f) ||
+      /\b(open|launch|start|run)\b/.test(f) ||
       /(открой|запусти)/.test(f) ||
       f.split(' ').length <= 3;
 
@@ -1111,7 +1095,7 @@
   function buildAiSystemPrompt(langCode, ctxSummary) {
     return [
       'You are RemoteIt Voice AI, an ultra-fast PC remote controller planner.',
-      'Convert the user natural speech (Azerbaijani, Turkish, English, or Russian) into a STRICT JSON object: {"actions":[...],"reply":"short reply in user language"}.',
+      'Convert the user natural speech (English or Russian) into a STRICT JSON object: {"actions":[...],"reply":"short reply in user language"}.',
       'Return ONLY raw JSON without markdown fences.',
       'Allowed action objects:',
       '- {"type":"volume_set","value":0..100} | {"type":"volume_step","delta":-50..50} | {"type":"volume_mute"} | {"type":"volume_unmute"}',

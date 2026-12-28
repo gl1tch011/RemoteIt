@@ -2,7 +2,7 @@
 /**
  * RemoteIt Advanced Hybrid AI Voice Assistant (v2.0)
  *
- * - 4 full languages + mixed phrasing: Azerbaijani (az-AZ), Turkish (tr-TR), English (en-US), Russian (ru-RU)
+ * - 2 full languages + mixed phrasing: English (en-US), Russian (ru-RU)
  * - 3-tier free & fast intelligence via RemoteItVoiceEngine:
  *     1) Instant Local Semantic NLU + Compound Multi-Step Planner + Fuzzy Matching (~1-3ms, offline)
  *     2) On-Device Browser AI (Chrome Gemini Nano when available)
@@ -24,7 +24,7 @@
   const HIST_STORAGE_KEY = 'remoteit_voice_history';
 
   const E = window.RemoteItVoiceEngine;
-  const SUPPORTED_LANGS = new Set(['az-AZ', 'tr-TR', 'en-US', 'ru-RU']);
+  const SUPPORTED_LANGS = new Set(['en-US', 'ru-RU']);
 
   function detectDefaultVoiceLang() {
     try {
@@ -32,8 +32,6 @@
       if (saved && SUPPORTED_LANGS.has(saved)) return saved;
     } catch {}
     const nav = (navigator.language || '').toLowerCase();
-    if (nav.startsWith('az')) return 'az-AZ';
-    if (nav.startsWith('tr')) return 'tr-TR';
     if (nav.startsWith('ru')) return 'ru-RU';
     return 'en-US';
   }
@@ -46,76 +44,6 @@
   }
 
   const UI_COPY = {
-    'az-AZ': {
-      title: 'Səsli AI',
-      idleHint: 'Danışmaq üçün kürəyə toxun',
-      listening: 'Dinləyirəm…',
-      thinking: 'Anlayıram…',
-      aiThinking: 'AI düşünür…',
-      done: 'Hazırdır',
-      err: 'Yenidən yoxla',
-      placeholder: 'Əmr yaz (məs. "səsi 40 elə")…',
-      send: 'Et',
-      noSpeech: 'Mikrofon tanıma mövcud deyil — aşağıda əmr yaz.',
-      micDenied: 'Mikrofon icazəsi verilmədi.',
-      noHeard: 'Eşidə bilmədim — yenidən toxun.',
-      pairFirst: 'Əvvəlcə PC-ni qoş.',
-      ttsOn: 'Səsli cavab: Açıq',
-      ttsOff: 'Səsli cavab: Bağlı',
-      autoOn: 'Hands-Free: Açıq',
-      autoOff: 'Hands-Free: Bağlı',
-      confirmBtn: 'Təsdiqlə',
-      cancelBtn: 'Ləğv et',
-      confirmAsk: (label) => `${label} — təsdiqləyirsən? ("Bəli" de və ya bas)`,
-      cancelled: 'Ləğv edildi.',
-      greeting: 'Dinləyirəm! Kompüterdə nə edim?',
-      help: 'Səs, proqram səsi, parlaqlıq, proqramlar, pəncərələr, YouTube/Spotify, monitor, ekran şəkli, clipboard, makro, taymer və bütün sistem ayarlarını idarə edə bilərəm.',
-      nothingPlaying: 'Hazırda heç nə oxumur.',
-      unknown: (raw) => `Anlamadım: “${raw}”. Başqa cür de və ya “Google ${raw}” ilə axtar.`,
-      chips: [
-        'Səsi 50 elə',
-        'Parlaqlığı 40 elə və Spotify aç',
-        'YouTube-da lofi qoş',
-        'Qulaqlığa keç',
-        'Qaranlıq rejimi aç',
-        'Statusu de',
-      ],
-    },
-    'tr-TR': {
-      title: 'Sesli AI',
-      idleHint: 'Konuşmak için küreye dokun',
-      listening: 'Dinliyorum…',
-      thinking: 'Çalıştırılıyor…',
-      aiThinking: 'AI anlıyor…',
-      done: 'Tamam',
-      err: 'Tekrar dene',
-      placeholder: 'Komut yaz (örn. "sesi 40 yap")…',
-      send: 'Git',
-      noSpeech: 'Ses tanıma kullanılamıyor — aşağıya komut yazın.',
-      micDenied: 'Mikrofon izni reddedildi.',
-      noHeard: 'Duyamadım — tekrar dokun.',
-      pairFirst: 'Önce bilgisayarı bağlayın.',
-      ttsOn: 'Sesli yanıt: Açık',
-      ttsOff: 'Sesli yanıt: Kapalı',
-      autoOn: 'Eller Serbest: Açık',
-      autoOff: 'Eller Serbest: Kapalı',
-      confirmBtn: 'Onayla',
-      cancelBtn: 'İptal',
-      confirmAsk: (label) => `${label} — onaylıyor musun? ("Evet" de veya dokun)`,
-      cancelled: 'İptal edildi.',
-      greeting: 'Dinliyorum! Bilgisayarda ne yapayım?',
-      help: 'Ses, uygulama mikseri, parlaklık, uygulamalar, pencereler, YouTube/Spotify, monitör, ekran görüntüsü, pano, makro, zamanlayıcı ve tüm sistem ayarlarını yönetebilirim.',
-      nothingPlaying: 'Şu anda bir şey çalmıyor.',
-      unknown: (raw) => `Anlayamadım: “${raw}”. Farklı söyle veya “Google ${raw}” de.`,
-      chips: [
-        'Sesi 50 yap',
-        'Parlaklığı 40 yap ve Spotify aç',
-        'YouTube lofi aç',
-        'Kulaklığa geç',
-        'Karanlık modu aç',
-        'Sistem durumu',
-      ],
-    },
     'en-US': {
       title: 'Voice AI',
       idleHint: 'Tap the orb to speak',
@@ -1293,7 +1221,7 @@
       execute: matchAndExecute,
       setLang(next) {
         if (next) {
-          lang = next;
+          lang = resolveLangCode(next);
           syncUiLanguage();
         }
       },

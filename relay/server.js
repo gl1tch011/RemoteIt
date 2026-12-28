@@ -691,7 +691,7 @@ function createRelayServer(options = {}) {
   function buildRelayAiPrompt(langCode, ctxText) {
     return [
       'You are RemoteIt Voice AI, a fast PC remote control planner.',
-      'Convert the user natural speech (Azerbaijani, Turkish, English, or Russian) into STRICT raw JSON: {"actions":[...],"reply":"short reply in user language"}.',
+      'Convert the user natural speech (English or Russian) into STRICT raw JSON: {"actions":[...],"reply":"short reply in user language"}.',
       'Return ONLY raw JSON (no markdown).',
       'Allowed actions:',
       '- {"type":"volume_set","value":0..100} | {"type":"volume_step","delta":-50..50} | {"type":"volume_mute"} | {"type":"volume_unmute"}',
@@ -870,7 +870,8 @@ function createRelayServer(options = {}) {
         try {
           const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
           const text = typeof body.text === 'string' ? body.text.trim().slice(0, 320) : '';
-          const langCode = typeof body.lang === 'string' ? body.lang.trim().slice(0, 16) : 'en-US';
+          const rawLang = typeof body.lang === 'string' ? body.lang.trim().slice(0, 16) : 'en-US';
+          const langCode = rawLang === 'ru-RU' ? 'ru-RU' : 'en-US';
           const ctxText = typeof body.context === 'string' ? body.context.trim().slice(0, 260) : '';
           if (!text) {
             res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
