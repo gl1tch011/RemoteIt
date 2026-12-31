@@ -79,11 +79,17 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           IS_SIGNED: ${{ steps.sign.outputs.signed }}
+          RUN_NUM: ${{ github.run_number }}
         shell: pwsh
         run: |
           $ver = (Select-String -Path agent-rs/Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
           if (-not $ver) { $ver = "2.0.0-beta.1" }
-          $tag = "v$ver"
+          $baseTag = "v$ver"
+          $ErrorActionPreference = "Continue"
+          gh release view $baseTag 2>&1 | Out-Null
+          $baseExists = ($LASTEXITCODE -eq 0)
+          $ErrorActionPreference = "Stop"
+          $tag = if ($baseExists) { "$baseTag-b$($env:RUN_NUM)" } else { $baseTag }
           $hash = (Get-FileHash dist/RemoteIt.exe -Algorithm SHA256).Hash.ToLower()
           $sigNote = if ($env:IS_SIGNED -eq "true") {
             "Authenticode-signed Windows executable."
@@ -104,23 +110,10 @@ jobs:
             "- **Status:** $sigNote"
             "- **SHA-256:** ``$hash``"
           ) -join "`n"
-          git tag -f $tag
-          git push -f origin $tag
-          $ErrorActionPreference = "Continue"
-          gh release view $tag 2>&1 | Out-Null
-          $exists = ($LASTEXITCODE -eq 0)
-          $ErrorActionPreference = "Stop"
-          if ($exists) {
-            gh release upload $tag dist/RemoteIt.exe dist/RemoteIt.exe.sha256 --clobber
-            gh release edit $tag `
-              --title "RemoteIt Desktop v$ver (Rust Beta)" `
-              --notes $notes `
-              --prerelease `
-              --latest=false
-          } else {
-            gh release create $tag dist/RemoteIt.exe dist/RemoteIt.exe.sha256 `
-              --title "RemoteIt Desktop v$ver (Rust Beta)" `
-              --notes $notes `
-              --prerelease `
-              --latest=false
-          }
+          git tag $tag
+          git push origin $tag
+          gh release create $tag dist/RemoteIt.exe dist/RemoteIt.exe.sha256 `
+            --title "RemoteIt Desktop v$ver (Rust Beta)" `
+            --notes $notes `
+            --prerelease `
+            --latest=false

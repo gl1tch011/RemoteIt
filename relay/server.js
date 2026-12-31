@@ -536,13 +536,16 @@ function createRelayServer(options = {}) {
             });
           }
         }
+        const offset = Math.max(0, Number(options.historicalDownloadsOffset ?? process.env.HISTORICAL_DOWNLOADS_OFFSET ?? 45) || 0);
         const result = {
           repo: GITHUB_REPO,
           stars: Number(repoJson && repoJson.stargazers_count) || 0,
           forks: Number(repoJson && repoJson.forks_count) || 0,
           openIssues: Number(repoJson && repoJson.open_issues_count) || 0,
-          totalExeDownloads,
-          totalAssetDownloads,
+          liveExeDownloads: totalExeDownloads,
+          historicalOffset: offset,
+          totalExeDownloads: totalExeDownloads + offset,
+          totalAssetDownloads: totalAssetDownloads + offset,
           releases,
           fetchedAt: new Date().toISOString(),
           error: !repoRes.ok && !relRes.ok ? `GitHub API HTTP ${repoRes.status}` : null,
@@ -551,13 +554,16 @@ function createRelayServer(options = {}) {
         return result;
       } catch (err) {
         if (githubCache.data) return githubCache.data;
+        const offset = Math.max(0, Number(options.historicalDownloadsOffset ?? process.env.HISTORICAL_DOWNLOADS_OFFSET ?? 45) || 0);
         return {
           repo: GITHUB_REPO,
           stars: 0,
           forks: 0,
           openIssues: 0,
-          totalExeDownloads: 0,
-          totalAssetDownloads: 0,
+          liveExeDownloads: 0,
+          historicalOffset: offset,
+          totalExeDownloads: offset,
+          totalAssetDownloads: offset,
           releases: [],
           fetchedAt: null,
           error: err && err.message ? err.message : 'GitHub fetch failed',
@@ -1531,6 +1537,35 @@ function createRelayServer(options = {}) {
       }
       res.writeHead(405);
       res.end('Method Not Allowed');
+      return;
+    }
+
+    if (urlPath === '/api/badge/downloads') {
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        res.writeHead(405);
+        res.end('Method Not Allowed');
+        return;
+      }
+      fetchGithubStats(false).then((gh) => {
+        const total = Math.max(0, Number(gh && gh.totalAssetDownloads) || 0);
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(req.method === 'HEAD' ? undefined : JSON.stringify({
+          schemaVersion: 1,
+          label: 'downloads',
+          message: String(total),
+          color: '38BDF8',
+        }));
+      }).catch(() => {
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(req.method === 'HEAD' ? undefined : JSON.stringify({
+          schemaVersion: 1,
+          label: 'downloads',
+          message: '45+',
+          color: '38BDF8',
+        }));
+      });
       return;
     }
 

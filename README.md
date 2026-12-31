@@ -12,7 +12,7 @@
       <img src="https://img.shields.io/github/v/release/gl1tch011/RemoteIt?style=flat-square&color=76DCB4&label=release" alt="Latest Release" />
     </a>
     <a href="https://github.com/gl1tch011/RemoteIt/releases">
-      <img src="https://img.shields.io/github/downloads/gl1tch011/RemoteIt/total?style=flat-square&color=38BDF8&label=downloads" alt="Total Downloads" />
+      <img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fremoteit-relay.cloud.run%2Fapi%2Fbadge%2Fdownloads&style=flat-square" alt="Total Downloads" />
     </a>
     <img src="https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-1E293B?style=flat-square" alt="Platforms" />
     <a href="SECURITY.md">
