@@ -761,6 +761,45 @@
     </div>
   </div>
 
+  <!-- GitHub Star Support Card -->
+  <div id="githubStarModal" class="modal-backdrop donate-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="ghStarTitle">
+    <div class="donate-card star-card" id="ghStarCard">
+      <div class="donate-spot" aria-hidden="true"></div>
+      <div class="donate-bar">
+        <span class="donate-status">
+          <span class="status-dot"></span>
+          Open source · Free forever
+        </span>
+        <button type="button" class="donate-close" id="ghStarCloseX" aria-label="Close">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="star-body">
+        <div class="star-orb" aria-hidden="true">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round">
+            <path d="M12 2.6l2.92 5.92 6.53.95-4.72 4.6 1.11 6.5L12 17.5l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.6z"/>
+          </svg>
+        </div>
+        <h3 id="ghStarTitle">Enjoying RemoteIt?</h3>
+        <p class="star-sub">If you like the project, drop a star on GitHub — it's free and helps more people discover RemoteIt.</p>
+        <div class="star-repo-pill mono">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.71 1.26 3.37.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.06 11.06 0 0 1 5.8 0c2.21-1.49 3.18-1.18 3.18-1.18.63 1.59.23 2.76.11 3.05.74.8 1.19 1.83 1.19 3.09 0 4.42-2.69 5.4-5.26 5.68.41.36.78 1.06.78 2.14 0 1.54-.01 2.79-.01 3.17 0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg>
+          <span>gl1tch011/RemoteIt</span>
+          <span class="star-count-badge" id="ghStarCountBadge" hidden></span>
+        </div>
+      </div>
+      <div class="star-footer">
+        <a href="https://github.com/gl1tch011/RemoteIt" target="_blank" rel="noopener noreferrer" class="btn star-cta-btn full" id="ghStarCta">
+          ★ Star on GitHub →
+        </a>
+        <div class="star-secondary-row">
+          <button type="button" class="btn btn-ghost donate-skip" id="ghStarLaterBtn">Maybe later</button>
+          <button type="button" class="btn btn-ghost star-never-btn" id="ghStarNeverBtn">Don't show again</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script src="peek-rating.js"></script>
   <script>
     const copyBtn = document.getElementById('copySiteUrlBtn');
@@ -907,7 +946,7 @@
           rollbackRating();
         }
         if (fromModal) {
-          setTimeout(() => { rateModal.hidden = true; }, 1100);
+          setTimeout(() => { closeRate(); }, 1100);
         }
       };
 
@@ -1223,12 +1262,90 @@
         });
       }
 
+      const ghStarModal = document.getElementById('githubStarModal');
+      const ghStarCard = document.getElementById('ghStarCard');
+      const ghStarCountBadge = document.getElementById('ghStarCountBadge');
+      let ghStarDone = false;
+      let ghStarSeen = false;
+      let ghStarQueued = false;
+      let ghStarCountFetched = false;
+      try { ghStarDone = localStorage.getItem('remoteit_gh_star_done') === '1'; } catch (e) {}
+      try { ghStarSeen = sessionStorage.getItem('remoteit_gh_star_seen') === '1'; } catch (e) {}
+
+      const loadGhStarCount = () => {
+        if (ghStarCountFetched || !ghStarCountBadge) return;
+        ghStarCountFetched = true;
+        fetch('https://api.github.com/repos/gl1tch011/RemoteIt', { headers: { Accept: 'application/vnd.github+json' } })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((d) => {
+            if (d && typeof d.stargazers_count === 'number') {
+              ghStarCountBadge.textContent = `★ ${d.stargazers_count.toLocaleString()}`;
+              ghStarCountBadge.hidden = false;
+            }
+          })
+          .catch(() => {});
+      };
+
+      const markGhStarDone = () => {
+        ghStarDone = true;
+        ghStarSeen = true;
+        ghStarQueued = false;
+        try { localStorage.setItem('remoteit_gh_star_done', '1'); } catch (e) {}
+        try { sessionStorage.setItem('remoteit_gh_star_seen', '1'); } catch (e) {}
+      };
+
+      const openGithubStar = (force = false) => {
+        if (!ghStarModal) return;
+        if (!force && (ghStarDone || ghStarSeen)) return;
+        if ((modal && !modal.hidden) || (rateModal && !rateModal.hidden)) {
+          ghStarQueued = true;
+          return;
+        }
+        ghStarQueued = false;
+        ghStarSeen = true;
+        try { sessionStorage.setItem('remoteit_gh_star_seen', '1'); } catch (e) {}
+        ghStarModal.hidden = false;
+        loadGhStarCount();
+      };
+
+      const closeGithubStar = () => {
+        if (ghStarModal) ghStarModal.hidden = true;
+      };
+
+      if (ghStarCard) {
+        ghStarCard.addEventListener('pointermove', (e) => {
+          const r = ghStarCard.getBoundingClientRect();
+          ghStarCard.style.setProperty('--mx', `${e.clientX - r.left}px`);
+          ghStarCard.style.setProperty('--my', `${e.clientY - r.top}px`);
+        });
+      }
+      document.getElementById('ghStarCta')?.addEventListener('click', () => {
+        markGhStarDone();
+        closeGithubStar();
+      });
+      document.getElementById('ghStarNeverBtn')?.addEventListener('click', () => {
+        markGhStarDone();
+        closeGithubStar();
+      });
+      document.getElementById('ghStarLaterBtn')?.addEventListener('click', closeGithubStar);
+      document.getElementById('ghStarCloseX')?.addEventListener('click', closeGithubStar);
+      ghStarModal?.addEventListener('click', (e) => { if (e.target === ghStarModal) closeGithubStar(); });
+
+      if (!ghStarDone && !ghStarSeen) {
+        setTimeout(() => openGithubStar(false), 7000);
+      }
+
       const openRate = () => {
         if (!rateModal || myRating > 0) return;
         rateFeedback.textContent = '';
         rateModal.hidden = false;
       };
-      const closeRate = () => { if (rateModal) rateModal.hidden = true; };
+      const closeRate = () => {
+        if (rateModal) rateModal.hidden = true;
+        if ((ghStarQueued || (!ghStarDone && !ghStarSeen)) && ghStarModal) {
+          setTimeout(() => openGithubStar(false), 240);
+        }
+      };
 
       if (rateCard) {
         rateCard.addEventListener('pointermove', (e) => {
@@ -1253,6 +1370,7 @@
       let ratePending = false;
       const openDonate = () => {
         ratePending = myRating === 0;
+        if (ghStarModal) ghStarModal.hidden = true;
         modal.hidden = false;
         bar.style.transition = 'none';
         bar.style.width = '10%';
@@ -1272,6 +1390,8 @@
         if (ratePending && myRating === 0) {
           ratePending = false;
           setTimeout(openRate, 220);
+        } else if (ghStarQueued || (!ghStarDone && !ghStarSeen)) {
+          setTimeout(() => openGithubStar(false), 240);
         }
       };
 
@@ -1301,6 +1421,7 @@
         if (e.key !== 'Escape') return;
         if (!modal.hidden) closeDonate();
         else if (rateModal && !rateModal.hidden) closeRate();
+        else if (ghStarModal && !ghStarModal.hidden) closeGithubStar();
       });
     })();
   </script>

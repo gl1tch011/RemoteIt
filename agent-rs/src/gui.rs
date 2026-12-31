@@ -33,6 +33,43 @@ const WARN_BORDER: Color32 = Color32::from_rgb(0x4D, 0x3B, 0x17);
 const ERR: Color32 = Color32::from_rgb(0xFF, 0x85, 0x85);
 const ERR_BG: Color32 = Color32::from_rgb(0x26, 0x14, 0x17);
 const ERR_BORDER: Color32 = Color32::from_rgb(0x4D, 0x26, 0x2B);
+const STAR_GOLD: Color32 = Color32::from_rgb(0xFF, 0xB6, 0x27);
+const GITHUB_REPO_URL: &str = "https://github.com/gl1tch011/RemoteIt";
+
+fn prefs_path() -> Option<std::path::PathBuf> {
+    dirs::home_dir().map(|h| h.join(".remoteit").join("prefs.json"))
+}
+
+fn load_star_pref() -> bool {
+    let Some(path) = prefs_path() else {
+        return false;
+    };
+    let Ok(raw) = std::fs::read_to_string(path) else {
+        return false;
+    };
+    serde_json::from_str::<serde_json::Value>(&raw)
+        .ok()
+        .and_then(|v| v.get("github_star_done").and_then(|b| b.as_bool()))
+        .unwrap_or(false)
+}
+
+fn save_star_pref(done: bool) {
+    let Some(path) = prefs_path() else {
+        return;
+    };
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let mut obj = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+        .and_then(|v| v.as_object().cloned())
+        .unwrap_or_default();
+    obj.insert("github_star_done".to_string(), serde_json::Value::Bool(done));
+    if let Ok(text) = serde_json::to_string_pretty(&serde_json::Value::Object(obj)) {
+        let _ = std::fs::write(path, text);
+    }
+}
 
 pub fn run_gui(state: Arc<AppState>) -> eframe::Result<()> {
     let options = eframe::NativeOptions {
@@ -71,6 +108,11 @@ struct RemoteItGui {
     copied_until: Option<Instant>,
     show_qr_modal: bool,
     show_deck_modal: bool,
+    had_connected_devices: bool,
+    pending_star_prompt_at: Option<Instant>,
+    show_star_modal: bool,
+    star_prompt_shown_this_run: bool,
+    star_prompt_done: bool,
 }
 
 impl RemoteItGui {
@@ -105,6 +147,11 @@ impl RemoteItGui {
             copied_until: None,
             show_qr_modal: false,
             show_deck_modal: false,
+            had_connected_devices: false,
+            pending_star_prompt_at: None,
+            show_star_modal: false,
+            star_prompt_shown_this_run: false,
+            star_prompt_done: load_star_pref(),
         }
     }
 }
@@ -122,6 +169,26 @@ impl eframe::App for RemoteItGui {
         let mode = resolve_connection_mode(has_lan, has_internet, self.state.relay_enabled, &relay_st);
         let lan_url = format!("http://{}:{}", lan_ip, self.state.port);
         let devices = self.state.all_connected_devices();
+
+        // Detect session end (connected -> disconnected) and schedule GitHub star prompt
+        if !devices.is_empty() {
+            self.had_connected_devices = true;
+            self.pending_star_prompt_at = None;
+        } else if self.had_connected_devices {
+            self.had_connected_devices = false;
+            if !self.star_prompt_done && !self.star_prompt_shown_this_run {
+                self.pending_star_prompt_at = Some(Instant::now() + Duration::from_millis(900));
+            }
+        }
+        if let Some(show_at) = self.pending_star_prompt_at {
+            if Instant::now() >= show_at {
+                self.pending_star_prompt_at = None;
+                if devices.is_empty() && !self.star_prompt_done && !self.star_prompt_shown_this_run {
+                    self.star_prompt_shown_this_run = true;
+                    self.show_star_modal = true;
+                }
+            }
+        }
 
         egui::CentralPanel::default()
             .frame(Frame::new().fill(BG).inner_margin(Margin::symmetric(24, 20)))
@@ -464,6 +531,89 @@ impl eframe::App for RemoteItGui {
                         }
                     }
                 });
+        }
+
+        // Post-Session GitHub Star Modal
+        if self.show_star_modal {
+            let mut open = self.show_star_modal;
+            let mut close_clicked = false;
+            egui::Window::new("Support RemoteIt on GitHub")
+                .collapsible(false)
+                .resizable(false)
+                .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+                .fixed_size(Vec2::new(348.0, 210.0))
+                .open(&mut open)
+                .show(ctx, |ui| {
+                    ui.add_space(4.0);
+                    Frame::new()
+                        .fill(MINT_BG)
+                        .stroke(Stroke::new(1.0_f32, MINT_BORDER))
+                        .corner_radius(CornerRadius::same(99))
+                        .inner_margin(Margin::symmetric(10, 4))
+                        .show(ui, |ui| {
+                            ui.label(
+                                RichText::new("★ OPEN SOURCE · FREE FOREVER")
+                                    .color(MINT)
+                                    .size(10.0)
+                                    .strong(),
+                            );
+                        });
+                    ui.add_space(10.0);
+                    ui.label(RichText::new("Enjoyed RemoteIt?").color(TEXT).size(18.0).strong());
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new(
+                            "Your session just ended. If you liked RemoteIt, drop a star on GitHub — it's free and helps more people discover it.",
+                        )
+                        .color(MUTED)
+                        .size(12.0),
+                    );
+                    ui.add_space(14.0);
+
+                    let star_btn = egui::Button::new(
+                        RichText::new("★  Star on GitHub  →")
+                            .color(PRIMARY_INK)
+                            .size(13.0)
+                            .strong(),
+                    )
+                    .fill(STAR_GOLD)
+                    .corner_radius(CornerRadius::same(99))
+                    .min_size(Vec2::new(ui.available_width(), 38.0));
+                    if ui.add(star_btn).clicked() {
+                        save_star_pref(true);
+                        self.star_prompt_done = true;
+                        let _ = open::that(GITHUB_REPO_URL);
+                        close_clicked = true;
+                    }
+
+                    ui.add_space(8.0);
+                    ui.columns(2, |cols| {
+                        let later_btn = egui::Button::new(
+                            RichText::new("Maybe Later").color(TEXT).size(11.5).strong(),
+                        )
+                        .fill(CARD_ALT)
+                        .stroke(Stroke::new(1.0_f32, BORDER_STRONG))
+                        .corner_radius(CornerRadius::same(99))
+                        .min_size(Vec2::new(cols[0].available_width(), 32.0));
+                        if cols[0].add(later_btn).clicked() {
+                            close_clicked = true;
+                        }
+
+                        let never_btn = egui::Button::new(
+                            RichText::new("Don't ask again").color(MUTED).size(11.5).strong(),
+                        )
+                        .fill(TILE)
+                        .stroke(Stroke::new(1.0_f32, BORDER))
+                        .corner_radius(CornerRadius::same(99))
+                        .min_size(Vec2::new(cols[1].available_width(), 32.0));
+                        if cols[1].add(never_btn).clicked() {
+                            save_star_pref(true);
+                            self.star_prompt_done = true;
+                            close_clicked = true;
+                        }
+                    });
+                });
+            self.show_star_modal = open && !close_clicked;
         }
     }
 }

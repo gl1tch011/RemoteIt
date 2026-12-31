@@ -1522,6 +1522,102 @@ section[id] { scroll-margin-top: 84px; }
   justify-content: center;
 }
 
+/* GitHub Star Support Modal */
+.star-card {
+  max-width: 404px;
+  text-align: center;
+}
+.star-body {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 22px 24px 12px;
+  gap: 8px;
+}
+.star-orb {
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  display: grid;
+  place-items: center;
+  color: #ffb627;
+  background: radial-gradient(circle at 30% 20%, rgba(255, 182, 39, 0.24), rgba(255, 182, 39, 0.06));
+  border: 1px solid rgba(255, 182, 39, 0.34);
+  box-shadow: 0 10px 30px rgba(255, 182, 39, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  margin-bottom: 4px;
+}
+.star-body h3 {
+  margin: 2px 0 0;
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  color: var(--ink);
+}
+.star-sub {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--muted);
+  max-width: 330px;
+}
+.star-repo-pill {
+  margin-top: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+.star-count-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #ffb627;
+  background: rgba(255, 182, 39, 0.12);
+  border: 1px solid rgba(255, 182, 39, 0.25);
+}
+.star-footer {
+  position: relative;
+  z-index: 1;
+  padding: 8px 22px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.star-cta-btn {
+  background: linear-gradient(135deg, #ffb627 0%, #f59e0b 100%);
+  color: #090b10;
+  font-weight: 700;
+  border: 0;
+  box-shadow: 0 8px 24px rgba(255, 182, 39, 0.24);
+  text-decoration: none;
+}
+.star-cta-btn:hover {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+}
+.star-secondary-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.star-never-btn {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.star-never-btn:hover {
+  color: var(--ink);
+}
+
 .rating-strip {
   padding: 28px 0 8px;
 }

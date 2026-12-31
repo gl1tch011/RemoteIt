@@ -46,6 +46,7 @@ from system_control import (
 )
 
 PUBLIC_SITE_URL = os.getenv("REMOTEIT_SITE_URL", "https://remoteit.app").strip().rstrip("/")
+GITHUB_REPO_URL = "https://github.com/gl1tch011/RemoteIt"
 
 # Exact craft obsidian hardware-utility palette matching web/styles.css
 BG = "#08090D"
@@ -62,6 +63,8 @@ PRIMARY_INK = "#090B10"
 MINT = "#76DCB4"
 MINT_BG = "#10231D"
 MINT_BORDER = "#214A3D"
+STAR_GOLD = "#FFB627"
+STAR_GOLD_HOVER = "#FFC857"
 WARN = "#FBBF24"
 WARN_BG = "#261E0D"
 WARN_BORDER = "#4D3B17"
@@ -100,6 +103,13 @@ _UI_STRINGS: dict[str, str] = {
     "qr_hint_wan": "Scan with phone camera (Internet / WAN)",
     "qr_hint_lan": "Scan on same Wi-Fi / Hotspot (LAN)",
     "qr_no_net": "Connect to Wi-Fi or Hotspot first",
+    "star_win_title": "Support RemoteIt on GitHub",
+    "star_badge": "★  OPEN SOURCE · FREE FOREVER",
+    "star_title": "Enjoyed RemoteIt?",
+    "star_body": "Your session just ended. If you liked RemoteIt, drop a star on GitHub — it's free and helps more people discover it.",
+    "star_cta": "★  Star on GitHub  →",
+    "star_later": "Maybe Later",
+    "star_never": "Don't ask again",
 }
 
 
@@ -359,6 +369,9 @@ class RemoteItApp(ctk.CTk):
         self._qr_img_lbl: ctk.CTkLabel | None = None
         self._qr_code_lbl: ctk.CTkLabel | None = None
         self._qr_mode_lbl: ctk.CTkLabel | None = None
+        self._star_dlg: ctk.CTkToplevel | None = None
+        self._star_prompt_after: str | None = None
+        self._star_prompt_shown_this_run = False
         self.regen_event = threading.Event()
         self.activity_lines: list[str] = []
         self.digit_labels: list[ctk.CTkLabel] = []
@@ -1427,6 +1440,7 @@ class RemoteItApp(ctk.CTk):
             prev = list(getattr(self, "_connected_devices", []))
             self._connected_devices = cleaned
             if cleaned:
+                self._cancel_star_prompt_timer()
                 label = self._tr("connected_one", dev=cleaned[0]) if len(cleaned) == 1 else self._tr("connected_many", n=len(cleaned), devs=", ".join(cleaned[:2]))
                 self.device_bar.configure(fg_color=MINT_BG, border_color=MINT_BORDER)
                 self.device_lbl.configure(text=label, text_color=MINT)
@@ -1452,8 +1466,174 @@ class RemoteItApp(ctk.CTk):
                         pass
                 if prev:
                     self._append_log("Phone disconnected")
+                    self._schedule_star_prompt()
 
         self._post_ui(_apply)
+
+    def _cancel_star_prompt_timer(self) -> None:
+        if self._star_prompt_after is not None:
+            try:
+                self.after_cancel(self._star_prompt_after)
+            except Exception:
+                pass
+            self._star_prompt_after = None
+
+    def _schedule_star_prompt(self) -> None:
+        if self._shutting_down or self._star_prompt_shown_this_run:
+            return
+        if _load_pref("github_star_done", False):
+            return
+        self._cancel_star_prompt_timer()
+        try:
+            self._star_prompt_after = self.after(900, self._maybe_show_star_prompt)
+        except Exception:
+            self._star_prompt_after = None
+
+    def _maybe_show_star_prompt(self) -> None:
+        self._star_prompt_after = None
+        if self._shutting_down or self._connected_devices or self._star_prompt_shown_this_run:
+            return
+        if _load_pref("github_star_done", False):
+            return
+        self._star_prompt_shown_this_run = True
+        self._show_star_prompt()
+
+    def _show_star_prompt(self) -> None:
+        if self._star_dlg is not None and self._star_dlg.winfo_exists():
+            self._star_dlg.lift()
+            self._star_dlg.focus_force()
+            return
+
+        dlg = ctk.CTkToplevel(self)
+        dlg.title(self._tr("star_win_title"))
+        w, h = 392, 272
+        self.update_idletasks()
+        parent_visible = False
+        try:
+            parent_visible = bool(self.winfo_viewable()) and self.state() != "withdrawn"
+        except Exception:
+            parent_visible = False
+
+        if parent_visible:
+            px = self.winfo_rootx() + (self.winfo_width() - w) // 2
+            py = self.winfo_rooty() + (self.winfo_height() - h) // 2
+            dlg.transient(self)
+        else:
+            px = (self.winfo_screenwidth() - w) // 2
+            py = (self.winfo_screenheight() - h) // 2
+            dlg.attributes("-topmost", True)
+
+        dlg.geometry(f"{w}x{h}+{max(40, px)}+{max(40, py)}")
+        dlg.resizable(False, False)
+        dlg.configure(fg_color=BG)
+        _apply_windows_dark_titlebar(dlg)
+        _apply_window_icon(dlg, self._ico)
+        self._star_dlg = dlg
+
+        card = ctk.CTkFrame(dlg, fg_color=CARD, corner_radius=18, border_width=1, border_color=BORDER_STRONG)
+        card.pack(fill="both", expand=True, padx=14, pady=14)
+
+        inner = ctk.CTkFrame(card, fg_color="transparent")
+        inner.pack(fill="both", expand=True, padx=20, pady=18)
+
+        badge = ctk.CTkFrame(inner, fg_color=MINT_BG, border_width=1, border_color=MINT_BORDER, corner_radius=999)
+        badge.pack(anchor="w")
+        ctk.CTkLabel(
+            badge,
+            text=self._tr("star_badge"),
+            text_color=MINT,
+            padx=11,
+            pady=4,
+            font=ctk.CTkFont(size=10, weight="bold"),
+        ).pack()
+
+        ctk.CTkLabel(
+            inner,
+            text=self._tr("star_title"),
+            text_color=TEXT,
+            font=ctk.CTkFont(size=19, weight="bold"),
+        ).pack(anchor="w", pady=(12, 4))
+
+        ctk.CTkLabel(
+            inner,
+            text=self._tr("star_body"),
+            text_color=MUTED,
+            font=ctk.CTkFont(size=12),
+            wraplength=324,
+            justify="left",
+        ).pack(anchor="w", pady=(0, 18))
+
+        def _close(_ev: object = None) -> None:
+            try:
+                dlg.destroy()
+            except Exception:
+                pass
+            self._star_dlg = None
+
+        def _on_star() -> None:
+            _save_pref("github_star_done", True)
+            _close()
+            try:
+                webbrowser.open(GITHUB_REPO_URL)
+                self._append_log("Opened GitHub repository — thanks for the star!")
+            except Exception:
+                pass
+
+        def _on_never() -> None:
+            _save_pref("github_star_done", True)
+            _close()
+
+        ctk.CTkButton(
+            inner,
+            text=self._tr("star_cta"),
+            height=40,
+            corner_radius=999,
+            fg_color=STAR_GOLD,
+            hover_color=STAR_GOLD_HOVER,
+            text_color=PRIMARY_INK,
+            font=ctk.CTkFont(size=13, weight="bold"),
+            command=_on_star,
+        ).pack(fill="x", pady=(0, 10))
+
+        row = ctk.CTkFrame(inner, fg_color="transparent")
+        row.pack(fill="x")
+        row.grid_columnconfigure((0, 1), weight=1)
+
+        ctk.CTkButton(
+            row,
+            text=self._tr("star_later"),
+            height=34,
+            corner_radius=999,
+            fg_color=CARD_ALT,
+            hover_color=BORDER,
+            border_width=1,
+            border_color=BORDER_STRONG,
+            text_color=TEXT,
+            font=ctk.CTkFont(size=11, weight="bold"),
+            command=_close,
+        ).grid(row=0, column=0, sticky="ew", padx=(0, 5))
+
+        ctk.CTkButton(
+            row,
+            text=self._tr("star_never"),
+            height=34,
+            corner_radius=999,
+            fg_color=TILE,
+            hover_color=BORDER,
+            border_width=1,
+            border_color=BORDER,
+            text_color=MUTED,
+            font=ctk.CTkFont(size=11, weight="bold"),
+            command=_on_never,
+        ).grid(row=0, column=1, sticky="ew", padx=(5, 0))
+
+        dlg.bind("<Escape>", _close)
+        dlg.protocol("WM_DELETE_WINDOW", _close)
+        dlg.lift()
+        try:
+            dlg.focus_force()
+        except Exception:
+            pass
 
     def _pick_share_file(self) -> None:
         path = filedialog.askopenfilename(title="Share a file with your phone")
