@@ -26,6 +26,7 @@ function openWs(url) {
 before(async () => {
   relay = createRelayServer({
     disableEmailAlerts: true,
+    disableGithubFetch: true,
     commentCooldownMs: 0,
     trustProxy: true,
     adminKey: 'test-secret-admin-key',
@@ -351,6 +352,56 @@ test('security hardening: CSP header, admin rate-limit & CORS, 1-star toggle ded
   intruder.close();
   a1Re.close();
 });
+
+test('admin stats tracks live PCs, sessions, and download clicks', async () => {
+  // Unauthorized rejected
+  const unauth = await fetch(`http://127.0.0.1:${port}/api/admin/stats`);
+  assert.strictEqual(unauth.status, 401);
+
+  // Track download clicks (rate-limited per IP)
+  const dl1 = await fetch(`http://127.0.0.1:${port}/api/track/download`, {
+    method: 'POST',
+    headers: { 'X-Forwarded-For': '99.1.1.1' },
+  });
+  assert.strictEqual(dl1.status, 200);
+  const dl1Body = await dl1.json();
+  assert.strictEqual(dl1Body.counted, true);
+
+  const dl2 = await fetch(`http://127.0.0.1:${port}/api/track/download`, {
+    method: 'POST',
+    headers: { 'X-Forwarded-For': '99.1.1.1' },
+  });
+  assert.strictEqual((await dl2.json()).counted, false);
+
+  // Connect live PC + phone session
+  const pc = await openWs(`ws://127.0.0.1:${port}/ws/agent`);
+  const regP = waitMsg(pc);
+  pc.send(JSON.stringify({ type: 'register', hostname: 'STATS-PC', os: 'Windows', version: '1.3.1' }));
+  const reg = await regP;
+
+  const phone = await openWs(`ws://127.0.0.1:${port}/ws/client`);
+  const pairP = waitMsg(phone);
+  phone.send(JSON.stringify({ type: 'pair', code: reg.code, device: 'iPhone' }));
+  await pairP;
+
+  const res = await fetch(`http://127.0.0.1:${port}/api/admin/stats`, {
+    headers: { 'X-Admin-Key': 'test-secret-admin-key' },
+  });
+  assert.strictEqual(res.status, 200);
+  const stats = await res.json();
+  assert.strictEqual(stats.ok, true);
+  assert.ok(stats.live.onlinePcs >= 1);
+  assert.ok(stats.live.onlinePhones >= 1);
+  assert.ok(stats.live.agents.some((a) => a.hostname === 'STATS-PC' && a.phones === 1));
+  assert.ok(stats.users.uniquePcs >= 1);
+  assert.ok(stats.users.totalSessions >= 1);
+  assert.ok(stats.users.siteDownloadClicks >= 1);
+  assert.strictEqual(stats.users.daily.length, 7);
+
+  phone.close();
+  pc.close();
+});
+
 
 
 

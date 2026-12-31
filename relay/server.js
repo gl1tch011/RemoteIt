@@ -242,6 +242,9 @@ function createRelayServer(options = {}) {
   const FS_COMMENTS_URL = FS_BASE ? `${FS_BASE}/comments/feed` : '';
   const FS_BANS_URL = FS_BASE ? `${FS_BASE}/comments/bans` : '';
   const FS_ALERTS_URL = FS_BASE ? `${FS_BASE}/alerts/one_star` : '';
+  const FS_STATS_URL = FS_BASE ? `${FS_BASE}/stats/overview` : '';
+  const GITHUB_REPO = String(options.githubRepo ?? process.env.GITHUB_REPO ?? 'gl1tch011/RemoteIt').trim();
+  const DISABLE_GITHUB_FETCH = Boolean(options.disableGithubFetch);
   let fsToken = '';
   let fsTokenExp = 0;
   let ratingsLoadedAt = 0;
@@ -252,6 +255,385 @@ function createRelayServer(options = {}) {
   let commentsSaveChain = Promise.resolve();
   let bansSaveChain = Promise.resolve();
   let oneStarAlertsLog = [];
+
+  // Analytics & usage tracking (persisted to Firestore stats/overview)
+  const MAX_UNIQUE_HASHES = 15_000;
+  const MAX_DAILY_DAYS = 14;
+  const MAX_DAILY_UNIQUE = 3_000;
+  const DOWNLOAD_COOLDOWN_MS = options.downloadCooldownMs ?? 60_000;
+  const serverStartedAt = Date.now();
+  const lastDownloadByIp = new Map();
+  const statsState = {
+    totalPcConnections: 0,
+    totalSessions: 0,
+    siteDownloadClicks: 0,
+    uniquePcHashes: new Set(),
+    uniquePhoneHashes: new Set(),
+    daily: new Map(), // 'YYYY-MM-DD' -> { pcs, sessions, downloads, uniquePcs: Set, uniquePhones: Set }
+    firstTrackedAt: '',
+    updatedAt: '',
+  };
+  let statsLoadedAt = 0;
+  let statsLoadPromise = null;
+  let statsSaveChain = Promise.resolve();
+  let statsSaveTimer = null;
+  let githubCache = { fetchedAt: 0, data: null };
+  let githubFetchPromise = null;
+
+  function todayUtcKey() {
+    return new Date().toISOString().slice(0, 10);
+  }
+
+  function getOrCreateDailyBucket(dayKey) {
+    let bucket = statsState.daily.get(dayKey);
+    if (!bucket) {
+      bucket = { pcs: 0, sessions: 0, downloads: 0, uniquePcs: new Set(), uniquePhones: new Set() };
+      statsState.daily.set(dayKey, bucket);
+      if (statsState.daily.size > MAX_DAILY_DAYS) {
+        const sortedKeys = [...statsState.daily.keys()].sort();
+        while (sortedKeys.length > MAX_DAILY_DAYS) {
+          statsState.daily.delete(sortedKeys.shift());
+        }
+      }
+    }
+    return bucket;
+  }
+
+  function schedulePersistStats() {
+    if (!FS_STATS_URL || statsSaveTimer) return;
+    statsSaveTimer = setTimeout(() => {
+      statsSaveTimer = null;
+      persistStats();
+    }, 3_000);
+    if (statsSaveTimer.unref) statsSaveTimer.unref();
+  }
+
+  function recordStatEvent(kind, actorHash) {
+    const nowIso = new Date().toISOString();
+    if (!statsState.firstTrackedAt) statsState.firstTrackedAt = nowIso;
+    statsState.updatedAt = nowIso;
+    const bucket = getOrCreateDailyBucket(todayUtcKey());
+    const h = String(actorHash || '').slice(0, 12);
+
+    if (kind === 'pc') {
+      statsState.totalPcConnections += 1;
+      bucket.pcs += 1;
+      if (h) {
+        if (statsState.uniquePcHashes.size < MAX_UNIQUE_HASHES) statsState.uniquePcHashes.add(h);
+        if (bucket.uniquePcs.size < MAX_DAILY_UNIQUE) bucket.uniquePcs.add(h);
+      }
+    } else if (kind === 'session') {
+      statsState.totalSessions += 1;
+      bucket.sessions += 1;
+      if (h) {
+        if (statsState.uniquePhoneHashes.size < MAX_UNIQUE_HASHES) statsState.uniquePhoneHashes.add(h);
+        if (bucket.uniquePhones.size < MAX_DAILY_UNIQUE) bucket.uniquePhones.add(h);
+      }
+    } else if (kind === 'download') {
+      statsState.siteDownloadClicks += 1;
+      bucket.downloads += 1;
+    }
+    schedulePersistStats();
+  }
+
+  function serializeStatsPayload() {
+    const dailyObj = {};
+    const sortedKeys = [...statsState.daily.keys()].sort().slice(-MAX_DAILY_DAYS);
+    for (const k of sortedKeys) {
+      const b = statsState.daily.get(k);
+      if (!b) continue;
+      dailyObj[k] = {
+        pcs: b.pcs || 0,
+        sessions: b.sessions || 0,
+        downloads: b.downloads || 0,
+        uniquePcs: [...b.uniquePcs].slice(0, MAX_DAILY_UNIQUE),
+        uniquePhones: [...b.uniquePhones].slice(0, MAX_DAILY_UNIQUE),
+      };
+    }
+    return {
+      totalPcConnections: statsState.totalPcConnections,
+      totalSessions: statsState.totalSessions,
+      siteDownloadClicks: statsState.siteDownloadClicks,
+      uniquePcHashes: [...statsState.uniquePcHashes].slice(0, MAX_UNIQUE_HASHES),
+      uniquePhoneHashes: [...statsState.uniquePhoneHashes].slice(0, MAX_UNIQUE_HASHES),
+      daily: dailyObj,
+      firstTrackedAt: statsState.firstTrackedAt || new Date().toISOString(),
+      updatedAt: statsState.updatedAt || new Date().toISOString(),
+    };
+  }
+
+  function mergeLoadedStats(parsed) {
+    if (!parsed || typeof parsed !== 'object') return;
+    statsState.totalPcConnections = Math.max(statsState.totalPcConnections, Number(parsed.totalPcConnections) || 0);
+    statsState.totalSessions = Math.max(statsState.totalSessions, Number(parsed.totalSessions) || 0);
+    statsState.siteDownloadClicks = Math.max(statsState.siteDownloadClicks, Number(parsed.siteDownloadClicks) || 0);
+    if (parsed.firstTrackedAt && (!statsState.firstTrackedAt || parsed.firstTrackedAt < statsState.firstTrackedAt)) {
+      statsState.firstTrackedAt = String(parsed.firstTrackedAt);
+    }
+    if (Array.isArray(parsed.uniquePcHashes)) {
+      for (const h of parsed.uniquePcHashes) {
+        if (statsState.uniquePcHashes.size >= MAX_UNIQUE_HASHES) break;
+        if (typeof h === 'string' && h) statsState.uniquePcHashes.add(h.slice(0, 12));
+      }
+    }
+    if (Array.isArray(parsed.uniquePhoneHashes)) {
+      for (const h of parsed.uniquePhoneHashes) {
+        if (statsState.uniquePhoneHashes.size >= MAX_UNIQUE_HASHES) break;
+        if (typeof h === 'string' && h) statsState.uniquePhoneHashes.add(h.slice(0, 12));
+      }
+    }
+    if (parsed.daily && typeof parsed.daily === 'object') {
+      for (const [dayKey, d] of Object.entries(parsed.daily)) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(dayKey) || !d || typeof d !== 'object') continue;
+        const b = getOrCreateDailyBucket(dayKey);
+        b.pcs = Math.max(b.pcs, Number(d.pcs) || 0);
+        b.sessions = Math.max(b.sessions, Number(d.sessions) || 0);
+        b.downloads = Math.max(b.downloads, Number(d.downloads) || 0);
+        if (Array.isArray(d.uniquePcs)) {
+          for (const h of d.uniquePcs) {
+            if (b.uniquePcs.size >= MAX_DAILY_UNIQUE) break;
+            if (typeof h === 'string' && h) b.uniquePcs.add(h.slice(0, 12));
+          }
+        }
+        if (Array.isArray(d.uniquePhones)) {
+          for (const h of d.uniquePhones) {
+            if (b.uniquePhones.size >= MAX_DAILY_UNIQUE) break;
+            if (typeof h === 'string' && h) b.uniquePhones.add(h.slice(0, 12));
+          }
+        }
+      }
+    }
+  }
+
+  async function ensureStatsLoaded(maxAgeMs = 30_000) {
+    if (!FS_STATS_URL) return;
+    if (statsLoadedAt && Date.now() - statsLoadedAt < maxAgeMs) return;
+    if (statsLoadPromise) return statsLoadPromise;
+    statsLoadPromise = (async () => {
+      try {
+        const token = await getGcpAccessToken();
+        const r = await fetch(FS_STATS_URL, {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: AbortSignal.timeout(5000),
+        });
+        if (r.status === 404) {
+          statsLoadedAt = Date.now();
+          return;
+        }
+        if (!r.ok) throw new Error(`firestore stats read HTTP ${r.status}`);
+        const doc = await r.json();
+        const raw = doc && doc.fields && doc.fields.statsJson && doc.fields.statsJson.stringValue;
+        if (raw) mergeLoadedStats(JSON.parse(raw));
+        statsLoadedAt = Date.now();
+      } catch (err) {
+        console.warn('[stats] Firestore load failed:', err && err.message ? err.message : err);
+      } finally {
+        statsLoadPromise = null;
+      }
+    })();
+    return statsLoadPromise;
+  }
+
+  function persistStats() {
+    if (!FS_STATS_URL) return Promise.resolve();
+    statsSaveChain = statsSaveChain.then(async () => {
+      try {
+        const token = await getGcpAccessToken();
+        const serialized = serializeStatsPayload();
+        const payload = {
+          fields: {
+            uniquePcs: { integerValue: String(serialized.uniquePcHashes.length) },
+            uniquePhones: { integerValue: String(serialized.uniquePhoneHashes.length) },
+            totalSessions: { integerValue: String(serialized.totalSessions) },
+            siteDownloadClicks: { integerValue: String(serialized.siteDownloadClicks) },
+            statsJson: { stringValue: JSON.stringify(serialized) },
+            updatedAt: { timestampValue: new Date().toISOString() },
+          },
+        };
+        const r = await fetch(FS_STATS_URL, {
+          method: 'PATCH',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(payload),
+          signal: AbortSignal.timeout(5000),
+        });
+        if (!r.ok) {
+          const txt = await r.text().catch(() => '');
+          throw new Error(`firestore stats write HTTP ${r.status} ${txt.slice(0, 120)}`);
+        }
+        statsLoadedAt = Date.now();
+      } catch (err) {
+        console.warn('[stats] Firestore save failed:', err && err.message ? err.message : err);
+      }
+    });
+    return statsSaveChain;
+  }
+
+  async function fetchGithubStats(force = false) {
+    if (DISABLE_GITHUB_FETCH || !GITHUB_REPO) {
+      return {
+        repo: GITHUB_REPO,
+        stars: 0,
+        forks: 0,
+        openIssues: 0,
+        totalExeDownloads: 0,
+        totalAssetDownloads: 0,
+        releases: [],
+        fetchedAt: null,
+        error: 'disabled',
+      };
+    }
+    const TTL_MS = 5 * 60 * 1000;
+    if (!force && githubCache.data && Date.now() - githubCache.fetchedAt < TTL_MS) {
+      return githubCache.data;
+    }
+    if (githubFetchPromise) return githubFetchPromise;
+    githubFetchPromise = (async () => {
+      try {
+        const headers = {
+          'User-Agent': 'RemoteIt-Relay/1.3.1',
+          Accept: 'application/vnd.github+json',
+        };
+        const [repoRes, relRes] = await Promise.all([
+          fetch(`https://api.github.com/repos/${GITHUB_REPO}`, { headers, signal: AbortSignal.timeout(5000) }),
+          fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases?per_page=20`, { headers, signal: AbortSignal.timeout(5000) }),
+        ]);
+        const repoJson = repoRes.ok ? await repoRes.json() : null;
+        const relJson = relRes.ok ? await relRes.json() : [];
+
+        let totalExeDownloads = 0;
+        let totalAssetDownloads = 0;
+        const releases = [];
+        if (Array.isArray(relJson)) {
+          for (const rel of relJson) {
+            const assets = [];
+            let exeDownloads = 0;
+            for (const a of Array.isArray(rel.assets) ? rel.assets : []) {
+              const name = String(a.name || '');
+              const count = Number(a.download_count) || 0;
+              totalAssetDownloads += count;
+              const isExe = /\.(exe|msi|dmg|appimage|deb|zip|tar\.gz)$/i.test(name);
+              if (isExe) {
+                exeDownloads += count;
+                totalExeDownloads += count;
+              }
+              assets.push({
+                name,
+                downloads: count,
+                size: Number(a.size) || 0,
+                isBinary: isExe,
+              });
+            }
+            releases.push({
+              tag: String(rel.tag_name || ''),
+              name: String(rel.name || rel.tag_name || ''),
+              prerelease: Boolean(rel.prerelease),
+              publishedAt: String(rel.published_at || rel.created_at || ''),
+              exeDownloads,
+              assets,
+            });
+          }
+        }
+        const result = {
+          repo: GITHUB_REPO,
+          stars: Number(repoJson && repoJson.stargazers_count) || 0,
+          forks: Number(repoJson && repoJson.forks_count) || 0,
+          openIssues: Number(repoJson && repoJson.open_issues_count) || 0,
+          totalExeDownloads,
+          totalAssetDownloads,
+          releases,
+          fetchedAt: new Date().toISOString(),
+          error: !repoRes.ok && !relRes.ok ? `GitHub API HTTP ${repoRes.status}` : null,
+        };
+        githubCache = { fetchedAt: Date.now(), data: result };
+        return result;
+      } catch (err) {
+        if (githubCache.data) return githubCache.data;
+        return {
+          repo: GITHUB_REPO,
+          stars: 0,
+          forks: 0,
+          openIssues: 0,
+          totalExeDownloads: 0,
+          totalAssetDownloads: 0,
+          releases: [],
+          fetchedAt: null,
+          error: err && err.message ? err.message : 'GitHub fetch failed',
+        };
+      } finally {
+        githubFetchPromise = null;
+      }
+    })();
+    return githubFetchPromise;
+  }
+
+  function buildAdminStatsPayload(githubStats) {
+    let onlinePhones = 0;
+    const agents = [];
+    for (const rec of agentsByCode.values()) {
+      const phones = rec.clients ? rec.clients.size : 0;
+      onlinePhones += phones;
+      agents.push({
+        hostname: rec.hostname || 'PC',
+        os: rec.os || 'Unknown',
+        version: rec.version || '0.1.0',
+        phones,
+        connectedAt: rec.connectedAt || null,
+      });
+    }
+    agents.sort((a, b) => (b.phones - a.phones) || String(b.connectedAt || '').localeCompare(String(a.connectedAt || '')));
+
+    const dailyKeys = [];
+    const now = new Date();
+    for (let i = 6; i >= 0; i -= 1) {
+      const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - i));
+      dailyKeys.push(d.toISOString().slice(0, 10));
+    }
+    const daily = dailyKeys.map((date) => {
+      const b = statsState.daily.get(date);
+      return {
+        date,
+        pcs: b ? b.pcs : 0,
+        sessions: b ? b.sessions : 0,
+        downloads: b ? b.downloads : 0,
+        uniquePcs: b ? b.uniquePcs.size : 0,
+        uniquePhones: b ? b.uniquePhones.size : 0,
+      };
+    });
+    const today = daily[daily.length - 1];
+
+    return {
+      ok: true,
+      live: {
+        onlinePcs: agentsByCode.size,
+        onlinePhones,
+        wsConnections: wss.clients.size,
+        uptimeSeconds: Math.floor((Date.now() - serverStartedAt) / 1000),
+        agents,
+      },
+      users: {
+        uniquePcs: statsState.uniquePcHashes.size,
+        uniquePhones: statsState.uniquePhoneHashes.size,
+        totalPcConnections: statsState.totalPcConnections,
+        totalSessions: statsState.totalSessions,
+        siteDownloadClicks: statsState.siteDownloadClicks,
+        today,
+        daily,
+        firstTrackedAt: statsState.firstTrackedAt || null,
+      },
+      github: githubStats,
+      ratings: getRatingSummary(),
+      moderation: {
+        commentsCount: commentsList.length,
+        bansCount: bannedIps.size,
+      },
+    };
+  }
+
+  // Warm stats cache from Firestore in background on startup
+  if (FS_STATS_URL) ensureStatsLoaded(0).catch(() => {});
 
   function hashIp(ip) {
     return crypto.createHash('sha256').update(String(ip || 'unknown')).digest('hex').slice(0, 16);
@@ -1152,7 +1534,35 @@ function createRelayServer(options = {}) {
       return;
     }
 
-    if (urlPath === '/api/admin/comments' || urlPath === '/api/admin/bans') {
+    if (urlPath === '/api/track/download') {
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Cache-Control', 'no-store');
+      if (req.method !== 'POST') {
+        res.writeHead(405);
+        res.end('Method Not Allowed');
+        return;
+      }
+      const dlIp = getClientIp(req);
+      const now = Date.now();
+      const prevTs = lastDownloadByIp.get(dlIp) || 0;
+      let counted = false;
+      if (now - prevTs >= DOWNLOAD_COOLDOWN_MS) {
+        if (lastDownloadByIp.size >= MAX_FAIL_MAP_SIZE) {
+          for (const [k, ts] of lastDownloadByIp) {
+            if (now - ts >= DOWNLOAD_COOLDOWN_MS) lastDownloadByIp.delete(k);
+            if (lastDownloadByIp.size < MAX_FAIL_MAP_SIZE * 0.8) break;
+          }
+        }
+        lastDownloadByIp.set(dlIp, now);
+        recordStatEvent('download', hashIp(dlIp));
+        counted = true;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ ok: true, counted }));
+      return;
+    }
+
+    if (urlPath === '/api/admin/comments' || urlPath === '/api/admin/bans' || urlPath === '/api/admin/stats') {
       applyAdminCors(req, res);
       res.setHeader('Cache-Control', 'no-store');
       if (!ADMIN_KEY) {
@@ -1178,6 +1588,26 @@ function createRelayServer(options = {}) {
         bannedAt: info && info.bannedAt ? info.bannedAt : '',
         reason: info && info.reason ? info.reason : 'profanity',
       }));
+
+      if (urlPath === '/api/admin/stats' && (req.method === 'GET' || req.method === 'HEAD')) {
+        const forceRefresh = /\brefresh=1\b/.test(String(req.url || ''));
+        Promise.all([
+          ensureStatsLoaded(10_000),
+          ensureRatingsLoaded(15_000),
+          ensureCommentsLoaded(10_000),
+          fetchGithubStats(forceRefresh),
+        ]).then(([, , , githubStats]) => {
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(req.method === 'HEAD' ? undefined : JSON.stringify(buildAdminStatsPayload(githubStats)));
+        }).catch((err) => {
+          console.error('[admin] stats error:', err && err.message ? err.message : err);
+          if (!res.headersSent) {
+            res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ ok: false, detail: 'Could not load stats' }));
+          }
+        });
+        return;
+      }
 
       if (urlPath === '/api/admin/comments' && (req.method === 'GET' || req.method === 'HEAD')) {
         ensureCommentsLoaded(5_000).then(() => {
@@ -1448,11 +1878,16 @@ function createRelayServer(options = {}) {
           hostname: reqHost,
           os: String(msg.os || 'Unknown').slice(0, 32),
           version: String(msg.version || '0.1.0').slice(0, 16),
+          connectedAt: new Date().toISOString(),
           reclaimToken,
           clients: new Set(),
           pending,
         };
         agentsByCode.set(code, record);
+        if (!ws._statsCounted) {
+          ws._statsCounted = true;
+          recordStatEvent('pc', hashIp(`${ws._ip}|${reqHost}`));
+        }
         safeSend(ws, { type: 'registered', code, formatted: formatCode(code), reclaimToken });
       } else if (msg.type === 'regenerate') {
         const record = currentCode ? agentsByCode.get(currentCode) : null;
@@ -1547,11 +1982,15 @@ function createRelayServer(options = {}) {
         prev.clients.delete(ws);
         notifyClients(prev);
       }
+      const isNewSession = ws._pairedAgent !== agent;
       ws._deviceName = String(deviceRaw || '').trim().slice(0, 48) || 'Phone';
       ws._pairedAgent = agent;
       agent.clients.add(ws);
       failByIp.delete(ws._ip);
       socketFails = 0;
+      if (isNewSession) {
+        recordStatEvent('session', hashIp(ws._ip));
+      }
       notifyClients(agent);
       safeSend(ws, {
         type: 'paired',
@@ -1671,6 +2110,9 @@ function createRelayServer(options = {}) {
     for (const [ip, ts] of lastCommentByIp) {
       if (now - ts >= COMMENT_COOLDOWN_MS) lastCommentByIp.delete(ip);
     }
+    for (const [ip, ts] of lastDownloadByIp) {
+      if (now - ts >= DOWNLOAD_COOLDOWN_MS) lastDownloadByIp.delete(ip);
+    }
     for (const ws of wss.clients) {
       if (!ws._alive) {
         ws.terminate();
@@ -1682,7 +2124,13 @@ function createRelayServer(options = {}) {
   }, 25_000);
   heartbeat.unref();
 
-  server.on('close', () => clearInterval(heartbeat));
+  server.on('close', () => {
+    clearInterval(heartbeat);
+    if (statsSaveTimer) {
+      clearTimeout(statsSaveTimer);
+      statsSaveTimer = null;
+    }
+  });
 
   return { server, wss, agentsByCode };
 }
