@@ -325,3 +325,74 @@ async fn test_chunked_upload_ordering_and_pactl_parser() {
     assert_eq!(removed, 1);
     assert!(!stale.exists());
 }
+
+#[tokio::test]
+async fn test_file_explorer_endpoints() {
+    let app = build_router(test_state());
+
+    // Roots endpoint returns shortcuts & drives
+    let (st, roots) = send_req(&app, "GET", "/api/files/roots", Some("123456"), None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(roots["drives"].is_array());
+    assert!(roots["shortcuts"].is_array());
+
+    // Create temp directory with a test file and list + chunk-read it
+    let td = tempfile::tempdir().unwrap();
+    let sample_file = td.path().join("hello.txt");
+    std::fs::write(&sample_file, b"RemoteIt File Explorer!").unwrap();
+    let dir_str = td.path().to_string_lossy().into_owned();
+    let file_str = sample_file.to_string_lossy().into_owned();
+    let encoded_dir = urlencoding::encode(&dir_str).into_owned();
+    let encoded_file = urlencoding::encode(&file_str).into_owned();
+
+    let (st_ls, ls) = send_req(
+        &app,
+        "GET",
+        &format!("/api/files/list?path={}", encoded_dir),
+        Some("123456"),
+        None,
+    )
+    .await;
+    assert_eq!(st_ls, StatusCode::OK);
+    let items = ls["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["name"], "hello.txt");
+
+    // Chunked read
+    let (st_ch, ch) = send_req(
+        &app,
+        "GET",
+        &format!("/api/files/chunk?path={}&offset=0&length=8", encoded_file),
+        Some("123456"),
+        None,
+    )
+    .await;
+    assert_eq!(st_ch, StatusCode::OK);
+    assert_eq!(ch["filename"], "hello.txt");
+    assert_eq!(ch["length"], 8);
+    assert_eq!(ch["eof"], false);
+    assert_eq!(B64.decode(ch["data_base64"].as_str().unwrap()).unwrap(), b"RemoteIt");
+
+    // Protected path delete rejected
+    let (st_prot, _) = send_req(
+        &app,
+        "POST",
+        "/api/files/delete",
+        Some("123456"),
+        Some(json!({"path": "/"})),
+    )
+    .await;
+    assert_eq!(st_prot, StatusCode::BAD_REQUEST);
+
+    // Invalid mkdir name rejected
+    let (st_bad, _) = send_req(
+        &app,
+        "POST",
+        "/api/files/mkdir",
+        Some("123456"),
+        Some(json!({"path": td.path().to_string_lossy(), "name": "../escape"})),
+    )
+    .await;
+    assert_eq!(st_bad, StatusCode::BAD_REQUEST);
+}
+

@@ -171,7 +171,8 @@ pub fn dispatch_command(
             let filename = payload.get("filename").and_then(|v| v.as_str()).unwrap_or("file.bin");
             let data_b64 = payload.get("data_base64").and_then(|v| v.as_str()).unwrap_or("");
             let open_after = payload.get("open_after").and_then(|v| v.as_bool()).unwrap_or(false);
-            match ctrl.save_uploaded_file(filename, data_b64, open_after) {
+            let target_dir = payload.get("target_dir").and_then(|v| v.as_str());
+            match ctrl.save_uploaded_file(filename, data_b64, open_after, target_dir) {
                 Ok(v) => (200, v),
                 Err(e) => (400, json!({"detail": e})),
             }
@@ -183,7 +184,8 @@ pub fn dispatch_command(
             let total_chunks = payload.get("total_chunks").and_then(|v| v.as_i64()).unwrap_or(0);
             let data_b64 = payload.get("data_base64").and_then(|v| v.as_str()).unwrap_or("");
             let open_after = payload.get("open_after").and_then(|v| v.as_bool()).unwrap_or(false);
-            match ctrl.save_upload_chunk(upload_id, filename, chunk_index, total_chunks, data_b64, open_after) {
+            let target_dir = payload.get("target_dir").and_then(|v| v.as_str());
+            match ctrl.save_upload_chunk(upload_id, filename, chunk_index, total_chunks, data_b64, open_after, target_dir) {
                 Ok(v) => (200, v),
                 Err(e) => (400, json!({"detail": e})),
             }
@@ -293,6 +295,62 @@ pub fn dispatch_command(
             }
         }
         ("DELETE", "/api/shared-file") => (200, ctrl.clear_shared_file()),
+        ("GET", "/api/files/roots") => (200, ctrl.get_file_roots()),
+        ("GET", "/api/files/list") => {
+            let dir_path = qs.get("path").map(|s| s.as_str()).unwrap_or("");
+            let q = qs.get("q").map(|s| s.as_str()).unwrap_or("");
+            let show_hidden = qs
+                .get("show_hidden")
+                .map(|s| matches!(s.to_lowercase().as_str(), "1" | "true" | "yes"))
+                .unwrap_or(false);
+            let limit = qs.get("limit").and_then(|s| s.parse::<usize>().ok()).unwrap_or(500);
+            match ctrl.list_directory(dir_path, q, show_hidden, limit) {
+                Ok(v) => (200, v),
+                Err((code, msg)) => (code, json!({"detail": msg})),
+            }
+        }
+        ("GET", "/api/files/chunk") => {
+            let file_path = qs.get("path").map(|s| s.as_str()).unwrap_or("");
+            let offset = qs.get("offset").and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
+            let length = qs
+                .get("length")
+                .and_then(|s| s.parse::<usize>().ok())
+                .unwrap_or(2 * 1024 * 1024);
+            match ctrl.read_file_chunk(file_path, offset, length) {
+                Ok(v) => (200, v),
+                Err((code, msg)) => (code, json!({"detail": msg})),
+            }
+        }
+        ("POST", "/api/files/open") => {
+            let path_s = payload.get("path").and_then(|v| v.as_str()).unwrap_or("");
+            match ctrl.open_file_path(path_s) {
+                Ok(v) => (200, v),
+                Err((code, msg)) => (code, json!({"detail": msg})),
+            }
+        }
+        ("POST", "/api/files/mkdir") => {
+            let parent_s = payload.get("path").and_then(|v| v.as_str()).unwrap_or("");
+            let name_s = payload.get("name").and_then(|v| v.as_str()).unwrap_or("");
+            match ctrl.create_directory(parent_s, name_s) {
+                Ok(v) => (200, v),
+                Err((code, msg)) => (code, json!({"detail": msg})),
+            }
+        }
+        ("POST", "/api/files/rename") => {
+            let path_s = payload.get("path").and_then(|v| v.as_str()).unwrap_or("");
+            let new_name = payload.get("new_name").and_then(|v| v.as_str()).unwrap_or("");
+            match ctrl.rename_file_path(path_s, new_name) {
+                Ok(v) => (200, v),
+                Err((code, msg)) => (code, json!({"detail": msg})),
+            }
+        }
+        ("POST", "/api/files/delete") => {
+            let path_s = payload.get("path").and_then(|v| v.as_str()).unwrap_or("");
+            match ctrl.delete_file_path(path_s) {
+                Ok(v) => (200, v),
+                Err((code, msg)) => (code, json!({"detail": msg})),
+            }
+        }
         ("POST", "/api/wol") => {
             let mac = payload.get("mac").and_then(|v| v.as_str()).unwrap_or("");
             match ctrl.send_wol(mac) {

@@ -677,7 +677,13 @@
     $('mMain').hidden = !st.paired;
     $('mTabs').hidden = !st.paired;
     $('mUnpairTop').hidden = !st.paired;
+    if ($('mFilesTopBtn')) $('mFilesTopBtn').hidden = !st.paired;
     if ($('mDeckTopBtn')) $('mDeckTopBtn').hidden = !st.paired;
+    if (!st.paired) {
+      if ($('mFilesPage')) $('mFilesPage').hidden = true;
+      if ($('mFileSheet')) $('mFileSheet').hidden = true;
+      if ($('mFilePreview')) $('mFilePreview').hidden = true;
+    }
     $('mDot').classList.toggle('is-on', st.paired && !st.reconnecting);
     $('mSub').textContent = st.paired
       ? (st.reconnecting ? `${st.hostname} · Reconnecting…` : `${st.hostname} · ${tag}`)
@@ -2773,6 +2779,583 @@
         toast('Lock screen media controls active');
       } catch {
         toast('Tap again to enable lock screen controls');
+      }
+    });
+  })();
+
+  // --- Full PC File Explorer (Browse, Preview, Download, Upload, Open, Rename, Delete) ---
+  (() => {
+    const page = $('mFilesPage');
+    const listEl = $('mFilesList');
+    const rootsEl = $('mFilesRoots');
+    const pathEl = $('mFilesPath');
+    const countEl = $('mFilesCount');
+    const searchEl = $('mFilesSearch');
+    const upBtn = $('mFilesUpBtn');
+    const hiddenBtn = $('mFilesHiddenBtn');
+    const progWrap = $('mFilesProgress');
+    const progLbl = $('mFilesProgressLabel');
+    const progPct = $('mFilesProgressPct');
+    const progFill = $('mFilesProgressFill');
+    const sheet = $('mFileSheet');
+    const previewEl = $('mFilePreview');
+    if (!page || !listEl) return;
+
+    const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.svg']);
+    const VIDEO_EXTS = new Set(['.mp4', '.mkv', '.mov', '.webm', '.avi', '.wmv']);
+    const AUDIO_EXTS = new Set(['.mp3', '.wav', '.flac', '.ogg', '.m4a', '.aac']);
+    const ARCHIVE_EXTS = new Set(['.zip', '.rar', '.7z', '.tar', '.gz', '.bz2']);
+    const TEXT_EXTS = new Set([
+      '.txt', '.md', '.json', '.js', '.mjs', '.ts', '.tsx', '.jsx', '.py', '.rs', '.go', '.java',
+      '.c', '.cpp', '.h', '.cs', '.html', '.htm', '.css', '.scss', '.xml', '.yaml', '.yml',
+      '.toml', '.ini', '.cfg', '.conf', '.log', '.csv', '.sh', '.bat', '.cmd', '.ps1', '.sql', '.env',
+    ]);
+    const DOC_EXTS = new Set(['.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx', ...TEXT_EXTS]);
+
+    const fx = {
+      roots: null,
+      path: '',
+      parent: '',
+      showHidden: false,
+      query: '',
+      items: [],
+      selected: null,
+      busy: false,
+      previewUrl: null,
+    };
+
+    const fmtBytes = (bytes) => {
+      const b = Number(bytes) || 0;
+      if (b < 1024) return `${b} B`;
+      if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`;
+      if (b < 1024 * 1024 * 1024) return `${(b / (1024 * 1024)).toFixed(1)} MB`;
+      return `${(b / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+    };
+
+    const fmtDate = (sec) => {
+      const s = Number(sec) || 0;
+      if (!s) return '';
+      try {
+        return new Date(s * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: '2-digit' });
+      } catch {
+        return '';
+      }
+    };
+
+    const setProgress = (active, label = '', pct = 0) => {
+      if (!progWrap) return;
+      progWrap.hidden = !active;
+      if (active) {
+        const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+        progLbl.textContent = label;
+        progPct.textContent = `${clamped}%`;
+        progFill.style.width = `${clamped}%`;
+      }
+    };
+
+    const fileBadge = (item) => {
+      if (item.is_drive) return { cls: 'is-drive', label: 'HDD' };
+      if (item.is_dir) return { cls: 'is-dir', label: 'DIR' };
+      const ext = String(item.ext || '').toLowerCase();
+      if (IMAGE_EXTS.has(ext)) return { cls: 'is-img', label: ext.slice(1).toUpperCase() || 'IMG' };
+      if (VIDEO_EXTS.has(ext)) return { cls: 'is-vid', label: ext.slice(1).toUpperCase() || 'VID' };
+      if (AUDIO_EXTS.has(ext)) return { cls: 'is-aud', label: ext.slice(1).toUpperCase() || 'AUD' };
+      if (ARCHIVE_EXTS.has(ext)) return { cls: 'is-zip', label: ext.slice(1).toUpperCase() || 'ZIP' };
+      if (DOC_EXTS.has(ext)) return { cls: 'is-doc', label: (ext.slice(1, 5) || 'DOC').toUpperCase() };
+      return { cls: '', label: (ext.slice(1, 5) || 'FILE').toUpperCase() };
+    };
+
+    const canPreview = (item) => {
+      if (!item || item.is_dir) return false;
+      const ext = String(item.ext || '').toLowerCase();
+      if (IMAGE_EXTS.has(ext) && Number(item.size || 0) <= 12 * 1024 * 1024) return 'image';
+      if (TEXT_EXTS.has(ext) && Number(item.size || 0) <= 2 * 1024 * 1024) return 'text';
+      return false;
+    };
+
+    const renderRoots = () => {
+      if (!rootsEl || !fx.roots) return;
+      rootsEl.innerHTML = '';
+      const addChip = (label, targetPath) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `files-chip${fx.path === targetPath ? ' active' : ''}`;
+        btn.textContent = label;
+        btn.addEventListener('click', () => {
+          vibe(6);
+          if (searchEl) searchEl.value = '';
+          fx.query = '';
+          loadDir(targetPath);
+        });
+        rootsEl.appendChild(btn);
+      };
+      addChip('Drives', '__roots__');
+      for (const s of fx.roots.shortcuts || []) {
+        addChip(s.name, s.path);
+      }
+      for (const d of fx.roots.drives || []) {
+        if (d.name && d.path !== fx.roots.home) addChip(d.name, d.path);
+      }
+    };
+
+    const renderList = () => {
+      listEl.innerHTML = '';
+      if (!fx.items.length) {
+        const empty = document.createElement('div');
+        empty.className = 'files-empty';
+        empty.textContent = fx.query ? `No files matching “${fx.query}”` : 'This folder is empty.';
+        listEl.appendChild(empty);
+        return;
+      }
+      for (const item of fx.items) {
+        const row = document.createElement('div');
+        row.className = 'file-row';
+        const badge = fileBadge(item);
+
+        const ico = document.createElement('div');
+        ico.className = `file-ico ${badge.cls}`;
+        if (item.is_dir && !item.is_drive) {
+          ico.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>';
+        } else if (item.is_drive) {
+          ico.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="17" cy="12" r="1"/><line x1="6" y1="12" x2="10" y2="12"/></svg>';
+        } else {
+          ico.textContent = badge.label;
+        }
+
+        const meta = document.createElement('div');
+        meta.className = 'file-meta';
+        const nameEl = document.createElement('div');
+        nameEl.className = 'file-name';
+        nameEl.textContent = item.name;
+        const subEl = document.createElement('div');
+        subEl.className = 'file-sub';
+        if (item.is_drive) {
+          subEl.textContent = item.size > 0
+            ? `${fmtBytes(item.free)} free of ${fmtBytes(item.size)}`
+            : item.path;
+        } else if (item.is_dir) {
+          subEl.textContent = `Folder${item.mtime ? ` · ${fmtDate(item.mtime)}` : ''}`;
+        } else {
+          subEl.textContent = `${fmtBytes(item.size)}${item.mtime ? ` · ${fmtDate(item.mtime)}` : ''}`;
+        }
+        meta.append(nameEl, subEl);
+
+        row.append(ico, meta);
+        if (!item.is_drive) {
+          const more = document.createElement('button');
+          more.type = 'button';
+          more.className = 'file-more-btn';
+          more.setAttribute('aria-label', `Actions for ${item.name}`);
+          more.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>';
+          more.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            vibe(6);
+            openFileSheet(item);
+          });
+          row.appendChild(more);
+        }
+
+        row.addEventListener('click', () => {
+          vibe(6);
+          if (item.is_dir) {
+            if (searchEl) searchEl.value = '';
+            fx.query = '';
+            loadDir(item.path);
+          } else {
+            openFileSheet(item);
+          }
+        });
+        listEl.appendChild(row);
+      }
+    };
+
+    const loadRoots = async () => {
+      if (st.mode === 'simulated') {
+        fx.roots = {
+          os: 'Windows',
+          sep: '\\',
+          home: 'C:\\Users\\Demo',
+          shortcuts: [
+            { name: 'Home', path: 'C:\\Users\\Demo' },
+            { name: 'Desktop', path: 'C:\\Users\\Demo\\Desktop' },
+            { name: 'Downloads', path: 'C:\\Users\\Demo\\Downloads' },
+            { name: 'Documents', path: 'C:\\Users\\Demo\\Documents' },
+          ],
+          drives: [
+            { name: 'C:', path: 'C:\\', free: 120 * 1024 ** 3, total: 512 * 1024 ** 3 },
+            { name: 'D:', path: 'D:\\', free: 410 * 1024 ** 3, total: 1000 * 1024 ** 3 },
+          ],
+        };
+        renderRoots();
+        return;
+      }
+      const d = await sendCmd('GET', '/api/files/roots', undefined, { noReconnect: true });
+      fx.roots = d;
+      renderRoots();
+    };
+
+    const loadDir = async (targetPath = fx.path) => {
+      countEl.textContent = 'Loading…';
+      if (st.mode === 'simulated') {
+        fx.path = targetPath || 'C:\\Users\\Demo';
+        fx.parent = fx.path === '__roots__' ? '' : (fx.path === 'C:\\' ? '__roots__' : 'C:\\Users');
+        fx.items = fx.path === '__roots__'
+          ? fx.roots.drives.map((d) => ({ name: d.name, path: d.path, is_dir: true, is_drive: true, size: d.total, free: d.free, mtime: 0, ext: '' }))
+          : [
+              { name: 'Desktop', path: 'C:\\Users\\Demo\\Desktop', is_dir: true, size: 0, mtime: Math.floor(Date.now() / 1000) - 3600, ext: '' },
+              { name: 'Downloads', path: 'C:\\Users\\Demo\\Downloads', is_dir: true, size: 0, mtime: Math.floor(Date.now() / 1000) - 7200, ext: '' },
+              { name: 'Projects', path: 'C:\\Users\\Demo\\Projects', is_dir: true, size: 0, mtime: Math.floor(Date.now() / 1000) - 86400, ext: '' },
+              { name: 'Presentation.pdf', path: 'C:\\Users\\Demo\\Presentation.pdf', is_dir: false, size: 2450120, mtime: Math.floor(Date.now() / 1000) - 1800, ext: '.pdf' },
+              { name: 'notes.txt', path: 'C:\\Users\\Demo\\notes.txt', is_dir: false, size: 1240, mtime: Math.floor(Date.now() / 1000) - 900, ext: '.txt' },
+            ].filter((it) => !fx.query || it.name.toLowerCase().includes(fx.query.toLowerCase()));
+        pathEl.textContent = fx.path === '__roots__' ? 'This PC · Drives' : fx.path;
+        countEl.textContent = `${fx.items.length} items (Demo)`;
+        upBtn.disabled = !fx.parent;
+        renderRoots();
+        renderList();
+        return;
+      }
+
+      try {
+        const params = new URLSearchParams();
+        if (targetPath) params.set('path', targetPath);
+        if (fx.query) params.set('q', fx.query);
+        if (fx.showHidden) params.set('show_hidden', '1');
+        const d = await sendCmd('GET', `/api/files/list?${params.toString()}`, undefined, { timeoutMs: 25000, noReconnect: true });
+        fx.path = d.path || targetPath || '';
+        fx.parent = d.parent || '';
+        fx.items = Array.isArray(d.items) ? d.items : [];
+        pathEl.textContent = fx.path === '__roots__' ? 'This PC · Drives' : fx.path;
+        countEl.textContent = d.truncated ? `Showing ${fx.items.length} of ${d.total} (use search)` : `${fx.items.length} item${fx.items.length === 1 ? '' : 's'}`;
+        upBtn.disabled = !fx.parent;
+        renderRoots();
+        renderList();
+      } catch (err) {
+        const msg = String(err?.message || err || 'Failed to load folder');
+        countEl.textContent = 'Unavailable';
+        listEl.innerHTML = '';
+        const box = document.createElement('div');
+        box.className = 'files-empty';
+        box.textContent = /404|unknown endpoint/i.test(msg)
+          ? 'Update RemoteIt on your PC to v1.4.0+ to browse all PC files.'
+          : msg;
+        listEl.appendChild(box);
+      }
+    };
+
+    const fetchFileBlob = async (item, labelPrefix = 'Downloading') => {
+      const CHUNK_SIZE = 2 * 1024 * 1024;
+      const total = Number(item.size || 0);
+      const parts = [];
+      let offset = 0;
+      let mime = 'application/octet-stream';
+      let filename = item.name || 'file';
+      setProgress(true, `${labelPrefix} ${filename}…`, 0);
+      try {
+        while (true) {
+          const pct = total > 0 ? Math.min(99, Math.round((offset / total) * 100)) : 50;
+          setProgress(true, `${labelPrefix} ${filename}…`, pct);
+          const q = new URLSearchParams({ path: item.path, offset: String(offset), length: String(CHUNK_SIZE) });
+          const c = await sendCmd('GET', `/api/files/chunk?${q.toString()}`, undefined, { timeoutMs: 120000, noReconnect: true });
+          if (c.filename) filename = c.filename;
+          if (c.mime) mime = c.mime;
+          if (c.data_base64) parts.push(bytesFromB64(c.data_base64));
+          offset += Number(c.length || 0);
+          if (c.eof || !c.length) break;
+        }
+        setProgress(true, `${filename} ready`, 100);
+        return { blob: new Blob(parts, { type: mime }), filename, mime };
+      } finally {
+        setTimeout(() => setProgress(false), 450);
+      }
+    };
+
+    const downloadItem = async (item) => {
+      if (!item || item.is_dir || fx.busy) return;
+      if (st.mode === 'simulated') {
+        toast(`Downloaded ${item.name} (Demo)`);
+        return;
+      }
+      fx.busy = true;
+      try {
+        const { blob, filename } = await fetchFileBlob(item, 'Downloading');
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 6000);
+        vibe([10, 25, 10]);
+        toast(`Saved ${filename}`);
+      } catch (err) {
+        toast(err.message || 'Download failed');
+      } finally {
+        fx.busy = false;
+      }
+    };
+
+    const closePreview = () => {
+      if (previewEl) previewEl.hidden = true;
+      if (fx.previewUrl) {
+        URL.revokeObjectURL(fx.previewUrl);
+        fx.previewUrl = null;
+      }
+      const body = $('mFilePreviewBody');
+      if (body) body.innerHTML = '';
+    };
+
+    const previewItem = async (item) => {
+      const kind = canPreview(item);
+      if (!kind || fx.busy) return;
+      if (st.mode === 'simulated') {
+        $('mFilePreviewName').textContent = item.name;
+        $('mFilePreviewMeta').textContent = fmtBytes(item.size);
+        const body = $('mFilePreviewBody');
+        body.innerHTML = '';
+        const pre = document.createElement('pre');
+        pre.textContent = 'RemoteIt Demo Preview\nFull PC File Explorer streams real files directly from your PC over E2EE.';
+        body.appendChild(pre);
+        previewEl.hidden = false;
+        return;
+      }
+      fx.busy = true;
+      try {
+        const { blob, filename } = await fetchFileBlob(item, 'Loading');
+        $('mFilePreviewName').textContent = filename;
+        $('mFilePreviewMeta').textContent = fmtBytes(item.size);
+        const body = $('mFilePreviewBody');
+        body.innerHTML = '';
+        if (fx.previewUrl) {
+          URL.revokeObjectURL(fx.previewUrl);
+          fx.previewUrl = null;
+        }
+        if (kind === 'image') {
+          fx.previewUrl = URL.createObjectURL(blob);
+          const img = document.createElement('img');
+          img.src = fx.previewUrl;
+          img.alt = filename;
+          body.appendChild(img);
+        } else {
+          const pre = document.createElement('pre');
+          pre.textContent = await blob.text();
+          body.appendChild(pre);
+        }
+        previewEl.hidden = false;
+      } catch (err) {
+        toast(err.message || 'Preview failed');
+      } finally {
+        fx.busy = false;
+      }
+    };
+
+    const closeFileSheet = () => {
+      if (sheet) sheet.hidden = true;
+    };
+
+    const openFileSheet = (item) => {
+      fx.selected = item;
+      $('mFileSheetName').textContent = item.name;
+      $('mFileSheetInfo').textContent = item.is_dir
+        ? `Folder · ${item.path}`
+        : `${fmtBytes(item.size)} · ${item.path}`;
+      const pKind = canPreview(item);
+      $('mFileActPreview').hidden = !pKind;
+      $('mFileActDownload').hidden = Boolean(item.is_dir);
+      sheet.hidden = false;
+    };
+
+    const openFilesPage = async () => {
+      if (!st.paired) return;
+      vibe(8);
+      page.hidden = false;
+      if (!fx.roots) {
+        try { await loadRoots(); } catch {}
+      }
+      await loadDir(fx.path || (fx.roots && fx.roots.home) || '');
+    };
+
+    const closeFilesPage = () => {
+      closeFileSheet();
+      closePreview();
+      page.hidden = true;
+    };
+
+    $('mFilesTopBtn')?.addEventListener('click', openFilesPage);
+    $('mOpenFilesCardBtn')?.addEventListener('click', openFilesPage);
+    $('mFilesClose')?.addEventListener('click', closeFilesPage);
+    $('mFilesRefreshBtn')?.addEventListener('click', () => { vibe(6); loadDir(fx.path); });
+    $('mFilesUpBtn')?.addEventListener('click', () => {
+      if (!fx.parent) return;
+      vibe(6);
+      if (searchEl) searchEl.value = '';
+      fx.query = '';
+      loadDir(fx.parent);
+    });
+    hiddenBtn?.addEventListener('click', () => {
+      fx.showHidden = !fx.showHidden;
+      hiddenBtn.classList.toggle('is-on', fx.showHidden);
+      vibe(6);
+      loadDir(fx.path);
+    });
+
+    let searchTimer = 0;
+    searchEl?.addEventListener('input', () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => {
+        fx.query = searchEl.value.trim();
+        loadDir(fx.path);
+      }, 240);
+    });
+
+    $('mFilesMkdirBtn')?.addEventListener('click', async () => {
+      if (!fx.path || fx.path === '__roots__') {
+        toast('Open a folder first');
+        return;
+      }
+      const name = window.prompt('New folder name:');
+      if (!name || !name.trim()) return;
+      if (st.mode === 'simulated') {
+        toast(`Created folder ${name.trim()} (Demo)`);
+        return;
+      }
+      try {
+        await sendCmd('POST', '/api/files/mkdir', { path: fx.path, name: name.trim() }, { noReconnect: true });
+        vibe(10);
+        toast(`Created ${name.trim()}`);
+        loadDir(fx.path);
+      } catch (err) {
+        toast(err.message || 'Could not create folder');
+      }
+    });
+
+    $('mFilesUploadInput')?.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (!file) return;
+      if (!fx.path || fx.path === '__roots__') {
+        toast('Open a PC folder first to upload there');
+        return;
+      }
+      if (st.mode === 'simulated') {
+        toast(`Uploaded ${file.name} to ${fx.path} (Demo)`);
+        return;
+      }
+      if (fx.busy) return;
+      fx.busy = true;
+      try {
+        const CHUNK_SIZE = 2 * 1024 * 1024;
+        if (file.size <= CHUNK_SIZE * 2) {
+          setProgress(true, `Uploading ${file.name}…`, 35);
+          const b64 = await blobToBase64(file);
+          await sendCmd('POST', '/api/upload', {
+            filename: file.name,
+            data_base64: b64,
+            open_after: false,
+            target_dir: fx.path,
+          }, { timeoutMs: 300000, noReconnect: true });
+        } else {
+          const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
+          const uploadId = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+          for (let idx = 0; idx < totalChunks; idx += 1) {
+            setProgress(true, `Uploading ${file.name}…`, (idx / totalChunks) * 100);
+            const slice = file.slice(idx * CHUNK_SIZE, Math.min(file.size, (idx + 1) * CHUNK_SIZE));
+            const b64 = await blobToBase64(slice);
+            await sendCmd('POST', '/api/upload/chunk', {
+              upload_id: uploadId,
+              filename: file.name,
+              chunk_index: idx,
+              total_chunks: totalChunks,
+              data_base64: b64,
+              open_after: false,
+              target_dir: fx.path,
+            }, { timeoutMs: 120000, noReconnect: true });
+          }
+        }
+        setProgress(true, `Uploaded ${file.name}`, 100);
+        vibe([10, 30, 10]);
+        toast(`Uploaded ${file.name}`);
+        loadDir(fx.path);
+      } catch (err) {
+        toast(err.message || 'Upload failed');
+      } finally {
+        fx.busy = false;
+        setTimeout(() => setProgress(false), 500);
+      }
+    });
+
+    $('mFileSheetClose')?.addEventListener('click', closeFileSheet);
+    sheet?.addEventListener('click', (ev) => { if (ev.target === sheet) closeFileSheet(); });
+    $('mFilePreviewClose')?.addEventListener('click', closePreview);
+    previewEl?.addEventListener('click', (ev) => { if (ev.target === previewEl) closePreview(); });
+    $('mFilePreviewDl')?.addEventListener('click', () => {
+      if (fx.selected) downloadItem(fx.selected);
+    });
+
+    $('mFileActPreview')?.addEventListener('click', () => {
+      const item = fx.selected;
+      closeFileSheet();
+      if (item) previewItem(item);
+    });
+
+    $('mFileActDownload')?.addEventListener('click', () => {
+      const item = fx.selected;
+      closeFileSheet();
+      if (item) downloadItem(item);
+    });
+
+    $('mFileActOpenPc')?.addEventListener('click', async () => {
+      const item = fx.selected;
+      closeFileSheet();
+      if (!item) return;
+      if (st.mode === 'simulated') {
+        toast(`Opened ${item.name} on PC (Demo)`);
+        return;
+      }
+      try {
+        await sendCmd('POST', '/api/files/open', { path: item.path }, { noReconnect: true });
+        vibe(10);
+        toast(`Opened ${item.name} on PC`);
+      } catch (err) {
+        toast(err.message || 'Could not open on PC');
+      }
+    });
+
+    $('mFileActRename')?.addEventListener('click', async () => {
+      const item = fx.selected;
+      closeFileSheet();
+      if (!item) return;
+      const next = window.prompt('Rename to:', item.name);
+      if (!next || !next.trim() || next.trim() === item.name) return;
+      if (st.mode === 'simulated') {
+        toast(`Renamed to ${next.trim()} (Demo)`);
+        return;
+      }
+      try {
+        await sendCmd('POST', '/api/files/rename', { path: item.path, new_name: next.trim() }, { noReconnect: true });
+        vibe(10);
+        toast(`Renamed to ${next.trim()}`);
+        loadDir(fx.path);
+      } catch (err) {
+        toast(err.message || 'Rename failed');
+      }
+    });
+
+    $('mFileActDelete')?.addEventListener('click', async () => {
+      const item = fx.selected;
+      closeFileSheet();
+      if (!item) return;
+      if (!window.confirm(`Delete “${item.name}” on your PC? (Moves to Recycle Bin on Windows)`)) return;
+      if (st.mode === 'simulated') {
+        toast(`Deleted ${item.name} (Demo)`);
+        return;
+      }
+      try {
+        const res = await sendCmd('POST', '/api/files/delete', { path: item.path }, { noReconnect: true });
+        vibe(12);
+        toast(res && res.trashed ? `Moved ${item.name} to Recycle Bin` : `Deleted ${item.name}`);
+        loadDir(fx.path);
+      } catch (err) {
+        toast(err.message || 'Delete failed');
       }
     });
   })();

@@ -120,9 +120,9 @@ jobs:
             "Double-click **RemoteIt.exe** and enter the 6-digit pairing code on https://remoteit.app"
             ""
             "### What's new in v$ver"
+            '- **Full PC File Explorer (Phone → All PC Files):** Browse every drive & folder on your PC from your phone, search, preview photos & code/text inline, stream-download any file size, upload straight into any folder, open files on PC, rename, create folders, and move to Recycle Bin'
             '- **Unlimited File Transfers (Both Ways):** Chunked streaming with live progress % and automatic stale `.part` cleanup'
             '- **PIN-Bound E2EE & Security Hardening:** Ephemeral ECDH P-256 + AES-256-GCM bound to the active 6-digit pairing code with downgrade protection'
-            '- **Windows, Linux & macOS Fixes:** Native Win32 LCD brightness + typed WMI, reliable Sleep & Window Focus, macOS CoreGraphics mouse & shortcuts, and Linux Wayland screen capture + per-app mixer'
             '- **Zero-Git Linux/macOS Installer:** 1-line setup via `https://remoteit.app/install.sh`'
             ""
             "- **Status:** $sigNote"

@@ -11,7 +11,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use subtle::ConstantTimeEq;
 use tokio::sync::Notify;
 
-pub const APP_VERSION: &str = "2.0.0-beta.1";
+pub const APP_VERSION: &str = "2.0.0-beta.2";
 pub const DEFAULT_RELAY_URL: &str = "https://remoteit-relay.cloud.run";
 pub const DEFAULT_SITE_URL: &str = "https://remoteit.app";
 

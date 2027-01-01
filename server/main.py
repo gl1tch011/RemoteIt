@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 from relay_client import start_relay_thread
 from system_control import SystemController, get_lan_ip
 
-APP_VERSION = "1.3.1"
+APP_VERSION = "1.4.0"
 DEFAULT_RELAY_URL = "https://remoteit-relay.cloud.run"
 active_pin = os.getenv("REMOTEIT_PIN") or f"{secrets.randbelow(1_000_000):06d}"
 
@@ -351,6 +351,7 @@ class UploadRequest(BaseModel):
     filename: str = Field(min_length=1, max_length=255)
     data_base64: str = Field(min_length=1)
     open_after: bool = False
+    target_dir: str | None = None
 
 
 class BrightnessRequest(BaseModel):
@@ -391,7 +392,12 @@ def clipboard_set(body: ClipboardRequest) -> dict[str, Any]:
 @app.post("/api/upload", dependencies=[Depends(require_pin)])
 def upload_file(body: UploadRequest) -> dict[str, Any]:
     try:
-        return controller.save_uploaded_file(body.filename, body.data_base64, open_after=body.open_after)
+        return controller.save_uploaded_file(
+            body.filename,
+            body.data_base64,
+            open_after=body.open_after,
+            target_dir=body.target_dir,
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -403,6 +409,7 @@ class UploadChunkRequest(BaseModel):
     total_chunks: int
     data_base64: str
     open_after: bool = False
+    target_dir: str | None = None
 
 
 @app.post("/api/upload/chunk", dependencies=[Depends(require_pin)])
@@ -415,6 +422,7 @@ def upload_file_chunk(body: UploadChunkRequest) -> dict[str, Any]:
             body.total_chunks,
             body.data_base64,
             open_after=body.open_after,
+            target_dir=body.target_dir,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -600,6 +608,85 @@ def shared_file_chunk(offset: int = 0, length: int = 4 * 1024 * 1024) -> dict[st
 @app.delete("/api/shared-file", dependencies=[Depends(require_pin)])
 def shared_file_clear() -> dict[str, Any]:
     return controller.clear_shared_file()
+
+
+class FilePathRequest(BaseModel):
+    path: str = Field(min_length=1, max_length=2048)
+
+
+class FileMkdirRequest(BaseModel):
+    path: str = Field(min_length=1, max_length=2048)
+    name: str = Field(min_length=1, max_length=180)
+
+
+class FileRenameRequest(BaseModel):
+    path: str = Field(min_length=1, max_length=2048)
+    new_name: str = Field(min_length=1, max_length=180)
+
+
+@app.get("/api/files/roots", dependencies=[Depends(require_pin)])
+def files_roots() -> dict[str, Any]:
+    return controller.get_file_roots()
+
+
+@app.get("/api/files/list", dependencies=[Depends(require_pin)])
+def files_list(path: str = "", q: str = "", show_hidden: bool = False, limit: int = 500) -> dict[str, Any]:
+    try:
+        return controller.list_directory(path=path, query=q, show_hidden=show_hidden, limit=limit)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/files/chunk", dependencies=[Depends(require_pin)])
+def files_chunk(path: str, offset: int = 0, length: int = 2 * 1024 * 1024) -> dict[str, Any]:
+    try:
+        return controller.read_file_chunk(path=path, offset=offset, length=length)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/files/open", dependencies=[Depends(require_pin)])
+def files_open(body: FilePathRequest) -> dict[str, Any]:
+    try:
+        return controller.open_file_path(body.path)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/files/mkdir", dependencies=[Depends(require_pin)])
+def files_mkdir(body: FileMkdirRequest) -> dict[str, Any]:
+    try:
+        return controller.create_directory(body.path, body.name)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/files/rename", dependencies=[Depends(require_pin)])
+def files_rename(body: FileRenameRequest) -> dict[str, Any]:
+    try:
+        return controller.rename_file_path(body.path, body.new_name)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/files/delete", dependencies=[Depends(require_pin)])
+def files_delete(body: FilePathRequest) -> dict[str, Any]:
+    try:
+        return controller.delete_file_path(body.path)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.post("/api/wol", dependencies=[Depends(require_pin)])

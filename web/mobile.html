@@ -1502,6 +1502,287 @@
       cursor: pointer;
     }
     .v-hist-pill:active { transform: scale(0.95); }
+
+    /* PC File Explorer (Full-screen obsidian glass sheet) */
+    .files-page {
+      position: fixed;
+      inset: 0;
+      z-index: 95;
+      display: flex;
+      flex-direction: column;
+      background:
+        radial-gradient(640px 360px at 50% -10%, rgba(118, 220, 180, 0.08), transparent),
+        rgba(8, 9, 13, 0.96);
+      backdrop-filter: blur(26px) saturate(160%);
+      -webkit-backdrop-filter: blur(26px) saturate(160%);
+      padding-top: env(safe-area-inset-top, 0px);
+      padding-bottom: env(safe-area-inset-bottom, 0px);
+      animation: fadeSlideIn 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    @keyframes fadeSlideIn {
+      from { opacity: 0; transform: translateY(14px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .files-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 14px 10px;
+      border-bottom: 1px solid var(--line);
+      background: rgba(12, 14, 21, 0.8);
+    }
+    .files-head-title {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      flex: 1;
+    }
+    .files-head-title strong { font-size: 15.5px; letter-spacing: -0.02em; }
+    .files-head-title span { font-size: 11.5px; color: var(--muted); }
+    .files-head-btns { display: flex; gap: 6px; align-items: center; }
+    .files-ibtn {
+      height: 34px;
+      min-width: 34px;
+      padding: 0 10px;
+      border-radius: 999px;
+      border: 1px solid var(--line-strong);
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      cursor: pointer;
+    }
+    .files-ibtn.is-on {
+      background: rgba(118, 220, 180, 0.14);
+      border-color: rgba(118, 220, 180, 0.38);
+      color: var(--mint);
+    }
+    .files-ibtn:active { transform: scale(0.95); }
+    .files-roots {
+      display: flex;
+      gap: 7px;
+      overflow-x: auto;
+      padding: 10px 14px 6px;
+      scrollbar-width: none;
+      -webkit-overflow-scrolling: touch;
+      flex-shrink: 0;
+    }
+    .files-roots::-webkit-scrollbar { display: none; }
+    .files-chip {
+      flex: 0 0 auto;
+      height: 32px;
+      padding: 0 12px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .files-chip.active {
+      background: rgba(118, 220, 180, 0.14);
+      border-color: rgba(118, 220, 180, 0.36);
+      color: var(--mint);
+    }
+    .files-toolbar {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 6px 14px 10px;
+      border-bottom: 1px solid var(--line);
+      flex-shrink: 0;
+    }
+    .files-path-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .files-path-box {
+      flex: 1;
+      min-width: 0;
+      padding: 7px 11px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--line);
+      font-size: 11.5px;
+      color: var(--ink);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      direction: rtl;
+      text-align: left;
+    }
+    .files-search-row {
+      display: flex;
+      gap: 7px;
+      align-items: center;
+    }
+    .files-search-input {
+      flex: 1;
+      min-width: 0;
+      height: 36px;
+      padding: 0 12px;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--ink);
+      font-size: 13px;
+      outline: none;
+    }
+    .files-search-input:focus { border-color: rgba(118, 220, 180, 0.45); }
+    .files-progress {
+      margin: 8px 14px 0;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: rgba(118, 220, 180, 0.1);
+      border: 1px solid rgba(118, 220, 180, 0.3);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 12px;
+      flex-shrink: 0;
+    }
+    .files-progress-top { display: flex; justify-content: space-between; gap: 8px; color: var(--mint); font-weight: 600; }
+    .files-progress-bar { height: 4px; border-radius: 999px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
+    .files-progress-fill { height: 100%; background: var(--mint); width: 0%; transition: width 0.15s ease; }
+    .files-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px 14px 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      -webkit-overflow-scrolling: touch;
+    }
+    .file-row {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      padding: 10px 12px;
+      border-radius: 13px;
+      background: rgba(17, 20, 28, 0.8);
+      border: 1px solid var(--line);
+      cursor: pointer;
+      transition: background 0.14s ease, transform 0.1s ease;
+    }
+    .file-row:active { transform: scale(0.99); background: rgba(255, 255, 255, 0.08); }
+    .file-ico {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--ink);
+      border: 1px solid var(--line);
+    }
+    .file-ico.is-dir { background: rgba(118, 220, 180, 0.12); color: var(--mint); border-color: rgba(118, 220, 180, 0.28); }
+    .file-ico.is-drive { background: rgba(96, 165, 250, 0.14); color: #60a5fa; border-color: rgba(96, 165, 250, 0.3); }
+    .file-ico.is-img { background: rgba(251, 191, 36, 0.14); color: #fbbf24; border-color: rgba(251, 191, 36, 0.3); }
+    .file-ico.is-vid { background: rgba(244, 114, 182, 0.14); color: #f472b6; border-color: rgba(244, 114, 182, 0.3); }
+    .file-ico.is-aud { background: rgba(167, 139, 250, 0.14); color: #a78bfa; border-color: rgba(167, 139, 250, 0.3); }
+    .file-ico.is-doc { background: rgba(96, 165, 250, 0.14); color: #93c5fd; border-color: rgba(96, 165, 250, 0.28); }
+    .file-ico.is-zip { background: rgba(251, 146, 60, 0.14); color: #fb923c; border-color: rgba(251, 146, 60, 0.28); }
+    .file-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+    .file-name { font-size: 13.5px; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .file-sub { font-size: 11.5px; color: var(--muted); display: flex; gap: 8px; }
+    .file-more-btn {
+      width: 32px;
+      height: 32px;
+      border-radius: 9px;
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .file-more-btn:hover { background: rgba(255, 255, 255, 0.08); color: var(--ink); }
+    .files-empty {
+      padding: 36px 18px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 13px;
+      border: 1px dashed var(--line);
+      border-radius: 14px;
+      margin-top: 8px;
+    }
+    .file-sheet-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 105;
+      background: rgba(4, 5, 9, 0.72);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      padding: 12px;
+    }
+    .file-sheet {
+      width: 100%;
+      max-width: 480px;
+      background: #111520;
+      border: 1px solid var(--line-strong);
+      border-radius: 20px;
+      padding: 18px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      box-shadow: 0 24px 70px rgba(0, 0, 0, 0.75);
+    }
+    .file-sheet-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+    .file-sheet-name { font-size: 15px; font-weight: 700; word-break: break-all; }
+    .file-sheet-info { font-size: 11.5px; color: var(--muted); margin-top: 2px; word-break: break-all; }
+    .file-preview-box {
+      width: 100%;
+      max-width: 680px;
+      max-height: 86vh;
+      background: #0d1018;
+      border: 1px solid var(--line-strong);
+      border-radius: 20px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      margin: auto;
+    }
+    .file-preview-body {
+      flex: 1;
+      overflow: auto;
+      padding: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 220px;
+    }
+    .file-preview-body img { max-width: 100%; max-height: 68vh; border-radius: 10px; object-fit: contain; }
+    .file-preview-body pre {
+      margin: 0;
+      width: 100%;
+      max-height: 68vh;
+      overflow: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      line-height: 1.5;
+      color: var(--ink);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
   </style>
 </head>
 <body>
@@ -1526,6 +1807,10 @@
           <span class="top-btn-lbl">Install</span>
         </button>
         <span id="mE2eeBadge" class="e2ee-badge" hidden>E2EE</span>
+        <button type="button" id="mFilesTopBtn" class="top-deck-btn" hidden aria-label="Browse PC Files" title="PC Files">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+          <span class="top-btn-lbl">Files</span>
+        </button>
         <button type="button" id="mDeckTopBtn" class="top-deck-btn" hidden aria-label="Open Stream Deck" title="Stream Deck">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
           <span class="top-btn-lbl">Deck</span>
@@ -1974,8 +2259,20 @@
         </div>
       </section>
 
-      <!-- MORE (Beam, Curtain, Clipboard, Quick Drop, Brightness, Telemetry) -->
+      <!-- MORE (PC Files, Beam, Curtain, Clipboard, Quick Drop, Telemetry) -->
       <section id="mp-dev" class="panel" hidden>
+        <div class="card">
+          <div class="row">
+            <span class="card-kicker" style="color:var(--mint)">PC File Explorer</span>
+            <span class="muted" style="font-size:11.5px">All drives &amp; folders</span>
+          </div>
+          <p class="muted" style="margin:-6px 0 0;font-size:12.5px;line-height:1.45">Browse, preview, download, upload, rename, or open any file on your PC directly from your phone.</p>
+          <button type="button" id="mOpenFilesCardBtn" class="tbtn is-row is-mint">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+            <span>Browse All PC Files</span>
+          </button>
+        </div>
+
         <div id="mRevDropCard" class="card rev-drop-card" hidden>
           <div class="row">
             <span class="card-kicker" style="color:var(--mint)">File Shared from PC</span>
@@ -2321,11 +2618,91 @@
     </div>
   </div>
 
+  <!-- Full-Screen PC File Explorer -->
+  <div id="mFilesPage" class="files-page" hidden role="dialog" aria-modal="true" aria-label="PC File Explorer">
+    <header class="files-head">
+      <button type="button" id="mFilesClose" class="files-ibtn" aria-label="Close File Explorer">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>
+        Back
+      </button>
+      <div class="files-head-title">
+        <strong>PC Files</strong>
+        <span id="mFilesCount">Loading…</span>
+      </div>
+      <div class="files-head-btns">
+        <button type="button" id="mFilesHiddenBtn" class="files-ibtn" title="Show hidden files">.*</button>
+        <button type="button" id="mFilesRefreshBtn" class="files-ibtn" aria-label="Refresh">↻</button>
+      </div>
+    </header>
+
+    <div id="mFilesRoots" class="files-roots" aria-label="Quick folders and drives"></div>
+
+    <div class="files-toolbar">
+      <div class="files-path-row">
+        <button type="button" id="mFilesUpBtn" class="files-ibtn" aria-label="Go up one folder">↑ Up</button>
+        <div id="mFilesPath" class="files-path-box mono">-</div>
+      </div>
+      <div class="files-search-row">
+        <input id="mFilesSearch" class="files-search-input" type="search" placeholder="Search in this folder…" autocomplete="off" />
+        <button type="button" id="mFilesMkdirBtn" class="files-ibtn" title="New folder">+ Folder</button>
+        <label class="files-ibtn is-on" for="mFilesUploadInput" title="Upload file into current PC folder">↑ Upload</label>
+        <input id="mFilesUploadInput" type="file" hidden />
+      </div>
+    </div>
+
+    <div id="mFilesProgress" class="files-progress" hidden>
+      <div class="files-progress-top">
+        <span id="mFilesProgressLabel" class="truncate">Transferring…</span>
+        <span id="mFilesProgressPct" class="mono">0%</span>
+      </div>
+      <div class="files-progress-bar"><div id="mFilesProgressFill" class="files-progress-fill"></div></div>
+    </div>
+
+    <div id="mFilesList" class="files-list"></div>
+  </div>
+
+  <!-- File Action Sheet -->
+  <div id="mFileSheet" class="file-sheet-backdrop" hidden role="dialog" aria-modal="true" aria-label="File actions">
+    <div class="file-sheet">
+      <div class="file-sheet-head">
+        <div style="min-width:0;flex:1">
+          <div id="mFileSheetName" class="file-sheet-name">-</div>
+          <div id="mFileSheetInfo" class="file-sheet-info mono">-</div>
+        </div>
+        <button type="button" id="mFileSheetClose" class="files-ibtn" aria-label="Close">✕</button>
+      </div>
+      <button type="button" id="mFileActPreview" class="tbtn is-row is-mint" hidden>Preview on Phone</button>
+      <button type="button" id="mFileActDownload" class="tbtn is-row is-mint">Download to Phone</button>
+      <button type="button" id="mFileActOpenPc" class="tbtn is-row">Open on PC</button>
+      <div class="grid-2">
+        <button type="button" id="mFileActRename" class="tbtn is-row">Rename</button>
+        <button type="button" id="mFileActDelete" class="tbtn is-row is-danger">Delete</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Inline Image / Text Preview -->
+  <div id="mFilePreview" class="file-sheet-backdrop" hidden role="dialog" aria-modal="true" aria-label="File preview">
+    <div class="file-preview-box">
+      <header class="files-head">
+        <div class="files-head-title">
+          <strong id="mFilePreviewName" class="truncate">Preview</strong>
+          <span id="mFilePreviewMeta">-</span>
+        </div>
+        <div class="files-head-btns">
+          <button type="button" id="mFilePreviewDl" class="files-ibtn is-on">Download</button>
+          <button type="button" id="mFilePreviewClose" class="files-ibtn">✕</button>
+        </div>
+      </header>
+      <div id="mFilePreviewBody" class="file-preview-body"></div>
+    </div>
+  </div>
+
   <script src="code-slots.js"></script>
   <script src="crystalized-ball.js"></script>
   <script src="voice-engine.js?v=3"></script>
   <script src="voice-assistant.js?v=3"></script>
-  <script src="mobile.js?v=13"></script>
+  <script src="mobile.js?v=14"></script>
   <script>try{if(location.protocol!=='file:'&&/^\/(web\/)?mobile(\.html)?$/i.test(location.pathname))history.replaceState(null,'','/remote'+location.search+location.hash);}catch(e){}</script>
 </body>
 </html>

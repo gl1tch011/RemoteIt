@@ -138,6 +138,7 @@ def dispatch_command(
                 str(payload.get("filename", "file.bin")),
                 str(payload.get("data_base64", "")),
                 open_after=bool(payload.get("open_after", False)),
+                target_dir=payload.get("target_dir"),
             )
         if m == "POST" and path == "/api/upload/chunk":
             return 200, controller.save_upload_chunk(
@@ -147,6 +148,7 @@ def dispatch_command(
                 int(payload.get("total_chunks", 1)),
                 str(payload.get("data_base64", "")),
                 open_after=bool(payload.get("open_after", False)),
+                target_dir=payload.get("target_dir"),
             )
         if m == "POST" and path == "/api/brightness":
             return 200, controller.set_brightness(int(payload.get("level", 70)))
@@ -228,6 +230,39 @@ def dispatch_command(
             return 200, sf
         if m == "DELETE" and path == "/api/shared-file":
             return 200, controller.clear_shared_file()
+        if m == "GET" and path == "/api/files/roots":
+            return 200, controller.get_file_roots()
+        if m == "GET" and path == "/api/files/list":
+            dir_path = qs.get("path", [""])[0] or ""
+            q = qs.get("q", [""])[0] or ""
+            show_hidden = (qs.get("show_hidden", ["0"])[0] or "").lower() in {"1", "true", "yes"}
+            try:
+                limit = int(qs.get("limit", ["500"])[0] or "500")
+            except Exception:
+                limit = 500
+            return 200, controller.list_directory(path=dir_path, query=q, show_hidden=show_hidden, limit=limit)
+        if m == "GET" and path == "/api/files/chunk":
+            file_path = qs.get("path", [""])[0] or ""
+            try:
+                off = int(qs.get("offset", ["0"])[0] or "0")
+                length = int(qs.get("length", [str(2 * 1024 * 1024)])[0] or str(2 * 1024 * 1024))
+            except Exception:
+                off, length = 0, 2 * 1024 * 1024
+            return 200, controller.read_file_chunk(path=file_path, offset=off, length=length)
+        if m == "POST" and path == "/api/files/open":
+            return 200, controller.open_file_path(str(payload.get("path", "")))
+        if m == "POST" and path == "/api/files/mkdir":
+            return 200, controller.create_directory(
+                str(payload.get("path", "")),
+                str(payload.get("name", "")),
+            )
+        if m == "POST" and path == "/api/files/rename":
+            return 200, controller.rename_file_path(
+                str(payload.get("path", "")),
+                str(payload.get("new_name", "")),
+            )
+        if m == "POST" and path == "/api/files/delete":
+            return 200, controller.delete_file_path(str(payload.get("path", "")))
         if m == "POST" and path == "/api/wol":
             return 200, controller.send_wol(str(payload.get("mac", "")))
         if m == "POST" and path == "/api/system":

@@ -1,6 +1,6 @@
 [package]
 name = "remoteit-agent"
-version = "2.0.0-beta.1"
+version = "2.0.0-beta.2"
 edition = "2021"
 description = "RemoteIt Desktop Agent — Native Rust server, WAN relay client, and obsidian GUI"
 license = "MIT"

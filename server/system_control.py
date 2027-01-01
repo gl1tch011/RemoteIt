@@ -7,6 +7,7 @@ import base64
 import hashlib
 import io
 import json
+import mimetypes
 import os
 import platform
 import re
@@ -2056,15 +2057,32 @@ class SystemController:
         ".mp4", ".webm", ".mkv", ".mov",
     }
 
-    def save_uploaded_file(self, filename: str, data_base64: str, open_after: bool = False) -> dict[str, Any]:
+    @staticmethod
+    def _resolve_upload_dir(target_dir: str | None) -> Path:
+        if target_dir and str(target_dir).strip():
+            dest_dir = Path(str(target_dir).strip()).expanduser()
+            if not dest_dir.exists() or not dest_dir.is_dir():
+                raise ValueError("Target folder does not exist")
+            return dest_dir
+        downloads = Path.home() / "Downloads"
+        downloads.mkdir(parents=True, exist_ok=True)
+        return downloads
+
+    def save_uploaded_file(
+        self,
+        filename: str,
+        data_base64: str,
+        open_after: bool = False,
+        target_dir: str | None = None,
+    ) -> dict[str, Any]:
         raw = base64.b64decode(data_base64 or "", validate=False)
         base = Path(filename or "file.bin").name
         safe = re.sub(r"[^A-Za-z0-9._ -]", "_", base).strip(" .") or "remoteit_file.bin"
         can_open = bool(open_after) and Path(safe).suffix.lower() in self._SAFE_OPEN_EXTS
         if self.dry_run:
-            return {"ok": True, "filename": safe, "size": len(raw), "path": f"Downloads/{safe}", "opened": can_open}
-        downloads = Path.home() / "Downloads"
-        downloads.mkdir(parents=True, exist_ok=True)
+            folder_lbl = str(target_dir).strip() if target_dir else "Downloads"
+            return {"ok": True, "filename": safe, "size": len(raw), "path": f"{folder_lbl}/{safe}", "opened": can_open}
+        downloads = self._resolve_upload_dir(target_dir)
         dest = downloads / safe
         stem, suffix = dest.stem, dest.suffix
         idx = 1
@@ -2111,6 +2129,7 @@ class SystemController:
         total_chunks: int,
         data_base64: str,
         open_after: bool = False,
+        target_dir: str | None = None,
     ) -> dict[str, Any]:
         safe_id = re.sub(r"[^A-Za-z0-9_-]", "", str(upload_id or ""))[:48]
         if not safe_id:
@@ -2143,17 +2162,17 @@ class SystemController:
                 tracker.pop(safe_id, None)
 
         if self.dry_run:
+            folder_lbl = str(target_dir).strip() if target_dir else "Downloads"
             return {
                 "ok": True,
                 "done": is_last,
                 "chunk_index": chunk_index,
                 "filename": safe,
                 "size": len(raw),
-                "path": f"Downloads/{safe}",
+                "path": f"{folder_lbl}/{safe}",
                 "opened": is_last and can_open,
             }
-        downloads = Path.home() / "Downloads"
-        downloads.mkdir(parents=True, exist_ok=True)
+        downloads = self._resolve_upload_dir(target_dir)
         if chunk_index == 0:
             self._cleanup_stale_upload_parts(downloads)
         part = downloads / f".remoteit_upload_{safe_id}.part"
@@ -3238,6 +3257,384 @@ class SystemController:
         with self._lock:
             self._shared_file = None
         return {"ok": True, "available": False}
+
+    # --- Full PC File Explorer ---
+
+    @staticmethod
+    def _validate_single_name(name: str, kind: str = "Name") -> str:
+        cleaned = str(name or "").strip()
+        if not cleaned or cleaned in {".", ".."}:
+            raise ValueError(f"{kind} cannot be empty")
+        if len(cleaned) > 180:
+            raise ValueError(f"{kind} is too long")
+        if "/" in cleaned or "\\" in cleaned or "\x00" in cleaned or any(ord(c) < 32 for c in cleaned):
+            raise ValueError(f"{kind} contains invalid characters")
+        return cleaned
+
+    @staticmethod
+    def _is_protected_path(target: Path) -> bool:
+        try:
+            resolved = target.resolve()
+        except Exception:
+            resolved = target
+        if resolved == resolved.parent:
+            return True  # Drive root (C:\) or POSIX /
+        try:
+            if resolved == Path.home().resolve():
+                return True
+        except Exception:
+            pass
+        norm = str(resolved).rstrip("\\/").lower()
+        protected = {
+            "c:\\windows", "c:\\program files", "c:\\program files (x86)", "c:\\users",
+            "/bin", "/boot", "/dev", "/etc", "/home", "/lib", "/proc", "/root",
+            "/sbin", "/sys", "/system", "/usr", "/users", "/var",
+        }
+        return norm in protected
+
+    @staticmethod
+    def _is_hidden_entry(entry: os.DirEntry[str]) -> bool:
+        if entry.name.startswith("."):
+            return True
+        if SYSTEM == "Windows":
+            try:
+                st = entry.stat(follow_symlinks=False)
+                attrs = getattr(st, "st_file_attributes", 0)
+                if attrs & 0x2:  # FILE_ATTRIBUTE_HIDDEN
+                    return True
+            except OSError:
+                pass
+        return False
+
+    def get_file_roots(self) -> dict[str, Any]:
+        home = Path.home()
+        shortcuts: list[dict[str, Any]] = []
+        candidates = [
+            ("Home", home),
+            ("Desktop", home / "Desktop"),
+            ("Downloads", home / "Downloads"),
+            ("Documents", home / "Documents"),
+            ("Pictures", home / "Pictures"),
+            ("Videos", home / "Videos"),
+            ("Music", home / "Music"),
+        ]
+        for label, p in candidates:
+            try:
+                if p.exists() and p.is_dir():
+                    shortcuts.append({"name": label, "path": str(p)})
+            except OSError:
+                pass
+
+        drives: list[dict[str, Any]] = []
+        if SYSTEM == "Windows":
+            try:
+                import ctypes
+
+                mask = ctypes.windll.kernel32.GetLogicalDrives()
+                for idx in range(26):
+                    if mask & (1 << idx):
+                        letter = chr(65 + idx)
+                        root_str = f"{letter}:\\"
+                        free_b = 0
+                        total_b = 0
+                        try:
+                            usage = shutil.disk_usage(root_str)
+                            free_b = int(usage.free)
+                            total_b = int(usage.total)
+                        except OSError:
+                            pass
+                        drives.append({
+                            "name": f"{letter}:",
+                            "path": root_str,
+                            "free": free_b,
+                            "total": total_b,
+                        })
+            except Exception:
+                drives.append({"name": "C:", "path": "C:\\", "free": 0, "total": 0})
+        else:
+            free_b, total_b = 0, 0
+            try:
+                usage = shutil.disk_usage("/")
+                free_b, total_b = int(usage.free), int(usage.total)
+            except OSError:
+                pass
+            drives.append({"name": "/", "path": "/", "free": free_b, "total": total_b})
+            mount_bases = [Path("/Volumes")] if SYSTEM == "Darwin" else [Path("/mnt"), Path("/media")]
+            for base in mount_bases:
+                try:
+                    if base.exists() and base.is_dir():
+                        for child in sorted(base.iterdir(), key=lambda x: x.name.lower()):
+                            if child.is_dir() and not child.name.startswith("."):
+                                fb, tb = 0, 0
+                                try:
+                                    u = shutil.disk_usage(str(child))
+                                    fb, tb = int(u.free), int(u.total)
+                                except OSError:
+                                    pass
+                                drives.append({"name": child.name, "path": str(child), "free": fb, "total": tb})
+                except OSError:
+                    pass
+
+        return {
+            "os": SYSTEM,
+            "sep": os.sep,
+            "home": str(home),
+            "shortcuts": shortcuts,
+            "drives": drives,
+        }
+
+    def list_directory(
+        self,
+        path: str = "",
+        query: str = "",
+        show_hidden: bool = False,
+        limit: int = 500,
+    ) -> dict[str, Any]:
+        raw_path = str(path or "").strip()
+        if raw_path == "__roots__":
+            roots = self.get_file_roots()
+            items = [
+                {
+                    "name": d["name"],
+                    "path": d["path"],
+                    "is_dir": True,
+                    "is_drive": True,
+                    "size": d.get("total", 0),
+                    "free": d.get("free", 0),
+                    "mtime": 0,
+                    "ext": "",
+                }
+                for d in roots["drives"]
+            ]
+            return {
+                "path": "__roots__",
+                "parent": "",
+                "is_root": True,
+                "sep": os.sep,
+                "total": len(items),
+                "truncated": False,
+                "items": items,
+            }
+
+        target = Path(raw_path).expanduser() if raw_path else Path.home()
+        if not target.exists():
+            raise KeyError(f"Path not found: {target}")
+        if not target.is_dir():
+            raise ValueError(f"Not a directory: {target}")
+
+        q_low = str(query or "").strip().lower()
+        max_items = max(20, min(int(limit or 500), 1000))
+        entries: list[dict[str, Any]] = []
+        try:
+            with os.scandir(target) as it:
+                for entry in it:
+                    name = entry.name
+                    if not show_hidden and self._is_hidden_entry(entry):
+                        continue
+                    if q_low and q_low not in name.lower():
+                        continue
+                    try:
+                        is_dir = entry.is_dir(follow_symlinks=False)
+                        st = entry.stat(follow_symlinks=False)
+                        size = 0 if is_dir else int(st.st_size)
+                        mtime = int(st.st_mtime)
+                    except OSError:
+                        continue
+                    ext = "" if is_dir else Path(name).suffix.lower()
+                    entries.append({
+                        "name": name,
+                        "path": entry.path,
+                        "is_dir": is_dir,
+                        "size": size,
+                        "mtime": mtime,
+                        "ext": ext,
+                    })
+        except PermissionError as exc:
+            raise ValueError(f"Permission denied: {target}") from exc
+
+        entries.sort(key=lambda e: (not e["is_dir"], e["name"].lower()))
+        total = len(entries)
+        truncated = total > max_items
+        if truncated:
+            entries = entries[:max_items]
+
+        try:
+            resolved = target.resolve()
+        except Exception:
+            resolved = target
+        at_fs_root = resolved == resolved.parent
+        if at_fs_root:
+            parent_str = "__roots__" if SYSTEM == "Windows" else ""
+        else:
+            parent_str = str(resolved.parent)
+
+        return {
+            "path": str(resolved),
+            "parent": parent_str,
+            "is_root": at_fs_root and SYSTEM != "Windows",
+            "sep": os.sep,
+            "total": total,
+            "truncated": truncated,
+            "items": entries,
+        }
+
+    def read_file_chunk(
+        self,
+        path: str,
+        offset: int = 0,
+        length: int = 2 * 1024 * 1024,
+    ) -> dict[str, Any]:
+        raw_path = str(path or "").strip()
+        if not raw_path:
+            raise ValueError("Missing file path")
+        target = Path(raw_path).expanduser()
+        if not target.exists():
+            raise KeyError(f"File not found: {target}")
+        if not target.is_file():
+            raise ValueError(f"Not a regular file: {target}")
+        try:
+            total_size = int(target.stat().st_size)
+        except OSError as exc:
+            raise ValueError(f"Cannot read file: {exc}") from exc
+
+        off = max(0, min(int(offset), total_size))
+        req_len = max(1, min(int(length), 8 * 1024 * 1024))
+        try:
+            with target.open("rb") as fh:
+                fh.seek(off)
+                chunk = fh.read(req_len)
+        except PermissionError as exc:
+            raise ValueError(f"Permission denied: {target.name}") from exc
+        except OSError as exc:
+            raise ValueError(f"Read failed: {exc}") from exc
+
+        next_off = off + len(chunk)
+        mime, _ = mimetypes.guess_type(target.name)
+        return {
+            "filename": target.name,
+            "path": str(target),
+            "size": total_size,
+            "offset": off,
+            "length": len(chunk),
+            "eof": next_off >= total_size,
+            "mime": mime or "application/octet-stream",
+            "data_base64": base64.b64encode(chunk).decode("ascii"),
+        }
+
+    def open_file_path(self, path: str) -> dict[str, Any]:
+        raw_path = str(path or "").strip()
+        if not raw_path:
+            raise ValueError("Missing path")
+        target = Path(raw_path).expanduser()
+        if not target.exists():
+            raise KeyError(f"Path not found: {target}")
+        if not self.dry_run:
+            if SYSTEM == "Windows":
+                os.startfile(str(target))  # type: ignore[attr-defined]
+            elif SYSTEM == "Darwin":
+                self._run_quiet(["open", str(target)])
+            else:
+                self._run_quiet(["xdg-open", str(target)])
+        return {"ok": True, "opened": True, "path": str(target), "name": target.name}
+
+    def create_directory(self, parent_path: str, name: str) -> dict[str, Any]:
+        raw_parent = str(parent_path or "").strip()
+        if not raw_parent or raw_parent == "__roots__":
+            raise ValueError("Cannot create folder at drives root")
+        parent = Path(raw_parent).expanduser()
+        if not parent.exists() or not parent.is_dir():
+            raise KeyError(f"Parent folder not found: {parent}")
+        safe_name = self._validate_single_name(name, "Folder name")
+        dest = parent / safe_name
+        if dest.exists():
+            raise ValueError(f"Already exists: {safe_name}")
+        if not self.dry_run:
+            try:
+                dest.mkdir(parents=False, exist_ok=False)
+            except PermissionError as exc:
+                raise ValueError(f"Permission denied: {parent}") from exc
+        return {"ok": True, "path": str(dest), "name": safe_name}
+
+    def rename_file_path(self, path: str, new_name: str) -> dict[str, Any]:
+        raw_path = str(path or "").strip()
+        if not raw_path:
+            raise ValueError("Missing path")
+        target = Path(raw_path).expanduser()
+        if not target.exists():
+            raise KeyError(f"Path not found: {target}")
+        if self._is_protected_path(target):
+            raise ValueError("Cannot rename a protected system or root folder")
+        safe_name = self._validate_single_name(new_name, "New name")
+        dest = target.parent / safe_name
+        if dest.exists():
+            raise ValueError(f"Already exists: {safe_name}")
+        if not self.dry_run:
+            try:
+                target.rename(dest)
+            except PermissionError as exc:
+                raise ValueError(f"Permission denied: {target.name}") from exc
+        return {"ok": True, "old_path": str(target), "path": str(dest), "name": safe_name}
+
+    @staticmethod
+    def _send_to_recycle_bin_win(path_str: str) -> bool:
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            class SHFILEOPSTRUCTW(ctypes.Structure):
+                _fields_ = [
+                    ("hwnd", wintypes.HWND),
+                    ("wFunc", ctypes.c_uint),
+                    ("pFrom", wintypes.LPCWSTR),
+                    ("pTo", wintypes.LPCWSTR),
+                    ("fFlags", ctypes.c_ushort),
+                    ("fAnyOperationsAborted", wintypes.BOOL),
+                    ("hNameMappings", ctypes.c_void_p),
+                    ("lpszProgressTitle", wintypes.LPCWSTR),
+                ]
+
+            FO_DELETE = 3
+            FOF_SILENT = 0x0004
+            FOF_NOCONFIRMATION = 0x0010
+            FOF_ALLOWUNDO = 0x0040
+            FOF_NOERRORUI = 0x0400
+            op = SHFILEOPSTRUCTW()
+            op.wFunc = FO_DELETE
+            op.pFrom = path_str + "\0\0"
+            op.fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI
+            rc = ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op))
+            return rc == 0 and not op.fAnyOperationsAborted
+        except Exception:
+            return False
+
+    def delete_file_path(self, path: str) -> dict[str, Any]:
+        raw_path = str(path or "").strip()
+        if not raw_path:
+            raise ValueError("Missing path")
+        target = Path(raw_path).expanduser()
+        if not target.exists():
+            raise KeyError(f"Path not found: {target}")
+        if self._is_protected_path(target):
+            raise ValueError("Cannot delete a protected system or root folder")
+        trashed = False
+        if not self.dry_run:
+            if SYSTEM == "Windows":
+                trashed = self._send_to_recycle_bin_win(str(target))
+            elif SYSTEM == "Linux" and shutil.which("gio"):
+                try:
+                    r = subprocess.run(["gio", "trash", str(target)], capture_output=True, timeout=10)
+                    trashed = r.returncode == 0
+                except Exception:
+                    trashed = False
+            if not trashed and target.exists():
+                try:
+                    if target.is_dir():
+                        shutil.rmtree(target)
+                    else:
+                        target.unlink()
+                except PermissionError as exc:
+                    raise ValueError(f"Permission denied: {target.name}") from exc
+        return {"ok": True, "deleted": True, "trashed": trashed, "path": str(target), "name": target.name}
 
     # --- Wake-on-LAN ---
 

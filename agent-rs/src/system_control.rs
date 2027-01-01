@@ -1210,23 +1210,42 @@ impl SystemController {
 
     // --- File Uploads (Phone -> PC) ---
 
-    pub fn save_uploaded_file(&self, filename: &str, data_base64: &str, open_after: bool) -> Result<Value, String> {
-        let raw = B64.decode(data_base64.trim()).map_err(|e| format!("Invalid base64: {}", e))?;
-        let safe = sanitize_filename(filename);
-        let can_open = open_after && is_safe_open_ext(&safe);
-        if self.dry_run {
-            return Ok(json!({
-                "ok": true,
-                "filename": safe,
-                "size": raw.len(),
-                "path": format!("Downloads/{}", safe),
-                "opened": can_open,
-            }));
+    fn resolve_upload_dir(target_dir: Option<&str>) -> Result<PathBuf, String> {
+        if let Some(raw) = target_dir.map(|s| s.trim()).filter(|s| !s.is_empty()) {
+            let p = PathBuf::from(raw);
+            if !p.exists() || !p.is_dir() {
+                return Err("Target folder does not exist".to_string());
+            }
+            return Ok(p);
         }
         let downloads = dirs::download_dir().unwrap_or_else(|| {
             dirs::home_dir().unwrap_or_else(|| PathBuf::from(".")).join("Downloads")
         });
         fs::create_dir_all(&downloads).map_err(|e| e.to_string())?;
+        Ok(downloads)
+    }
+
+    pub fn save_uploaded_file(
+        &self,
+        filename: &str,
+        data_base64: &str,
+        open_after: bool,
+        target_dir: Option<&str>,
+    ) -> Result<Value, String> {
+        let raw = B64.decode(data_base64.trim()).map_err(|e| format!("Invalid base64: {}", e))?;
+        let safe = sanitize_filename(filename);
+        let can_open = open_after && is_safe_open_ext(&safe);
+        if self.dry_run {
+            let folder_lbl = target_dir.map(|s| s.trim()).filter(|s| !s.is_empty()).unwrap_or("Downloads");
+            return Ok(json!({
+                "ok": true,
+                "filename": safe,
+                "size": raw.len(),
+                "path": format!("{}/{}", folder_lbl, safe),
+                "opened": can_open,
+            }));
+        }
+        let downloads = Self::resolve_upload_dir(target_dir)?;
         let dest = unique_dest_path(&downloads, &safe);
         fs::write(&dest, &raw).map_err(|e| e.to_string())?;
         let opened = if can_open { open::that(&dest).is_ok() } else { false };
@@ -1262,6 +1281,7 @@ impl SystemController {
         removed
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn save_upload_chunk(
         &self,
         upload_id: &str,
@@ -1270,6 +1290,7 @@ impl SystemController {
         total_chunks: i64,
         data_base64: &str,
         open_after: bool,
+        target_dir: Option<&str>,
     ) -> Result<Value, String> {
         let safe_id: String = upload_id
             .chars()
@@ -1320,21 +1341,19 @@ impl SystemController {
         }
 
         if self.dry_run {
+            let folder_lbl = target_dir.map(|s| s.trim()).filter(|s| !s.is_empty()).unwrap_or("Downloads");
             return Ok(json!({
                 "ok": true,
                 "done": is_last,
                 "chunk_index": chunk_index,
                 "filename": safe,
                 "size": raw.len(),
-                "path": format!("Downloads/{}", safe),
+                "path": format!("{}/{}", folder_lbl, safe),
                 "opened": is_last && can_open,
             }));
         }
 
-        let downloads = dirs::download_dir().unwrap_or_else(|| {
-            dirs::home_dir().unwrap_or_else(|| PathBuf::from(".")).join("Downloads")
-        });
-        fs::create_dir_all(&downloads).map_err(|e| e.to_string())?;
+        let downloads = Self::resolve_upload_dir(target_dir)?;
         if chunk_index == 0 {
             Self::cleanup_stale_upload_parts(&downloads, 1800.0);
         }
@@ -1757,6 +1776,436 @@ impl SystemController {
     pub fn clear_shared_file(&self) -> Value {
         self.inner.lock().unwrap().shared_file = None;
         json!({"ok": true, "available": false})
+    }
+
+    // --- Full PC File Explorer ---
+
+    fn validate_single_name(name: &str, kind: &str) -> Result<String, String> {
+        let cleaned = name.trim();
+        if cleaned.is_empty() || cleaned == "." || cleaned == ".." {
+            return Err(format!("{} cannot be empty", kind));
+        }
+        if cleaned.len() > 180 {
+            return Err(format!("{} is too long", kind));
+        }
+        if cleaned.contains('/') || cleaned.contains('\\') || cleaned.chars().any(|c| (c as u32) < 32) {
+            return Err(format!("{} contains invalid characters", kind));
+        }
+        Ok(cleaned.to_string())
+    }
+
+    fn is_protected_path(target: &Path) -> bool {
+        let resolved = fs::canonicalize(target).unwrap_or_else(|_| target.to_path_buf());
+        if resolved.parent().is_none() || resolved.parent() == Some(resolved.as_path()) {
+            return true;
+        }
+        if let Some(home) = dirs::home_dir() {
+            let home_res = fs::canonicalize(&home).unwrap_or(home);
+            if resolved == home_res {
+                return true;
+            }
+        }
+        let norm = resolved
+            .to_string_lossy()
+            .trim_start_matches("\\\\?\\")
+            .trim_end_matches(['/', '\\'])
+            .to_lowercase();
+        matches!(
+            norm.as_str(),
+            "c:\\windows"
+                | "c:\\program files"
+                | "c:\\program files (x86)"
+                | "c:\\users"
+                | "/bin"
+                | "/boot"
+                | "/dev"
+                | "/etc"
+                | "/home"
+                | "/lib"
+                | "/proc"
+                | "/root"
+                | "/sbin"
+                | "/sys"
+                | "/system"
+                | "/usr"
+                | "/users"
+                | "/var"
+        )
+    }
+
+    fn guess_mime(filename: &str) -> &'static str {
+        let ext = Path::new(filename)
+            .extension()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_lowercase();
+        match ext.as_str() {
+            "png" => "image/png",
+            "jpg" | "jpeg" => "image/jpeg",
+            "gif" => "image/gif",
+            "webp" => "image/webp",
+            "svg" => "image/svg+xml",
+            "bmp" => "image/bmp",
+            "pdf" => "application/pdf",
+            "txt" | "log" | "ini" | "cfg" | "env" => "text/plain",
+            "md" => "text/markdown",
+            "json" => "application/json",
+            "html" | "htm" => "text/html",
+            "css" => "text/css",
+            "js" | "mjs" | "ts" => "text/javascript",
+            "csv" => "text/csv",
+            "xml" => "application/xml",
+            "mp4" => "video/mp4",
+            "webm" => "video/webm",
+            "mov" => "video/quicktime",
+            "mp3" => "audio/mpeg",
+            "wav" => "audio/wav",
+            "ogg" => "audio/ogg",
+            "zip" => "application/zip",
+            _ => "application/octet-stream",
+        }
+    }
+
+    pub fn get_file_roots(&self) -> Value {
+        let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
+        let candidates: Vec<(&str, Option<PathBuf>)> = vec![
+            ("Home", Some(home.clone())),
+            ("Desktop", dirs::desktop_dir().or_else(|| Some(home.join("Desktop")))),
+            ("Downloads", dirs::download_dir().or_else(|| Some(home.join("Downloads")))),
+            ("Documents", dirs::document_dir().or_else(|| Some(home.join("Documents")))),
+            ("Pictures", dirs::picture_dir().or_else(|| Some(home.join("Pictures")))),
+            ("Videos", dirs::video_dir().or_else(|| Some(home.join("Videos")))),
+            ("Music", dirs::audio_dir().or_else(|| Some(home.join("Music")))),
+        ];
+        let mut shortcuts = Vec::new();
+        for (label, opt) in candidates {
+            if let Some(p) = opt {
+                if p.exists() && p.is_dir() {
+                    shortcuts.push(json!({"name": label, "path": p.to_string_lossy()}));
+                }
+            }
+        }
+
+        let mut drives = Vec::new();
+        #[cfg(target_os = "windows")]
+        {
+            for letter in b'A'..=b'Z' {
+                let root = format!("{}:\\", letter as char);
+                if Path::new(&root).exists() {
+                    drives.push(json!({
+                        "name": format!("{}:", letter as char),
+                        "path": root,
+                        "free": 0,
+                        "total": 0,
+                    }));
+                }
+            }
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            drives.push(json!({"name": "/", "path": "/", "free": 0, "total": 0}));
+            let mount_bases: &[&str] = if cfg!(target_os = "macos") {
+                &["/Volumes"]
+            } else {
+                &["/mnt", "/media"]
+            };
+            for base in mount_bases {
+                if let Ok(rd) = fs::read_dir(base) {
+                    let mut children: Vec<PathBuf> = rd
+                        .flatten()
+                        .map(|e| e.path())
+                        .filter(|p| p.is_dir())
+                        .collect();
+                    children.sort();
+                    for child in children {
+                        if let Some(name) = child.file_name().and_then(|s| s.to_str()) {
+                            if !name.starts_with('.') {
+                                drives.push(json!({
+                                    "name": name,
+                                    "path": child.to_string_lossy(),
+                                    "free": 0,
+                                    "total": 0,
+                                }));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        let sep = std::path::MAIN_SEPARATOR.to_string();
+        json!({
+            "os": os_name(),
+            "sep": sep,
+            "home": home.to_string_lossy(),
+            "shortcuts": shortcuts,
+            "drives": drives,
+        })
+    }
+
+    pub fn list_directory(&self, path: &str, query: &str, show_hidden: bool, limit: usize) -> Result<Value, (u16, String)> {
+        let sep = std::path::MAIN_SEPARATOR.to_string();
+        let raw_path = path.trim();
+        if raw_path == "__roots__" {
+            let roots = self.get_file_roots();
+            let items: Vec<Value> = roots
+                .get("drives")
+                .and_then(|v| v.as_array())
+                .cloned()
+                .unwrap_or_default()
+                .into_iter()
+                .map(|d| {
+                    json!({
+                        "name": d.get("name").and_then(|v| v.as_str()).unwrap_or(""),
+                        "path": d.get("path").and_then(|v| v.as_str()).unwrap_or(""),
+                        "is_dir": true,
+                        "is_drive": true,
+                        "size": d.get("total").and_then(|v| v.as_u64()).unwrap_or(0),
+                        "free": d.get("free").and_then(|v| v.as_u64()).unwrap_or(0),
+                        "mtime": 0,
+                        "ext": "",
+                    })
+                })
+                .collect();
+            let total = items.len();
+            return Ok(json!({
+                "path": "__roots__",
+                "parent": "",
+                "is_root": true,
+                "sep": sep,
+                "total": total,
+                "truncated": false,
+                "items": items,
+            }));
+        }
+
+        let target = if raw_path.is_empty() {
+            dirs::home_dir().unwrap_or_else(|| PathBuf::from("."))
+        } else {
+            PathBuf::from(raw_path)
+        };
+        if !target.exists() {
+            return Err((404, format!("Path not found: {}", target.to_string_lossy())));
+        }
+        if !target.is_dir() {
+            return Err((400, format!("Not a directory: {}", target.to_string_lossy())));
+        }
+
+        let q_low = query.trim().to_lowercase();
+        let max_items = limit.clamp(20, 1000);
+        let rd = fs::read_dir(&target).map_err(|e| (400, format!("Permission denied: {}", e)))?;
+        let mut entries: Vec<(bool, String, Value)> = Vec::new();
+        for entry in rd.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if !show_hidden && name.starts_with('.') {
+                continue;
+            }
+            if !q_low.is_empty() && !name.to_lowercase().contains(&q_low) {
+                continue;
+            }
+            let Ok(meta) = entry.metadata() else {
+                continue;
+            };
+            let is_dir = meta.is_dir();
+            let size = if is_dir { 0 } else { meta.len() };
+            let mtime = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            let ext = if is_dir {
+                String::new()
+            } else {
+                Path::new(&name)
+                    .extension()
+                    .and_then(|s| s.to_str())
+                    .map(|s| format!(".{}", s.to_lowercase()))
+                    .unwrap_or_default()
+            };
+            let p_str = entry.path().to_string_lossy().to_string();
+            entries.push((
+                is_dir,
+                name.to_lowercase(),
+                json!({
+                    "name": name,
+                    "path": p_str,
+                    "is_dir": is_dir,
+                    "size": size,
+                    "mtime": mtime,
+                    "ext": ext,
+                }),
+            ));
+        }
+
+        entries.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+        let total = entries.len();
+        let truncated = total > max_items;
+        let items: Vec<Value> = entries.into_iter().take(max_items).map(|(_, _, v)| v).collect();
+
+        let resolved = fs::canonicalize(&target).unwrap_or(target);
+        let disp_path = resolved
+            .to_string_lossy()
+            .trim_start_matches("\\\\?\\")
+            .to_string();
+        let clean_path = PathBuf::from(&disp_path);
+        let at_fs_root = clean_path.parent().is_none() || clean_path.parent() == Some(clean_path.as_path());
+        let parent_str = if at_fs_root {
+            if cfg!(target_os = "windows") {
+                "__roots__".to_string()
+            } else {
+                String::new()
+            }
+        } else {
+            clean_path
+                .parent()
+                .map(|p| p.to_string_lossy().to_string())
+                .unwrap_or_default()
+        };
+
+        Ok(json!({
+            "path": disp_path,
+            "parent": parent_str,
+            "is_root": at_fs_root && !cfg!(target_os = "windows"),
+            "sep": sep,
+            "total": total,
+            "truncated": truncated,
+            "items": items,
+        }))
+    }
+
+    pub fn read_file_chunk(&self, path: &str, offset: u64, length: usize) -> Result<Value, (u16, String)> {
+        let raw_path = path.trim();
+        if raw_path.is_empty() {
+            return Err((400, "Missing file path".to_string()));
+        }
+        let target = PathBuf::from(raw_path);
+        if !target.exists() {
+            return Err((404, format!("File not found: {}", raw_path)));
+        }
+        if !target.is_file() {
+            return Err((400, format!("Not a regular file: {}", raw_path)));
+        }
+        let total_size = fs::metadata(&target)
+            .map(|m| m.len())
+            .map_err(|e| (400, format!("Cannot read file: {}", e)))?;
+        let off = offset.min(total_size);
+        let req_len = length.clamp(1, 8 * 1024 * 1024);
+        let mut fh = fs::File::open(&target).map_err(|e| (400, format!("Permission denied: {}", e)))?;
+        fh.seek(SeekFrom::Start(off)).map_err(|e| (400, e.to_string()))?;
+        let mut buf = vec![0u8; req_len];
+        let n = fh.read(&mut buf).map_err(|e| (400, e.to_string()))?;
+        buf.truncate(n);
+        let next_off = off + n as u64;
+        let filename = target
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("file.bin")
+            .to_string();
+        let mime = Self::guess_mime(&filename);
+        Ok(json!({
+            "filename": filename,
+            "path": target.to_string_lossy(),
+            "size": total_size,
+            "offset": off,
+            "length": n,
+            "eof": next_off >= total_size,
+            "mime": mime,
+            "data_base64": B64.encode(&buf),
+        }))
+    }
+
+    pub fn open_file_path(&self, path: &str) -> Result<Value, (u16, String)> {
+        let raw_path = path.trim();
+        if raw_path.is_empty() {
+            return Err((400, "Missing path".to_string()));
+        }
+        let target = PathBuf::from(raw_path);
+        if !target.exists() {
+            return Err((404, format!("Path not found: {}", raw_path)));
+        }
+        if !self.dry_run {
+            open::that(&target).map_err(|e| (400, format!("Could not open: {}", e)))?;
+        }
+        let name = target
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or(raw_path)
+            .to_string();
+        Ok(json!({"ok": true, "opened": true, "path": target.to_string_lossy(), "name": name}))
+    }
+
+    pub fn create_directory(&self, parent_path: &str, name: &str) -> Result<Value, (u16, String)> {
+        let raw_parent = parent_path.trim();
+        if raw_parent.is_empty() || raw_parent == "__roots__" {
+            return Err((400, "Cannot create folder at drives root".to_string()));
+        }
+        let parent = PathBuf::from(raw_parent);
+        if !parent.exists() || !parent.is_dir() {
+            return Err((404, format!("Parent folder not found: {}", raw_parent)));
+        }
+        let safe_name = Self::validate_single_name(name, "Folder name").map_err(|e| (400, e))?;
+        let dest = parent.join(&safe_name);
+        if dest.exists() {
+            return Err((400, format!("Already exists: {}", safe_name)));
+        }
+        if !self.dry_run {
+            fs::create_dir(&dest).map_err(|e| (400, e.to_string()))?;
+        }
+        Ok(json!({"ok": true, "path": dest.to_string_lossy(), "name": safe_name}))
+    }
+
+    pub fn rename_file_path(&self, path: &str, new_name: &str) -> Result<Value, (u16, String)> {
+        let raw_path = path.trim();
+        if raw_path.is_empty() {
+            return Err((400, "Missing path".to_string()));
+        }
+        let target = PathBuf::from(raw_path);
+        if !target.exists() {
+            return Err((404, format!("Path not found: {}", raw_path)));
+        }
+        if Self::is_protected_path(&target) {
+            return Err((400, "Cannot rename a protected system or root folder".to_string()));
+        }
+        let safe_name = Self::validate_single_name(new_name, "New name").map_err(|e| (400, e))?;
+        let Some(parent) = target.parent() else {
+            return Err((400, "Invalid path".to_string()));
+        };
+        let dest = parent.join(&safe_name);
+        if dest.exists() {
+            return Err((400, format!("Already exists: {}", safe_name)));
+        }
+        if !self.dry_run {
+            fs::rename(&target, &dest).map_err(|e| (400, e.to_string()))?;
+        }
+        Ok(json!({"ok": true, "old_path": target.to_string_lossy(), "path": dest.to_string_lossy(), "name": safe_name}))
+    }
+
+    pub fn delete_file_path(&self, path: &str) -> Result<Value, (u16, String)> {
+        let raw_path = path.trim();
+        if raw_path.is_empty() {
+            return Err((400, "Missing path".to_string()));
+        }
+        let target = PathBuf::from(raw_path);
+        if !target.exists() {
+            return Err((404, format!("Path not found: {}", raw_path)));
+        }
+        if Self::is_protected_path(&target) {
+            return Err((400, "Cannot delete a protected system or root folder".to_string()));
+        }
+        let name = target
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or(raw_path)
+            .to_string();
+        if !self.dry_run {
+            if target.is_dir() {
+                fs::remove_dir_all(&target).map_err(|e| (400, e.to_string()))?;
+            } else {
+                fs::remove_file(&target).map_err(|e| (400, e.to_string()))?;
+            }
+        }
+        Ok(json!({"ok": true, "deleted": true, "trashed": false, "path": target.to_string_lossy(), "name": name}))
     }
 
     // --- Wake-on-LAN ---
